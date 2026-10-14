@@ -6,7 +6,7 @@
   Префикс --gl-* выбран, чтобы тема жила рядом с Liquid Glass и Orbit и не пересекалась с ними.
 
   Правила темы:
-  - Всё набрано моноширинным (Geist Mono). Пиксельный Press Start 2P — только логотип, код приглашения и крупные надписи.
+  - Всё набрано моноширинным (JetBrains Mono, как в терминалах Omarchy). Пиксельный Press Start 2P — только логотип, код приглашения и крупные надписи.
     Его сетка 8×8, поэтому размеры кратны 8: так пиксели не мылятся. Глиф шириной 1em — слово в N букв занимает N em.
   - Фокус и активность показываем цветом рамки, без теней и размытия.
   - Медиа (аватарки, фото, видео, GIF) не стилизуем: без фильтров, наложений и подмены цвета. Только рамка и подпись.
@@ -14,11 +14,11 @@
   - Глазурь — единственный декор: у активной панели градиент растекается по верхней рамке.
 */
 
-@import url("https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Press+Start+2P&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Press+Start+2P&display=swap");
 
 [data-theme="glaze"] {
   /* --- шрифты --- */
-  --gl-font-mono: "Geist Mono", "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --gl-font-mono: "JetBrains Mono", "Geist Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
   --gl-font-hero: "JetBrains Mono", "Geist Mono", ui-monospace, monospace; /* экран входа, по мотивам omarchy.org */
   --gl-font-pixel: "Press Start 2P", "Geist Mono", ui-monospace, monospace;
 
@@ -52,6 +52,7 @@
   --gl-pour: 360ms;       /* глазурь растекается по рамке при фокусе, шагами */
 
   /* --- цвета: тёмный режим (по умолчанию) --- */
+  --gl-bg-deep: #0B0B12;       /* обои за окнами */
   --gl-bg: #111119;            /* основа */
   --gl-panel: #171724;         /* наведение, подложки */
   --gl-raise: #21213A;         /* тихие кнопки, выбранная строка без фокуса */
@@ -80,6 +81,7 @@
 }
 
 [data-theme="glaze"][data-mode="light"] {
+  --gl-bg-deep: #E6E4F1;
   --gl-bg: #F6F5FB;
   --gl-panel: #EEEDF7;
   --gl-raise: #E4E2F3;
@@ -102,7 +104,8 @@
 
 @media (prefers-color-scheme: light) {
   [data-theme="glaze"][data-mode="auto"] {
-    --gl-bg: #F6F5FB;
+    --gl-bg-deep: #E6E4F1;
+  --gl-bg: #F6F5FB;
     --gl-panel: #EEEDF7;
     --gl-raise: #E4E2F3;
     --gl-line: #DEDCEE;
