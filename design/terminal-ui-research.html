@@ -1,0 +1,902 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shubcord Terminal UI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Onest:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Tiny5&display=swap">
+<style>
+/* Layout: one reading column (max 1200px) — research first, then three concept blocks, each = live mock + palette + type + component sheet. Page chrome follows viewer theme; mocks carry their own palettes. */
+:root{
+  --pg-bg:#F5F5F3; --pg-surface:#FFFFFF; --pg-ink:#16171A; --pg-ink-2:#52565C; --pg-ink-3:#80848A;
+  --pg-line:#E1E1DC; --pg-accent:#2A62D2; --pg-warn:#9A5A07; --pg-ok:#1E7A48; --pg-bad:#B8452F;
+  --f-prose:"Golos Text", "Segoe UI", system-ui, sans-serif;
+  --f-label:"JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --pg-bg:#0B0C0D; --pg-surface:#131416; --pg-ink:#E7E8EA; --pg-ink-2:#A2A6AC; --pg-ink-3:#6E7279;
+    --pg-line:#24262B; --pg-accent:#7FB0FF; --pg-warn:#F0B45A; --pg-ok:#6FD39A; --pg-bad:#FF8A70; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --pg-bg:#0B0C0D; --pg-surface:#131416; --pg-ink:#E7E8EA; --pg-ink-2:#A2A6AC; --pg-ink-3:#6E7279;
+  --pg-line:#24262B; --pg-accent:#7FB0FF; --pg-warn:#F0B45A; --pg-ok:#6FD39A; --pg-bad:#FF8A70; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--pg-bg); color:var(--pg-ink); font:16px/1.6 var(--f-prose); -webkit-font-smoothing:antialiased}
+.wrap{max-width:1200px; margin:0 auto; padding-inline:clamp(16px,4vw,40px); padding-block:48px 96px}
+h1,h2,h3{text-wrap:balance; margin:0}
+p{margin:0}
+a{color:var(--pg-accent)}
+.label{font:500 11px/1.4 var(--f-label); letter-spacing:.08em; text-transform:uppercase; color:var(--pg-ink-3)}
+.mono{font-family:var(--f-label)}
+.lede{max-width:68ch; color:var(--pg-ink-2); font-size:17px}
+code{font:500 .88em var(--f-label); background:color-mix(in srgb,var(--pg-ink) 7%,transparent); padding:.08em .35em; border-radius:4px}
+
+/* hero */
+.hero{display:grid; gap:20px; padding-bottom:40px; border-bottom:1px solid var(--pg-line)}
+.hero h1{font:700 clamp(30px,5vw,52px)/1.05 var(--f-label); letter-spacing:-.02em}
+.hero h1 .cur{display:inline-block; width:.55em; height:.9em; background:var(--pg-accent); vertical-align:-.08em; margin-left:.12em; animation:blink 1.06s step-end infinite}
+@keyframes blink{50%{opacity:0}}
+.meta-row{display:flex; flex-wrap:wrap; gap:8px 24px; font:500 13px/1.5 var(--f-label); color:var(--pg-ink-2)}
+.meta-row b{color:var(--pg-ink); font-weight:700}
+.note{display:grid; grid-template-columns:auto 1fr; gap:12px; padding:14px 16px; border:1px solid var(--pg-line); border-radius:8px; background:var(--pg-surface); max-width:860px; font-size:15px}
+.note .k{font:700 12px/1.6 var(--f-label); color:var(--pg-warn)}
+
+section.part{padding-block:56px 8px; display:grid; gap:24px}
+.sec-head{display:grid; gap:10px}
+.sec-head h2{font:600 clamp(24px,3vw,32px)/1.15 var(--f-prose); letter-spacing:-.01em}
+
+/* reference table */
+.tscroll{overflow-x:auto; border:1px solid var(--pg-line); border-radius:10px; background:var(--pg-surface)}
+table{border-collapse:collapse; width:100%; min-width:1040px; font-size:13.5px; line-height:1.5}
+th,td{text-align:left; vertical-align:top; padding:12px 14px; border-bottom:1px solid var(--pg-line)}
+tr:last-child td{border-bottom:0}
+th{font:500 11px/1.4 var(--f-label); letter-spacing:.07em; text-transform:uppercase; color:var(--pg-ink-3); background:color-mix(in srgb,var(--pg-ink) 3%,transparent); position:sticky; top:0}
+td.ref b{display:block; font-weight:600}
+td.ref a{font:12px var(--f-label)}
+.ok-tag,.part-tag{display:inline-block; font:600 11px/1 var(--f-label); padding:4px 6px; border-radius:4px; white-space:nowrap}
+.ok-tag{color:var(--pg-ok); background:color-mix(in srgb,var(--pg-ok) 14%,transparent)}
+.part-tag{color:var(--pg-warn); background:color-mix(in srgb,var(--pg-warn) 15%,transparent)}
+.sw{display:inline-flex; gap:3px; margin-top:6px; flex-wrap:wrap}
+.sw i{width:16px; height:16px; border-radius:3px; box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pg-ink) 15%,transparent); display:inline-block}
+.take{color:var(--pg-ink)} .skip{color:var(--pg-ink-3)}
+td small{display:block; color:var(--pg-ink-3); font-size:12px; margin-top:4px}
+
+/* rules grid */
+.rules{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:1px; background:var(--pg-line); border:1px solid var(--pg-line); border-radius:10px; overflow:hidden}
+.rule{background:var(--pg-surface); padding:18px 20px; display:grid; gap:6px; align-content:start}
+.rule h3{font:600 16px/1.3 var(--f-prose)}
+.rule p{color:var(--pg-ink-2); font-size:14.5px}
+
+/* concept frame */
+.concept{padding-block:72px 8px; display:grid; gap:28px; border-top:1px solid var(--pg-line); margin-top:56px}
+.c-head{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:16px 32px; align-items:end}
+.c-head .lt{display:grid; gap:10px}
+.c-letter{font:700 13px/1 var(--f-label); color:var(--pg-ink-3)}
+.c-head h2{font:600 clamp(28px,4vw,42px)/1.05 var(--f-prose); letter-spacing:-.015em}
+.c-head .thesis{max-width:70ch; color:var(--pg-ink-2); font-size:16.5px}
+.roots{font:12.5px/1.6 var(--f-label); color:var(--pg-ink-3)}
+.roots b{color:var(--pg-ink-2); font-weight:500}
+.seg{display:inline-flex; border:1px solid var(--pg-line); border-radius:8px; overflow:hidden; background:var(--pg-surface)}
+.seg button{font:500 12.5px/1 var(--f-label); padding:9px 14px; border:0; background:transparent; color:var(--pg-ink-2); cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--pg-ink); color:var(--pg-bg)}
+.seg button:focus-visible{outline:2px solid var(--pg-accent); outline-offset:-2px}
+.cols2{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); gap:24px}
+.panel{border:1px solid var(--pg-line); border-radius:10px; background:var(--pg-surface); padding:20px; display:grid; gap:14px; align-content:start; min-width:0}
+.panel h3{font:600 15px/1.3 var(--f-prose)}
+.pal{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px}
+.chip{display:grid; grid-template-columns:28px 1fr; gap:4px 10px; align-items:center}
+.chip i{grid-row:span 2; width:28px; height:28px; border-radius:6px; box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pg-ink) 14%,transparent)}
+.chip b{font:500 12.5px/1.2 var(--f-prose)}
+.chip span{font:11.5px/1.2 var(--f-label); color:var(--pg-ink-3)}
+.pal-sub{font:500 11px/1 var(--f-label); color:var(--pg-ink-3); letter-spacing:.06em; text-transform:uppercase; margin-top:4px}
+.spec{display:grid; gap:12px}
+.spec .row{display:grid; grid-template-columns:96px 1fr; gap:12px; align-items:baseline; border-top:1px dashed var(--pg-line); padding-top:10px}
+.spec .row .label{font-size:10.5px}
+.pc{display:grid; gap:10px; font-size:14.5px}
+.pc ul{margin:0; padding-left:18px; display:grid; gap:4px; color:var(--pg-ink-2)}
+.pc b{font:600 12px/1 var(--f-label); text-transform:uppercase; letter-spacing:.06em}
+.pc .plus b{color:var(--pg-ok)} .pc .minus b{color:var(--pg-bad)}
+.motion{display:grid; gap:8px; font-size:14.5px; color:var(--pg-ink-2)}
+.motion div{display:grid; grid-template-columns:150px 1fr; gap:12px; border-top:1px dashed var(--pg-line); padding-top:8px}
+.motion div b{font:500 12px/1.5 var(--f-label); color:var(--pg-ink)}
+
+/* compare */
+.cmp td:first-child{font-weight:600}
+.dots{font:13px var(--f-label); letter-spacing:2px; color:var(--pg-accent)}
+.dots s{color:var(--pg-line); text-decoration:none}
+.verdict{display:grid; gap:12px; padding:22px; border:1px solid var(--pg-accent); border-radius:10px; background:color-mix(in srgb,var(--pg-accent) 6%,var(--pg-surface)); max-width:900px}
+.verdict h3{font:600 18px/1.3 var(--f-prose)}
+.verdict p{color:var(--pg-ink-2)}
+.next ol{margin:0; padding-left:20px; display:grid; gap:8px; max-width:80ch; color:var(--pg-ink-2)}
+
+/* ===== shared mock frame ===== */
+.mockwrap{container-type:inline-size; min-width:0}
+.mock-cap{font:12px/1.5 var(--f-label); color:var(--pg-ink-3); margin-top:10px}
+.sheet{display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr)); gap:1px; border-radius:10px; overflow:hidden}
+.sheet .cell{padding:16px; display:grid; gap:12px; align-content:start; min-width:0}
+.sheet .cell>.cap{font:500 10.5px/1 var(--f-label); letter-spacing:.08em; text-transform:uppercase; opacity:.6}
+img.media{display:block; max-width:100%; height:auto}
+
+/* =================== A · СЕАНС =================== */
+.cA{background:var(--bg); color:var(--ink); font:15px/1.5 "Onest", "Segoe UI", system-ui, sans-serif; border:1px solid var(--line); border-radius:12px; overflow:hidden}
+.cA .mn{font-family:"JetBrains Mono", ui-monospace, monospace}
+.cA .app{display:grid; grid-template-columns:64px 224px minmax(0,1fr) 212px; grid-template-rows:minmax(0,1fr) auto; height:660px}
+.cA .rail{background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; align-items:center; gap:10px; padding:14px 0}
+.cA .srv{width:40px; height:40px; border-radius:10px; overflow:hidden; display:grid; place-items:center; position:relative; background:var(--raise); color:var(--ink2); font:600 12px/1 "JetBrains Mono", monospace}
+.cA .srvw{position:relative; display:grid; place-items:center}
+.cA .srvw.on .srv{box-shadow:0 0 0 2px var(--bg), 0 0 0 3.5px var(--pri)}
+.cA .srvw .pip{position:absolute; left:-13px; width:3px; height:8px; border-radius:0 2px 2px 0; background:var(--ink2)}
+.cA .srvw.on .pip{height:22px; background:var(--pri)}
+.cA .rail .sep{width:24px; height:1px; background:var(--line2)}
+.cA .rail .add{width:40px; height:40px; border-radius:10px; border:1px dashed var(--line2); color:var(--ink3); display:grid; place-items:center; font:18px/1 "JetBrains Mono", monospace}
+.cA .side{background:var(--panel); border-right:1px solid var(--line); display:grid; grid-template-rows:auto minmax(0,1fr) auto; min-width:0}
+.cA .side-h{padding:16px 16px 12px; border-bottom:1px solid var(--line); display:grid; gap:2px}
+.cA .side-h b{font-weight:600; font-size:15px}
+.cA .side-h span{font:11.5px "JetBrains Mono", monospace; color:var(--ink3)}
+.cA .chs{padding:12px 8px; display:grid; gap:2px; align-content:start; overflow:hidden}
+.cA .grp{font:500 10.5px/1 "JetBrains Mono", monospace; letter-spacing:.08em; color:var(--ink3); padding:8px 10px 6px; text-transform:uppercase}
+.cA .ch{display:flex; align-items:center; gap:8px; padding:6px 10px; border-radius:6px; color:var(--ink2); font-size:14.5px; cursor:pointer; position:relative}
+.cA .ch .h{font-family:"JetBrains Mono", monospace; color:var(--ink3); width:10px}
+.cA .ch .n{margin-left:auto; font:600 11px/1 "JetBrains Mono", monospace; padding:3px 6px; border-radius:4px; background:var(--line); color:var(--ink)}
+.cA .ch .n.at{background:var(--warn); color:var(--priInk)}
+.cA .ch:hover{background:color-mix(in srgb,var(--raise) 70%,transparent); color:var(--ink)}
+.cA .ch.on{background:var(--raise); color:var(--ink); box-shadow:inset 2px 0 0 var(--pri)}
+.cA .ch.on .h{color:var(--pri)}
+.cA .ch.unread{color:var(--ink); font-weight:600}
+.cA .me{display:flex; align-items:center; gap:10px; padding:12px 14px; border-top:1px solid var(--line)}
+.cA .me div{display:grid; line-height:1.25}
+.cA .me b{font-size:13.5px; font-weight:600}
+.cA .me span{font:11px "JetBrains Mono", monospace; color:var(--ink3)}
+.cA .av{position:relative; flex:none; border-radius:9px; overflow:hidden; display:block}
+.cA .av img{display:block; width:100%; height:100%; object-fit:cover}
+.cA .avw{position:relative; flex:none}
+.cA .avw .pr{position:absolute; right:-2px; bottom:-2px; width:11px; height:11px; border-radius:50%; border:2px solid var(--panel); background:var(--ok)}
+.cA .avw .pr.idle{background:var(--warn)} .cA .avw .pr.off{background:var(--ink3)}
+.cA .chat{display:grid; grid-template-rows:auto minmax(0,1fr) auto; min-width:0}
+.cA .top{display:flex; align-items:center; gap:12px; padding:14px 20px; border-bottom:1px solid var(--line); min-width:0}
+.cA .top b{font-weight:600; font-size:16px; white-space:nowrap}
+.cA .top b .h{color:var(--ink3); font-family:"JetBrains Mono", monospace; margin-right:4px}
+.cA .top .topic{color:var(--ink3); font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0}
+.cA .top .stat{margin-left:auto; font:12px "JetBrains Mono", monospace; color:var(--ink3); white-space:nowrap}
+.cA .top .stat em{font-style:normal; color:var(--ink2)}
+.cA .feed{overflow:hidden; padding:14px 0 8px; display:flex; flex-direction:column; gap:2px; justify-content:flex-end}
+.cA .day{display:flex; align-items:center; gap:12px; margin:6px 24px 8px; font:11px "JetBrains Mono", monospace; color:var(--ink3)}
+.cA .day::before,.cA .day::after{content:""; flex:1; height:1px; background:var(--line)}
+.cA .msg{display:grid; grid-template-columns:36px minmax(0,1fr); gap:12px; padding:9px 14px; margin:0 12px; border-radius:8px; border:1px solid transparent; position:relative; cursor:pointer; transition:background-color .12s, border-color .12s}
+.cA .msg:hover{background:color-mix(in srgb,var(--raise) 55%,transparent)}
+.cA .msg.own{background:var(--raise); box-shadow:inset 2px 0 0 var(--pri)}
+.cA .msg.sel{border-color:var(--pri); background:color-mix(in srgb,var(--pri) 8%,var(--bg))}
+.cA .msg .hd{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap}
+.cA .msg .hd b{font-weight:600; font-size:14.5px}
+.cA .msg .hd time,.cA .msg .hd .ed{font:11.5px "JetBrains Mono", monospace; color:var(--ink3)}
+.cA .msg .tx{color:var(--ink); max-width:68ch}
+.cA .msg .tx code{font:13px "JetBrains Mono", monospace; background:var(--line); color:var(--ink); padding:1px 5px; border-radius:4px}
+.cA .msg .dl{font:11px "JetBrains Mono", monospace; color:var(--ink3); margin-top:4px}
+.cA .msg .dl .ok{color:var(--ok)}
+.cA .msg.del .tx{font:13px "JetBrains Mono", monospace; color:var(--ink3)}
+.cA .tools{position:absolute; top:-13px; right:12px; display:none; gap:2px; padding:3px; border-radius:7px; background:var(--panel); border:1px solid var(--line2); font:11.5px/1 "JetBrains Mono", monospace; z-index:2}
+.cA .msg.sel .tools{display:flex}
+.cA .tools span{padding:5px 7px; border-radius:4px; color:var(--ink2); white-space:nowrap}
+.cA .tools span kbd{font:inherit; color:var(--ink3); margin-left:4px}
+.cA .tools span:hover{background:var(--raise); color:var(--ink)}
+.cA .tools span.danger{color:var(--err)}
+.cA .att{margin-top:8px; border:1px solid var(--line2); border-radius:8px; overflow:hidden; max-width:440px; background:var(--panel)}
+.cA .att .ah{display:flex; gap:10px; padding:7px 10px; font:11.5px "JetBrains Mono", monospace; color:var(--ink3); border-bottom:1px solid var(--line)}
+.cA .att .ah b{color:var(--ink); font-weight:500}
+.cA .att .ah .op{margin-left:auto; color:var(--pri)}
+.cA .typing{height:22px; padding:0 26px; font:12px "JetBrains Mono", monospace; color:var(--ink3); display:flex; align-items:center; gap:6px}
+.cA .typing b{color:var(--ink2); font-weight:500}
+.cA .dots3 i{display:inline-block; width:4px; height:4px; border-radius:50%; background:var(--ink2); margin-right:3px; animation:aDot 1.2s infinite ease-in-out}
+.cA .dots3 i:nth-child(2){animation-delay:.15s} .cA .dots3 i:nth-child(3){animation-delay:.3s}
+@keyframes aDot{0%,60%,100%{opacity:.25; transform:none}30%{opacity:1; transform:translateY(-2px)}}
+.cA .comp{margin:0 16px 14px; background:var(--raise); border-radius:8px; box-shadow:inset 2px 0 0 var(--pri); padding:12px 14px 10px 16px; display:grid; gap:10px}
+.cA .comp .in{display:flex; align-items:center; gap:2px; color:var(--ink3); font-size:15px}
+.cA .caret{display:inline-block; width:8px; height:18px; background:var(--ink); animation:blink 1.06s step-end infinite}
+.cA .comp .bar{display:flex; flex-wrap:wrap; align-items:center; gap:6px}
+.cA .cx{font:11.5px/1 "JetBrains Mono", monospace; color:var(--ink2); border:1px solid var(--line2); padding:4px 7px; border-radius:5px; white-space:nowrap}
+.cA .cx.p{color:var(--pri); border-color:color-mix(in srgb,var(--pri) 45%,transparent)}
+.cA .hint{margin-left:auto; font:11.5px "JetBrains Mono", monospace; color:var(--ink3); white-space:nowrap}
+.cA .hint b{color:var(--ink2); font-weight:500}
+.cA .mem{background:var(--panel); border-left:1px solid var(--line); padding:14px 10px; display:grid; gap:2px; align-content:start; overflow:hidden}
+.cA .mem .u{display:flex; align-items:center; gap:10px; padding:6px 8px; border-radius:6px; font-size:14px}
+.cA .mem .u:hover{background:var(--raise)}
+.cA .mem .u.offl{opacity:.5}
+.cA .mem .u small{display:block; font:11px "JetBrains Mono", monospace; color:var(--ink3)}
+.cA .mem .u small.t{color:var(--pri)}
+.cA .status{grid-column:1/-1; display:flex; align-items:center; gap:18px; padding:6px 14px; border-top:1px solid var(--line); background:var(--panel); font:11.5px "JetBrains Mono", monospace; color:var(--ink3); white-space:nowrap; overflow:hidden}
+.cA .status .live{color:var(--ok)}
+.cA .status .r{margin-left:auto; display:flex; gap:16px}
+.cA .status .r b{color:var(--ink2); font-weight:500}
+@container (max-width: 1000px){ .cA .app{grid-template-columns:64px 210px minmax(0,1fr)} .cA .mem{display:none} }
+@container (max-width: 700px){ .cA .app{grid-template-columns:minmax(0,1fr)} .cA .rail,.cA .side{display:none} .cA .status .r{display:none} .cA .hint{display:none} .cA .top .topic{display:none} }
+
+/* A sheet */
+.cA.sheet{background:var(--line); border:1px solid var(--line)}
+.cA .cell{background:var(--bg)}
+.cA .btns{display:flex; flex-wrap:wrap; gap:8px}
+.cA .btn{font:500 13.5px/1 "Onest", sans-serif; padding:9px 14px; border-radius:7px; border:1px solid var(--line2); background:var(--raise); color:var(--ink); display:inline-flex; gap:8px; align-items:center; cursor:pointer}
+.cA .btn kbd{font:11px "JetBrains Mono", monospace; color:var(--ink3)}
+.cA .btn.pri{background:var(--pri); border-color:var(--pri); color:var(--priInk)}
+.cA .btn.pri kbd{color:color-mix(in srgb,var(--priInk) 60%,transparent)}
+.cA .btn.dng{color:var(--err); border-color:color-mix(in srgb,var(--err) 40%,transparent); background:transparent}
+.cA .btn.dis{opacity:.4; cursor:not-allowed}
+.cA .btn:focus-visible{outline:2px solid var(--pri); outline-offset:2px}
+.cA .fld{display:grid; gap:6px}
+.cA .fld label{font:500 11px "JetBrains Mono", monospace; color:var(--ink3); text-transform:uppercase; letter-spacing:.06em}
+.cA .fld .box{font:14px "JetBrains Mono", monospace; padding:9px 12px; border-radius:7px; border:1px solid var(--line2); background:var(--panel); color:var(--ink)}
+.cA .fld .box.f{border-color:var(--pri); box-shadow:0 0 0 3px color-mix(in srgb,var(--pri) 20%,transparent)}
+.cA .fld .box.e{border-color:var(--err)}
+.cA .fld .er{font-size:12.5px; color:var(--err)}
+.cA .log{font:12px/1.5 "JetBrains Mono", monospace; display:grid; gap:0}
+.cA .log div{display:grid; grid-template-columns:7ch 7ch 1fr; gap:10px; padding:5px 0; border-bottom:1px solid var(--line)}
+.cA .log div:last-child{border-bottom:0}
+.cA .log .t{color:var(--ink3)} .cA .log .k{color:var(--pri)} .cA .log .k.d{color:var(--err)} .cA .log .k.w{color:var(--warn)}
+.cA .toast{display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:8px; background:var(--raise); border:1px solid var(--line2); font-size:13.5px}
+.cA .toast .u{margin-left:auto; color:var(--pri); font:12px "JetBrains Mono", monospace; white-space:nowrap}
+.cA .avs{display:flex; align-items:end; gap:12px}
+.cA .pres{display:grid; gap:8px; font-size:13.5px}
+.cA .pres div{display:flex; align-items:center; gap:10px}
+.cA .pres i{width:10px; height:10px; border-radius:50%; display:inline-block}
+.cA .modal{border:1px solid var(--line2); border-radius:10px; background:var(--panel); padding:16px; display:grid; gap:12px}
+.cA .modal h4{margin:0; font:600 15px "Onest", sans-serif}
+.cA .modal .code{font:600 22px/1 "JetBrains Mono", monospace; letter-spacing:.12em; padding:12px; text-align:center; border:1px dashed var(--line2); border-radius:7px; color:var(--ink)}
+.cA .modal p{font-size:13px; color:var(--ink3)}
+
+/* =================== B · ГЛАЗУРЬ =================== */
+.cB{background:var(--bg); color:var(--ink); font:13px/1.6 "Geist Mono", "JetBrains Mono", ui-monospace, monospace; border-radius:14px; overflow:hidden; border:1px solid var(--line)}
+.cB .app{display:grid; grid-template-columns:250px minmax(0,1fr) 236px; grid-template-rows:minmax(0,1fr) auto; gap:16px 14px; padding:20px 18px 0; height:680px}
+.cB .bx{position:relative; border:1px solid var(--line2); border-radius:12px; padding:18px 14px 12px; min-width:0}
+.cB .bx.f{border-color:var(--pri)}
+.cB .bx>.tt{position:absolute; top:-.78em; left:12px; right:12px; display:flex; align-items:center; gap:8px; pointer-events:none; overflow:hidden; white-space:nowrap}
+.cB .bx>.tt b{background:var(--bg); padding:0 6px; font-weight:600; color:var(--ink)}
+.cB .bx.f>.tt b{color:var(--pri)}
+.cB .hatch{flex:1; height:.8em; background:repeating-linear-gradient(-60deg, var(--hc) 0 1.4px, transparent 1.4px 6px); --hc:color-mix(in srgb,var(--pri) 70%,transparent); max-width:240px}
+.cB .bx>.tt .r{margin-left:auto; background:var(--bg); padding:0 6px; color:var(--ink3)}
+.cB .grad{background:linear-gradient(90deg,var(--pri),var(--hot)); -webkit-background-clip:text; background-clip:text; color:transparent}
+.cB .lcol,.cB .rcol{display:grid; gap:18px; align-content:start; min-height:0}
+.cB .brand{display:grid; gap:2px; padding:2px 4px 4px}
+.cB .brand .wm{font:30px/1 "Tiny5", "Geist Mono", monospace; letter-spacing:.02em}
+.cB .brand span{color:var(--ink3); font-size:11.5px}
+.cB .tree{display:grid; gap:0}
+.cB .tree div{display:flex; gap:6px; padding:2px 6px; border-radius:6px; cursor:pointer; white-space:nowrap}
+.cB .tree .g{color:var(--ink3)}
+.cB .tree .s{color:var(--ink); font-weight:600}
+.cB .tree .s.c{color:var(--ink2); font-weight:400}
+.cB .tree .c:hover{background:var(--raise)}
+.cB .tree .c.on{background:var(--pri); color:var(--priInk)}
+.cB .tree .c.on .g{color:color-mix(in srgb,var(--priInk) 55%,transparent)}
+.cB .tree .c .n{margin-left:auto; color:var(--hot); font-weight:600}
+.cB .tree .c .n.at{color:var(--butter)}
+.cB .tree .c.unread{color:var(--ink); font-weight:600}
+.cB .chat{display:grid; grid-template-rows:minmax(0,1fr) auto; gap:18px; min-height:0}
+.cB .feed{display:flex; flex-direction:column; justify-content:flex-end; gap:12px; overflow:hidden; padding-top:22px}
+.cB .m{display:grid; grid-template-columns:30px minmax(0,1fr); gap:10px; padding:6px 8px; border-radius:10px; border:1px solid transparent; cursor:pointer}
+.cB .m:hover{background:var(--panel)}
+.cB .m.sel{border-color:var(--line2); background:var(--panel)}
+.cB .m .hd{display:flex; gap:10px; align-items:baseline; flex-wrap:wrap}
+.cB .m .hd b{font-weight:600}
+.cB .m .hd time,.cB .m .hd .ed{color:var(--ink3); font-size:11.5px}
+.cB .m .tx{color:var(--ink); max-width:72ch}
+.cB .m .tx code{color:var(--butter)}
+.cB .m.del .tx{color:var(--ink3)}
+.cB .m .dl{color:var(--ink3); font-size:11.5px}
+.cB .m .dl .ok{color:var(--ok)}
+.cB .m.own .hd b{font-weight:700}
+.cB .av{display:block; border-radius:8px; overflow:hidden}
+.cB .av img{display:block; width:100%; height:100%; object-fit:cover}
+.cB .avw{position:relative; flex:none; align-self:start}
+.cB .avw .pr{position:absolute; right:-3px; bottom:-3px; width:10px; height:10px; border-radius:3px; border:2px solid var(--bg); background:var(--ok)}
+.cB .avw .pr.idle{background:var(--butter)} .cB .avw .pr.off{background:var(--ink3)}
+.cB .att{margin-top:8px; border:1px solid var(--line2); border-radius:10px; overflow:hidden; max-width:420px}
+.cB .att .ah{display:flex; gap:10px; padding:6px 10px; color:var(--ink3); font-size:11.5px; border-bottom:1px solid var(--line2)}
+.cB .att .ah b{color:var(--ink); font-weight:500}
+.cB .typing{color:var(--ink3); font-size:12px; padding:0 8px; height:18px; white-space:nowrap; overflow:hidden}
+.cB .typing .scr{font-weight:600}
+.cB .comp{display:grid; gap:10px}
+.cB .comp .ln{display:flex; align-items:center; gap:8px; font-size:14px; color:var(--ink3)}
+.cB .comp .pm{color:var(--pri); font-weight:700}
+.cB .caret{display:inline-block; width:8px; height:17px; background:var(--hot); animation:blink 1.06s step-end infinite}
+.cB .comp .bt{display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap}
+.cB .k{font:600 12.5px/1 "Geist Mono", monospace; padding:6px 12px; border-radius:6px; background:var(--raise); color:var(--ink2); border:0; cursor:pointer}
+.cB .k u{text-underline-offset:3px}
+.cB .k.p{background:var(--hot); color:var(--priInk)}
+.cB .k.b{background:var(--pri); color:var(--priInk)}
+.cB .k.dn{background:transparent; color:var(--err); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--err) 50%,transparent)}
+.cB .k.dis{opacity:.4}
+.cB .k:focus-visible{outline:2px solid var(--butter); outline-offset:2px}
+.cB .ul{display:grid; gap:4px}
+.cB .ul .u{display:flex; gap:10px; align-items:center; padding:3px 4px}
+.cB .ul .u small{display:block; color:var(--ink3); font-size:11px; line-height:1.3}
+.cB .ul .u.offl{opacity:.5}
+.cB .ul .u .nm{line-height:1.3}
+.cB .jr{display:grid; gap:6px; font-size:11.5px; line-height:1.45}
+.cB .jr div{display:grid; grid-template-columns:5.5ch 1fr; gap:8px}
+.cB .jr .t{color:var(--ink3)}
+.cB .help{grid-column:1/-1; display:flex; flex-wrap:wrap; gap:4px 0; padding:10px 4px 14px; color:var(--ink3); font-size:12px}
+.cB .help span{white-space:nowrap}
+.cB .help span+span::before{content:"•"; margin:0 10px; color:var(--line2)}
+.cB .help b{color:var(--ink2); font-weight:500}
+@container (max-width: 1000px){ .cB .app{grid-template-columns:230px minmax(0,1fr)} .cB .rcol{display:none} }
+@container (max-width: 700px){ .cB .app{grid-template-columns:minmax(0,1fr); padding:18px 14px 0} .cB .lcol{display:none} }
+/* B sheet */
+.cB.sheet{background:var(--line); border:1px solid var(--line)}
+.cB .cell{background:var(--bg)}
+.cB .fld{display:grid; gap:6px}
+.cB .fld .in{border:1px solid var(--line2); border-radius:8px; padding:8px 10px; display:flex; gap:8px; color:var(--ink)}
+.cB .fld .in .pm{color:var(--ink3)}
+.cB .fld .in.f{border-color:var(--pri)} .cB .fld .in.f .pm{color:var(--pri)}
+.cB .fld .in.e{border-color:var(--err)} .cB .fld .in.e .pm{color:var(--err)}
+.cB .fld .er{color:var(--err); font-size:12px}
+.cB .dlg{position:relative; border:1px solid var(--pri); border-radius:12px; padding:20px 14px 12px; display:grid; gap:12px; margin-top:8px}
+.cB .dlg .code{font:30px/1 "Tiny5", monospace; letter-spacing:.08em; text-align:center; padding:6px 0}
+.cB .dlg p{color:var(--ink3); font-size:12px}
+.cB .toast{border:1px solid var(--line2); border-radius:10px; padding:8px 12px; display:flex; gap:10px; align-items:center}
+.cB .toast .ic{color:var(--ok)}
+.cB .toast .u{margin-left:auto; color:var(--ink3); white-space:nowrap}
+.cB .spin{color:var(--pri)}
+.cB .pres{display:grid; gap:6px}
+.cB .pres div{display:flex; gap:10px; align-items:center}
+.cB .pres i{width:10px; height:10px; border-radius:3px; display:inline-block}
+.cB .avs{display:flex; align-items:end; gap:12px}
+
+/* =================== C · ПУЛЬТ =================== */
+.cC{background:var(--bg); color:var(--ink); font:13px/1.5 "IBM Plex Mono", "JetBrains Mono", ui-monospace, monospace; border:1px solid var(--line2)}
+.cC .app{display:grid; grid-template-columns:214px minmax(0,1fr) 300px; grid-template-rows:auto minmax(0,1fr) auto; height:680px}
+.cC .tabs{grid-column:1/-1; display:flex; align-items:stretch; background:var(--panel); border-bottom:1px solid var(--line); font-size:12px; line-height:24px; overflow:hidden; white-space:nowrap}
+.cC .tabs .nm{padding:0 12px; color:var(--ink); font-weight:600}
+.cC .tabs .tb{padding:0 16px 0 18px; color:var(--ink2); background:var(--raise); clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%, 8px 50%); margin-left:-4px; cursor:pointer}
+.cC .tabs .tb.on{background:var(--pri); color:var(--priInk); font-weight:600}
+.cC .tabs .r{margin-left:auto; padding:0 12px; color:var(--ink3)}
+.cC .tabs .r .live{color:var(--ok)}
+.cC .col{display:grid; min-height:0; min-width:0}
+.cC .lcol{grid-template-rows:auto auto minmax(0,1fr)}
+.cC .pane{position:relative; border:1px solid var(--line2); margin:7px 4px 3px; padding:12px 8px 6px; min-height:0; min-width:0; overflow:hidden; cursor:pointer}
+.cC .pane.f{border-color:var(--pri)}
+.cC .pane>.pt{position:absolute; top:-.75em; left:8px; right:8px; display:flex; gap:8px; white-space:nowrap; line-height:1.4}
+.cC .pane>.pt b{background:var(--bg); padding:0 4px; font-weight:600; color:var(--ink2)}
+.cC .pane.f>.pt b{color:var(--pri)}
+.cC .pane>.pt .r{margin-left:auto; background:var(--bg); padding:0 4px; color:var(--ink3)}
+.cC .ln{display:flex; gap:8px; padding:0 4px; white-space:nowrap; overflow:hidden}
+.cC .ln.sel{background:var(--raise)}
+.cC .pane.f .ln.sel{background:var(--pri); color:var(--priInk)}
+.cC .pane.f .ln.sel .dim{color:color-mix(in srgb,var(--priInk) 60%,transparent)}
+.cC .ln .n{margin-left:auto; color:var(--pri)}
+.cC .ln .n.at{color:var(--err)}
+.cC .pane.f .ln.sel .n{color:var(--priInk)}
+.cC .dim{color:var(--ink3)}
+.cC .ln.unread{color:var(--ink); font-weight:600}
+.cC .ln .on-d{color:var(--ok)} .cC .ln .id-d{color:var(--pri)} .cC .ln .of-d{color:var(--ink3)}
+.cC .chat{margin:7px 4px 3px; display:grid; grid-template-rows:minmax(0,1fr) auto}
+.cC .chat .pane{margin:0; display:flex; flex-direction:column; justify-content:flex-end; gap:3px; padding:14px 10px 8px}
+.cC .row{display:grid; grid-template-columns:5ch 18px 12ch 1ch minmax(0,1fr); gap:0 8px; padding:3px 4px; align-items:start}
+.cC .row .t{color:var(--ink3)}
+.cC .row .who{text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600}
+.cC .row .bar{color:var(--line2)}
+.cC .row .tx{color:var(--ink); max-width:76ch}
+.cC .row .tx code{color:var(--cyan)}
+.cC .row .ed{color:var(--ink3)}
+.cC .row.del .tx{color:var(--ink3)}
+.cC .row.sel{background:var(--raise); box-shadow:inset 2px 0 0 var(--pri)}
+.cC .row .dl{display:block; color:var(--ink3); font-size:11.5px}
+.cC .row .dl .ok{color:var(--ok)}
+.cC .av{display:block; width:18px; height:18px; overflow:hidden; margin-top:1px}
+.cC .av img{display:block; width:100%; height:100%; object-fit:cover}
+.cC .att{margin-top:6px; position:relative; border:1px solid var(--line2); padding:12px 6px 6px; max-width:420px}
+.cC .att .pt{position:absolute; top:-.75em; left:8px; background:var(--bg); padding:0 4px; color:var(--ink2); white-space:nowrap}
+.cC .att .pt .dim{color:var(--ink3)}
+.cC .cmp{border:1px solid var(--line2); border-top:0; padding:8px 10px; display:grid; gap:4px}
+.cC .cmp .typ{color:var(--ink3); font-size:12px}
+.cC .cmp .typ b{color:var(--cyan); font-weight:500}
+.cC .cmp .in{display:flex; gap:8px; align-items:center}
+.cC .cmp .in .ps{color:var(--pri); font-weight:600}
+.cC .caret{display:inline-block; width:.6em; height:1.15em; background:var(--pri); animation:blink 1.06s step-end infinite}
+.cC .jr{display:grid; gap:0; font-size:12px}
+.cC .jr .h{display:grid; grid-template-columns:8ch 6ch 1fr; gap:8px; color:var(--ink3); padding:0 4px 4px; border-bottom:1px dashed var(--line2); margin-bottom:4px}
+.cC .jr .e{display:grid; grid-template-columns:8ch 6ch 1fr; gap:8px; padding:2px 4px}
+.cC .jr .e .t{color:var(--ink3)}
+.cC .jr .e .k{color:var(--cyan)} .cC .jr .e .k.d{color:var(--err)} .cC .jr .e .k.w{color:var(--pri)} .cC .jr .e .k.ok{color:var(--ok)}
+.cC .jr .e.new{animation:cFlash 2.4s ease-out 1}
+@keyframes cFlash{0%,25%{background:color-mix(in srgb,var(--pri) 30%,transparent)}100%{background:transparent}}
+.cC .keys{grid-column:1/-1; display:flex; align-items:stretch; background:var(--panel); border-top:1px solid var(--line); font-size:12px; line-height:24px; white-space:nowrap; overflow:hidden}
+.cC .keys .lb{padding:0 10px; color:var(--ink); font-weight:600}
+.cC .keys .kk{padding:0 14px 0 16px; background:var(--raise); color:var(--ink2); clip-path:polygon(0 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 0 100%, 7px 50%); margin-left:-3px}
+.cC .keys .kk b{color:var(--pri); font-weight:600}
+@container (max-width: 1000px){ .cC .app{grid-template-columns:200px minmax(0,1fr)} .cC .rcol{display:none} }
+@container (max-width: 700px){ .cC .app{grid-template-columns:minmax(0,1fr)} .cC .lcol{display:none} .cC .row{grid-template-columns:5ch 18px minmax(0,1fr)} .cC .row .bar{display:none} .cC .row .who{text-align:left} .cC .row .tx{grid-column:2/-1} }
+/* C sheet */
+.cC.sheet{background:var(--line2); border:1px solid var(--line2); border-radius:0}
+.cC .cell{background:var(--bg)}
+.cC .btns{display:flex; flex-wrap:wrap; gap:8px}
+.cC .btn{font:600 12.5px/1 "IBM Plex Mono", monospace; padding:7px 10px; border:1px solid var(--line2); background:transparent; color:var(--ink); cursor:pointer}
+.cC .btn b{color:var(--pri)}
+.cC .btn.p{background:var(--pri); border-color:var(--pri); color:var(--priInk)} .cC .btn.p b{color:var(--priInk); text-decoration:underline}
+.cC .btn.dn{color:var(--err); border-color:var(--err)} .cC .btn.dn b{color:var(--err)}
+.cC .btn.dis{opacity:.4}
+.cC .btn:focus-visible{outline:1px dashed var(--pri); outline-offset:3px}
+.cC .fld{display:grid; gap:4px}
+.cC .fld .in{border:1px solid var(--line2); padding:6px 8px; display:flex; gap:8px}
+.cC .fld .in .ps{color:var(--ink3)}
+.cC .fld .in.f{border-color:var(--pri)} .cC .fld .in.f .ps{color:var(--pri)}
+.cC .fld .in.e{border-color:var(--err)} .cC .fld .in.e .ps{color:var(--err)}
+.cC .fld .er{color:var(--err); font-size:12px}
+.cC .dlg{position:relative; border:1px solid var(--pri); padding:16px 10px 10px; display:grid; gap:10px; margin-top:8px}
+.cC .dlg .pt{position:absolute; top:-.75em; left:8px; background:var(--bg); padding:0 4px; color:var(--pri); font-weight:600}
+.cC .dlg .code{font:600 22px/1 "IBM Plex Mono", monospace; letter-spacing:.14em; text-align:center; padding:10px; background:var(--raise)}
+.cC .dlg p{color:var(--ink3); font-size:12px}
+.cC .toast{border:1px solid var(--line2); padding:6px 10px; display:flex; gap:10px}
+.cC .toast .u{margin-left:auto; color:var(--pri)}
+.cC .pres{display:grid; gap:4px}
+.cC .avs{display:flex; align-items:end; gap:12px}
+.cC .avs .av{width:auto; height:auto}
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation:none !important; transition:none !important}
+}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="label">Shubcord · дизайн-ресёрч · 14 октября 2026</div>
+  <h1>Терминальная тема Shubcord<span class="cur" aria-hidden="true"></span></h1>
+  <p class="lede">Разобрал десять референсов: открыл сайты, скачал их CSS, темы из исходников и скриншоты. Ниже сравнительный анализ и три собственных направления. В каждом есть живой макет экрана чата, палитра для тёмной и светлой темы, шрифты и лист компонентов. Реализацию не начинаю, пока вы не выберете направление.</p>
+  <div class="meta-row">
+    <span><b>10</b> референсов изучено</span>
+    <span><b>10</b> открылись, у <b>2</b> с оговорками</span>
+    <span><b>3</b> направления</span>
+    <span>везде кириллица, проверено по Google Fonts</span>
+  </div>
+  <div class="note">
+    <span class="k">!</span>
+    <p>Тем <b>Liquid Glass</b> и <b>Orbit</b> нет ни в этом репозитории, ни в ветках <code>dev</code> и <code>shu-6-architecture</code>: там пока только документация, фронтенда нет. Новая тема задумана как отдельный набор токенов рядом с ними и существующие темы не затронет. Если они лежат в другом репозитории, пришлите ссылку: сверю названия токенов, чтобы три темы переключались одним механизмом.</p>
+  </div>
+</header>
+
+<section class="part" id="refs">
+  <div class="sec-head">
+    <div class="label">01 · Сравнительный анализ</div>
+    <h2>Что на самом деле внутри у референсов</h2>
+    <p class="lede">Цвета и шрифты взяты из CSS и файлов тем, интерфейсы — со скриншотов. Где что-то проверить не удалось, так и написано.</p>
+  </div>
+  <div class="tscroll"><table>
+    <thead><tr><th style="width:130px">Референс</th><th style="width:150px">Доступ</th><th>Шрифты</th><th style="width:200px">Палитра</th><th>Рамки, фокус, активное</th><th>Движение</th><th>Берём / не берём</th></tr></thead>
+    <tbody id="refBody"></tbody>
+  </table></div>
+</section>
+
+<section class="part" id="rules">
+  <div class="sec-head">
+    <div class="label">02 · Выводы</div>
+    <h2>Как терминальная эстетика уживается с мессенджером</h2>
+  </div>
+  <div class="rules">
+    <div class="rule"><h3>Медиа не стилизуем</h3><p>Аватарки, фото, видео и GIF выводятся как есть: без фильтров, дизеринга, сканлайнов и подмены цвета. Терминальная рамка, подпись <code>имя · размер · вес</code> и превью с верными пропорциями. Клик открывает оригинал.</p></div>
+    <div class="rule"><h3>Моно для данных, читаемость для текста</h3><p>Warp и OpenCode пишут контент моноширинным, а интерфейс оформляют пропорциональным шрифтом. Длинную переписку на русском легче читать пропорциональным, поэтому направления различаются именно тем, где проходит эта граница.</p></div>
+    <div class="rule"><h3>Фокус показываем рамкой, а не тенью</h3><p>Общее у всех TUI: активная панель или выделенный блок меняет цвет рамки (lazygit: зелёная жирная, Zellij: акцентная, Warp: рамка блока). Теней и стекла нет.</p></div>
+    <div class="rule"><h3>Хоткеи видны, но мышь главнее</h3><p>Нижняя строка подсказок в формате «клавиша — действие», как в OpenCode, Crush и Zellij. Это подсказка, а не требование: всё работает и кликами.</p></div>
+    <div class="rule"><h3>Журнал событий как главная фишка</h3><p>В MVP есть журнал сервера: кто зашёл, кто создал канал, кто удалил сообщение. Для терминальной темы это родной формат: строки лога с колонками фиксированной ширины, как у rampstack (время 9ch, уровень 7ch).</p></div>
+    <div class="rule"><h3>Показываем, что внутри</h3><p>Курс оценивает начинку: очередь, отсутствие дублей, трассировку. Статус доставки <code>✓ 5/5</code>, задержка realtime в строке статуса и пункт «путь сообщения» встраиваются в терминальную эстетику естественно.</p></div>
+  </div>
+</section>
+
+<!-- ============ CONCEPT A ============ -->
+<section class="concept" id="a" data-concept="A">
+  <div class="c-head">
+    <div class="lt">
+      <div class="c-letter">Направление A</div>
+      <h2>Сеанс</h2>
+      <p class="thesis">Спокойный рабочий терминал. Интерфейс собран из блоков, как у Warp, а своё сообщение и поле ввода отмечены акцентной полосой слева, как в OpenCode. Текст сообщений набран пропорциональным шрифтом, всё служебное — время, счётчики, хоткеи, журнал — моноширинным. Это самое удобное направление для ежедневной переписки.</p>
+      <p class="roots"><b>Выросло из:</b> OpenCode (левая полоса у промпта, строка хоткеев, счётчик в шапке), Warp (выделенный блок с рамкой и меню действий, чипы контекста у поля ввода), Ghostty (нейтральные серые с холодным оттенком).</p>
+    </div>
+    <div class="seg" role="group" aria-label="Тема макета A"><button type="button" data-mode="dark" aria-pressed="true">Тёмная</button><button type="button" data-mode="light" aria-pressed="false">Светлая</button></div>
+  </div>
+  <div class="mockwrap"><div class="cA" data-root="A"><div id="mockA"></div></div>
+    <p class="mock-cap">Сообщения кликабельны: выбранное получает рамку и панель действий. Аватарки и схема во вложении — изображения как есть, без обработки.</p></div>
+  <div class="cols2">
+    <div class="panel"><h3>Палитра</h3><div id="palA"></div></div>
+    <div class="panel"><h3>Шрифты</h3>
+      <div class="spec">
+        <div class="row"><span class="label">Текст</span><div><div style="font:500 20px/1.3 'Onest',sans-serif">Onest — Ключ идемпотентности</div><div class="mono" style="font-size:12px;color:var(--pg-ink-3)">сообщения 15/1.5 · имена 14.5/600 · заголовки 16/600</div></div></div>
+        <div class="row"><span class="label">Служебное</span><div><div style="font:400 15px/1.4 'JetBrains Mono',monospace">JetBrains Mono — 14:04 ✓ 5/5</div><div class="mono" style="font-size:12px;color:var(--pg-ink-3)">время, хоткеи, журнал, код 11.5–13 · метки КАПСОМ +8%</div></div></div>
+        <div class="row"><span class="label">Почему</span><p style="font-size:14px;color:var(--pg-ink-2)">Onest рисовали под русский язык. На длинных абзацах он читается легче любой моноширинной гарнитуры. JetBrains Mono даёт терминальный характер везде, где текст — это данные.</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="mockwrap"><div class="cA sheet" data-root="A" id="sheetA"></div></div>
+  <div class="cols2">
+    <div class="panel"><h3>Движение</h3><div class="motion" id="motA"></div></div>
+    <div class="panel"><h3>Сильные и слабые стороны</h3><div class="pc" id="pcA"></div></div>
+  </div>
+</section>
+
+<!-- ============ CONCEPT B ============ -->
+<section class="concept" id="b" data-concept="B">
+  <div class="c-head">
+    <div class="lt">
+      <div class="c-letter">Направление B</div>
+      <h2>Глазурь</h2>
+      <p class="thesis">Яркий TUI с характером. Всё набрано моноширинным, заголовки панелей вшиты в скруглённые рамки и продолжаются штриховкой. Логотип и код приглашения набраны пиксельным шрифтом. «Печатает» показано бегущими символами с градиентом, у кнопок подчёркнута буква-хоткей. Ультрамарин и розовый вместо фиолетового и мятного у Charm.</p>
+      <p class="roots"><b>Выросло из:</b> Crush (диалог со штриховкой в заголовке, кнопки с мнемоникой, градиент по буквам, анимация «думает» из случайных символов), charm.land (дерзкая пара цветов, пиксельные акценты), Zellij (заголовок в рамке).</p>
+    </div>
+    <div class="seg" role="group" aria-label="Тема макета B"><button type="button" data-mode="dark" aria-pressed="true">Тёмная</button><button type="button" data-mode="light" aria-pressed="false">Светлая</button></div>
+  </div>
+  <div class="mockwrap"><div class="cB" data-root="B"><div id="mockB"></div></div>
+    <p class="mock-cap">Каналы показаны деревом, как файлы. Строка «печатает» живая. Кнопки можно нажимать клавишей, буква подчёркнута.</p></div>
+  <div class="cols2">
+    <div class="panel"><h3>Палитра</h3><div id="palB"></div></div>
+    <div class="panel"><h3>Шрифты</h3>
+      <div class="spec">
+        <div class="row"><span class="label">Всё</span><div><div style="font:500 17px/1.4 'Geist Mono',monospace">Geist Mono — Ключ идемпотентности</div><div class="mono" style="font-size:12px;color:var(--pg-ink-3)">сообщения 13/1.6 · служебное 11.5 · кнопки 12.5/600</div></div></div>
+        <div class="row"><span class="label">Акцент</span><div><div style="font:30px/1 'Tiny5',monospace">SHUBCORD K7-QX-42</div><div class="mono" style="font-size:12px;color:var(--pg-ink-3)">Tiny5: логотип, код приглашения, большие числа. Есть кириллица.</div></div></div>
+        <div class="row"><span class="label">Риск</span><p style="font-size:14px;color:var(--pg-ink-2)">Моноширинный текст на длинных сообщениях утомляет. Компенсируем межстрочным 1.6 и ограничением ширины строки в 72 символа.</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="mockwrap"><div class="cB sheet" data-root="B" id="sheetB"></div></div>
+  <div class="cols2">
+    <div class="panel"><h3>Движение</h3><div class="motion" id="motB"></div></div>
+    <div class="panel"><h3>Сильные и слабые стороны</h3><div class="pc" id="pcB"></div></div>
+  </div>
+</section>
+
+<!-- ============ CONCEPT C ============ -->
+<section class="concept" id="c" data-concept="C">
+  <div class="c-head">
+    <div class="lt">
+      <div class="c-letter">Направление C</div>
+      <h2>Пульт</h2>
+      <p class="thesis">Мультиплексор. Экран поделён на пронумерованные панели: серверы, каналы, участники, чат и журнал. Активная панель горит рамкой, выбранная строка инвертируется, как в lazygit. Переписка оформлена колонками, как в IRC-клиентах. Цвета янтарного фосфорного монитора, а не кислотно-зелёного. Светлый вариант — «распечатка».</p>
+      <p class="roots"><b>Выросло из:</b> Zellij (вкладки и строка хоткеев сегментами, заголовок в рамке, счётчик справа), lazygit (нумерованные панели, рамка активной панели, инверсия строки), rampstack (лог с колонками фиксированной ширины, мигание курсора 1060 мс).</p>
+    </div>
+    <div class="seg" role="group" aria-label="Тема макета C"><button type="button" data-mode="dark" aria-pressed="true">Тёмная</button><button type="button" data-mode="light" aria-pressed="false">Светлая</button></div>
+  </div>
+  <div class="mockwrap"><div class="cC" data-root="C"><div id="mockC"></div></div>
+    <p class="mock-cap">Клик по панели переносит фокус. Журнал справа виден всегда, новая запись коротко подсвечивается.</p></div>
+  <div class="cols2">
+    <div class="panel"><h3>Палитра</h3><div id="palC"></div></div>
+    <div class="panel"><h3>Шрифты</h3>
+      <div class="spec">
+        <div class="row"><span class="label">Всё</span><div><div style="font:500 17px/1.4 'IBM Plex Mono',monospace">IBM Plex Mono — Ключ идемпотентности</div><div class="mono" style="font-size:12px;color:var(--pg-ink-3)">13/1.5 везде · заголовки панелей 600 · без второго шрифта</div></div></div>
+        <div class="row"><span class="label">Почему</span><p style="font-size:14px;color:var(--pg-ink-2)">У Plex Mono тёплая, «печатная» кириллица, она подходит к янтарю. Колонки чата (время 5ch, имя 12ch) выравниваются только в моноширинном шрифте, так что второй шрифт здесь не нужен.</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="mockwrap"><div class="cC sheet" data-root="C" id="sheetC"></div></div>
+  <div class="cols2">
+    <div class="panel"><h3>Движение</h3><div class="motion" id="motC"></div></div>
+    <div class="panel"><h3>Сильные и слабые стороны</h3><div class="pc" id="pcC"></div></div>
+  </div>
+</section>
+
+<section class="part" id="compare" style="border-top:1px solid var(--pg-line); margin-top:56px; padding-top:72px">
+  <div class="sec-head">
+    <div class="label">04 · Сравнение направлений</div>
+    <h2>Что выбрать</h2>
+  </div>
+  <div class="tscroll"><table class="cmp" style="min-width:720px">
+    <thead><tr><th></th><th>A · Сеанс</th><th>B · Глазурь</th><th>C · Пульт</th></tr></thead>
+    <tbody id="cmpBody"></tbody>
+  </table></div>
+  <div class="verdict">
+    <div class="label">Моя рекомендация</div>
+    <h3>Основа — A «Сеанс», плюс две детали из C</h3>
+    <p>«Сеанс» лучше всех справляется с главной задачей мессенджера: долго и удобно читать переписку на русском. Терминальный характер ему придают блоки, моноширинные метаданные и строка хоткеев. Из «Пульта» стоит взять журнал событий с колонками и строку статуса с задержкой realtime: так на защите будет видна начинка, которую оценивает курс. «Глазурь» самая запоминающаяся, но моноширинный текст в длинных сообщениях и яркие градиенты быстро утомляют.</p>
+  </div>
+  <div class="next">
+    <div class="label" style="margin-bottom:10px">Что будет после выбора</div>
+    <ol>
+      <li>Файл токенов темы: цвета для тёмного и светлого режима, шрифты, отступы, радиусы, время анимаций. Liquid Glass и Orbit остаются как есть.</li>
+      <li>Компоненты в выбранном стиле: список серверов, каналы, сообщение (своё, чужое, изменённое, удалённое), поле ввода, участники, журнал, приглашение, уведомления.</li>
+      <li>Правила для медиа: рамка, подпись и просмотр оригинала, без фильтров.</li>
+      <li>Проверка контраста по WCAG AA для обоих режимов и режим с уменьшенной анимацией.</li>
+    </ol>
+  </div>
+</section>
+</div>
+
+<script>
+(function(){
+"use strict";
+/* ---------- generated media: drawn once, shown untouched everywhere ---------- */
+function avatar(seed){
+  var c=document.createElement("canvas"); c.width=c.height=192; var x=c.getContext("2d");
+  var g=x.createLinearGradient(0,0,192,192); g.addColorStop(0,seed[0]); g.addColorStop(1,seed[1]); x.fillStyle=g; x.fillRect(0,0,192,192);
+  var r=x.createRadialGradient(130,40,10,130,40,140); r.addColorStop(0,"rgba(255,255,255,.55)"); r.addColorStop(1,"rgba(255,255,255,0)"); x.fillStyle=r; x.fillRect(0,0,192,192);
+  x.fillStyle=seed[2]; x.beginPath(); x.arc(96,82,36,0,7); x.fill();
+  x.beginPath(); x.ellipse(96,196,70,58,0,0,7); x.fill();
+  var d=x.getImageData(0,0,192,192), p=d.data, s=seed[3];
+  for(var i=0;i<p.length;i+=4){ s=(s*16807)%2147483647; var n=(s/2147483647-.5)*18; p[i]+=n; p[i+1]+=n; p[i+2]+=n; }
+  x.putImageData(d,0,0); return c.toDataURL("image/png");
+}
+function diagram(){
+  var W=1600,H=900,c=document.createElement("canvas"); c.width=W; c.height=H; var x=c.getContext("2d");
+  x.fillStyle="#FBFBF7"; x.fillRect(0,0,W,H);
+  x.strokeStyle="#E6E4DA"; x.lineWidth=1;
+  for(var gx=0;gx<W;gx+=40){x.beginPath();x.moveTo(gx,0);x.lineTo(gx,H);x.stroke()}
+  for(var gy=0;gy<H;gy+=40){x.beginPath();x.moveTo(0,gy);x.lineTo(W,gy);x.stroke()}
+  function box(bx,by,w,h,fill,label,sub){ x.fillStyle=fill; x.strokeStyle="#22252B"; x.lineWidth=4; x.beginPath(); x.roundRect?x.roundRect(bx,by,w,h,18):x.rect(bx,by,w,h); x.fill(); x.stroke();
+    x.fillStyle="#1B1D22"; x.font="600 44px system-ui, sans-serif"; x.textAlign="center"; x.fillText(label,bx+w/2,by+h/2+6);
+    if(sub){x.font="28px ui-monospace, monospace"; x.fillStyle="#4A4E57"; x.fillText(sub,bx+w/2,by+h/2+46)} }
+  function arrow(x1,y1,x2,y2,col){ x.strokeStyle=col; x.fillStyle=col; x.lineWidth=6; x.beginPath(); x.moveTo(x1,y1); x.lineTo(x2,y2); x.stroke();
+    var a=Math.atan2(y2-y1,x2-x1); x.beginPath(); x.moveTo(x2,y2); x.lineTo(x2-26*Math.cos(a-.4),y2-26*Math.sin(a-.4)); x.lineTo(x2-26*Math.cos(a+.4),y2-26*Math.sin(a+.4)); x.closePath(); x.fill(); }
+  box(80,360,220,150,"#FFE2A8","люди","");
+  box(400,360,240,150,"#C9DBFF","api","CRUD, вход");
+  box(760,170,280,150,"#BFEBD3","очередь","");
+  box(1160,90,280,150,"#F6C9D8","worker","журнал");
+  box(1160,420,280,150,"#E2D5FF","realtime","рассылка");
+  box(760,620,280,150,"#D8DCE3","бд","");
+  arrow(300,435,392,435,"#22252B"); arrow(640,400,752,265,"#22252B"); arrow(1040,220,1152,180,"#1F8A55"); arrow(1040,270,1152,470,"#1F8A55");
+  arrow(520,510,752,680,"#22252B"); arrow(1300,240,1040,640,"#7A6FD0"); arrow(1160,520,308,470,"#C2410C");
+  x.fillStyle="#1B1D22"; x.font="600 52px system-ui, sans-serif"; x.textAlign="left"; x.fillText("Shubcord · путь сообщения",80,110);
+  x.font="28px ui-monospace, monospace"; x.fillStyle="#6B6F78"; x.fillText("спринт 1 · черновик с доски",80,156);
+  return c.toDataURL("image/png");
+}
+var IMG={
+  anya:avatar(["#F7B39B","#B25D7A","#3B2238",11]), timur:avatar(["#9BD0F7","#2E5C9A","#13223A",23]),
+  dina:avatar(["#C8F2A8","#3F8F6B","#1A3A2C",37]), lesha:avatar(["#F7E19B","#B28A2E","#3A2E13",41]),
+  me:avatar(["#D7C8FF","#6A54C9","#221A44",53]), mark:avatar(["#E0E0E0","#7A7F87","#2A2C30",67]),
+  s1:avatar(["#7FB0FF","#2A3F7A","#0E1630",71]), s2:avatar(["#FFB547","#8A4B12","#2A1606",83]), s3:avatar(["#FF9DC8","#7A2F5A","#2A0F20",97])
+};
+var ARCH=diagram();
+
+/* ---------- shared content ---------- */
+var U={anya:{n:"Аня Ковалёва",s:"on"},timur:{n:"Тимур Галиев",s:"on"},dina:{n:"Дина Ли",s:"on"},lesha:{n:"Лёша Миронов",s:"idle"},me:{n:"Вы",s:"on"},mark:{n:"Марк Смирнов",s:"off"}};
+var MSG=[
+  {u:"timur",t:"14:01",x:"Кто берёт задачу с очередью? Нужно, чтобы при повторной отправке не появлялся дубль."},
+  {u:"anya",t:"14:02",x:"Я. Клиент шлёт <code>Idempotency-Key</code>, воркер проверяет его перед записью в журнал.",sel:true},
+  {u:"lesha",t:"14:02",del:true},
+  {u:"me",t:"14:04",x:"Тогда я делаю журнал событий: кто зашёл, кто создал канал, кто удалил сообщение.",ed:true,own:true},
+  {u:"dina",t:"14:06",x:"Схема с прошлого спринта, чтобы не потерялась:",att:true}
+];
+var LOG=[
+  {t:"14:01:12",k:"вход",c:"ok",x:"Лёша Миронов зашёл на сервер"},
+  {t:"14:02:40",k:"канал",c:"",x:"Аня создала канал #учёба"},
+  {t:"14:03:05",k:"удал.",c:"d",x:"Лёша удалил сообщение в #общее"},
+  {t:"14:04:51",k:"правка",c:"w",x:"Вы изменили сообщение в #общее"},
+  {t:"14:05:30",k:"инвайт",c:"",x:"Тимур создал код K7-QX-42"},
+  {t:"14:06:02",k:"файл",c:"",x:"Дина отправила arch.png",nw:true}
+];
+var CH=[{n:"общее",on:true},{n:"учёба",cnt:3,unread:true},{n:"релизы"},{n:"оффтоп",at:1,unread:true}];
+
+/* ---------- palettes: single source for CSS vars and swatches ---------- */
+var PAL={
+ A:{dark:{bg:"#0E1012",panel:"#14171A",raise:"#1B1F24",line:"#272C32",line2:"#39404A",ink:"#E6E9ED",ink2:"#A8AFB8",ink3:"#6B737D",pri:"#7FB0FF",priInk:"#0A1426",warn:"#F0B45A",ok:"#6FD39A",err:"#FF7A7A"},
+    light:{bg:"#FAFAF9",panel:"#F1F2F4",raise:"#E8EBEF",line:"#DCE0E5",line2:"#C3C9D1",ink:"#14171B",ink2:"#4A525C",ink3:"#737C87",pri:"#2A62D2",priInk:"#FFFFFF",warn:"#A8660F",ok:"#1E8650",err:"#C53A3A"}},
+ B:{dark:{bg:"#111119",panel:"#171724",raise:"#21213A",line:"#2A2A40",line2:"#3E3E5C",ink:"#ECEBF6",ink2:"#ABA9C6",ink3:"#76749A",pri:"#7381FF",priInk:"#0D0E24",hot:"#FF7EB3",butter:"#FFE08A",ok:"#7EE0A1",err:"#FF6B7D"},
+    light:{bg:"#F6F5FB",panel:"#EEEDF7",raise:"#E4E2F3",line:"#DEDCEE",line2:"#C4C1DE",ink:"#1A1930",ink2:"#4E4C6B",ink3:"#7A7898",pri:"#4C58E6",priInk:"#FFFFFF",hot:"#D23F7C",butter:"#8C6400",ok:"#1F8A4F",err:"#C6304A"}},
+ C:{dark:{bg:"#0C0A07",panel:"#110F0B",raise:"#1D1810",line:"#2C2518",line2:"#4B3F27",ink:"#EEDDB9",ink2:"#B9A681",ink3:"#86775A",pri:"#FFB547",priInk:"#120D04",cyan:"#7CC6D2",ok:"#A8D46F",err:"#FF7259"},
+    light:{bg:"#EDEBE5",panel:"#E4E1D8",raise:"#F7F6F2",line:"#CEC9BC",line2:"#9A9383",ink:"#1C1A15",ink2:"#4E493E",ink3:"#706959",pri:"#9A5204",priInk:"#FFFFFF",cyan:"#1D6F7D",ok:"#4A7519",err:"#B3341C"}}
+};
+var ROLE={bg:"основа",panel:"панели",raise:"блоки, своё",line:"разделители",line2:"рамки",ink:"текст",ink2:"вторичный",ink3:"метаданные",pri:"акцент, фокус",priInk:"текст на акценте",warn:"упоминания",ok:"в сети, успех",err:"удаление, ошибка",hot:"кнопки, градиент",butter:"упоминания",cyan:"инфо, код"};
+var css="";
+Object.keys(PAL).forEach(function(k){
+  ["dark","light"].forEach(function(m){
+    var sel='[data-root="'+k+'"]'+(m==="light"?'[data-mode="light"]':'');
+    css+=sel+"{"+Object.keys(PAL[k][m]).map(function(t){return "--"+t+":"+PAL[k][m][t]}).join(";")+(m==="dark"?";color-scheme:dark":";color-scheme:light")+"}";
+  });
+});
+var st=document.createElement("style"); st.textContent=css; document.head.appendChild(st);
+
+function palHTML(k){
+  var o="";
+  ["dark","light"].forEach(function(m){
+    o+='<div class="pal-sub">'+(m==="dark"?"Тёмная":"Светлая")+'</div><div class="pal">';
+    Object.keys(PAL[k][m]).forEach(function(t){ o+='<div class="chip"><i style="background:'+PAL[k][m][t]+'"></i><b>'+ROLE[t]+'</b><span>'+PAL[k][m][t]+'</span></div>'; });
+    o+='</div>';
+  });
+  return o;
+}
+
+/* ---------- A ---------- */
+function avA(u,sz,pr){ return '<span class="avw"><span class="av" style="width:'+sz+'px;height:'+sz+'px"><img src="'+IMG[u]+'" alt="'+U[u].n+'"></span>'+(pr?'<i class="pr '+(U[u].s==="on"?"":U[u].s)+'"></i>':'')+'</span>'; }
+function mockA(){
+  var h='<div class="app"><nav class="rail" aria-label="Серверы">';
+  [["s1","Шубкорд dev",1],["s2","Распределёнка"],["s3","Книжный клуб"]].forEach(function(s){ h+='<div class="srvw'+(s[2]?' on':'')+'" title="'+s[1]+'"><i class="pip"></i><span class="srv"><img src="'+IMG[s[0]]+'" alt="'+s[1]+'" style="width:100%;height:100%;object-fit:cover"></span></div>'; });
+  h+='<i class="sep"></i><span class="add" title="Создать сервер">+</span></nav>';
+  h+='<aside class="side"><div class="side-h"><b>Шубкорд dev</b><span>6 участников · код K7-QX-42</span></div><div class="chs"><div class="grp">Каналы</div>';
+  CH.forEach(function(c){ h+='<div class="ch'+(c.on?' on':'')+(c.unread?' unread':'')+'"><span class="h">#</span>'+c.n+(c.cnt?'<span class="n">'+c.cnt+'</span>':'')+(c.at?'<span class="n at">@'+c.at+'</span>':'')+'</div>'; });
+  h+='<div class="grp" style="margin-top:10px">Сервер</div><div class="ch"><span class="h">≡</span>Журнал событий</div></div>';
+  h+='<div class="me">'+avA("me",32,true)+'<div><b>Вы</b><span>в сети · ctrl+, настройки</span></div></div></aside>';
+  h+='<main class="chat"><header class="top"><b><span class="h">#</span>общее</b><span class="topic">Договорённости по спринту и очереди</span><span class="stat"><em>5</em> в сети · <em>128</em> сообщ.</span></header><div class="feed"><div class="day">сегодня, 14 октября</div>';
+  MSG.forEach(function(m){
+    h+='<article class="msg'+(m.own?' own':'')+(m.sel?' sel':'')+(m.del?' del':'')+'" tabindex="0">'+avA(m.u,36,false)+'<div><div class="hd"><b>'+U[m.u].n+'</b><time>'+m.t+'</time>'+(m.ed?'<span class="ed">(изм.)</span>':'')+'</div>';
+    h+='<div class="tx">'+(m.del?'сообщение удалено автором':m.x)+'</div>';
+    if(m.att) h+='<figure class="att" style="margin-inline:0;margin-bottom:0"><div class="ah"><b>arch.png</b><span>1600×900</span><span>214 КБ</span><span class="op">открыть ↗</span></div><img class="media" src="'+ARCH+'" alt="Схема: люди, api, очередь, worker, realtime, бд" width="1600" height="900"></figure>';
+    if(m.own) h+='<div class="dl"><span class="ok">✓ доставлено 5/5</span> · trace 7f3a…c21</div>';
+    h+='</div><div class="tools" aria-label="Действия"><span>ответить<kbd>r</kbd></span><span>копировать<kbd>c</kbd></span><span>путь<kbd>t</kbd></span>'+(m.own?'<span>изменить<kbd>e</kbd></span><span class="danger">удалить<kbd>d</kbd></span>':'')+'</div></article>';
+  });
+  h+='</div><div><div class="typing"><span class="dots3"><i></i><i></i><i></i></span><b>Дина</b> печатает</div><div class="comp"><div class="in"><span>Сообщение в #общее</span><span class="caret"></span></div><div class="bar"><span class="cx p"># общее</span><span class="cx">Шубкорд dev</span><span class="cx">+ файл</span><span class="hint"><b>enter</b> отправить · <b>shift+enter</b> перенос</span></div></div></div></main>';
+  h+='<aside class="mem"><div class="grp">В сети — 5</div>';
+  ["anya","timur","dina","lesha","me"].forEach(function(u){ h+='<div class="u">'+avA(u,30,true)+'<div>'+U[u].n+(u==="dina"?'<small class="t">печатает…</small>':u==="lesha"?'<small>отошёл 12 мин</small>':u==="anya"?'<small>владелец</small>':'')+'</div></div>'; });
+  h+='<div class="grp" style="margin-top:8px">Не в сети — 1</div><div class="u offl">'+avA("mark",30,true)+'<div>'+U.mark.n+'<small>был вчера</small></div></div></aside>';
+  h+='<footer class="status"><span class="live">● подключено</span><span>realtime 18 мс</span><span>очередь 0</span><span class="r"><span><b>ctrl+k</b> поиск</span><span><b>ctrl+p</b> команды</span><span><b>alt+↑↓</b> каналы</span></span></footer></div>';
+  return h;
+}
+function sheetA(){
+  var h='';
+  h+='<div class="cell"><span class="cap">Кнопки</span><div class="btns"><button class="btn pri" type="button">Создать сервер<kbd>⏎</kbd></button><button class="btn" type="button">Отмена<kbd>esc</kbd></button><button class="btn dng" type="button">Выйти с сервера</button><button class="btn dis" type="button" disabled>Отправка…</button></div></div>';
+  h+='<div class="cell"><span class="cap">Поле: код приглашения</span><div class="fld"><label for="a1">Код</label><div class="box" id="a1">K7-QX-4</div></div><div class="fld"><div class="box f">K7-QX-42▍</div></div><div class="fld"><div class="box e">K7-QX-24</div><span class="er">Код не найден. Проверьте, нет ли опечатки, или попросите новый.</span></div></div>';
+  h+='<div class="cell"><span class="cap">Канал: состояния</span><div class="chs" style="padding:0"><div class="ch"><span class="h">#</span>релизы <span class="mn" style="margin-left:auto;font-size:11px;color:var(--ink3)">обычный</span></div><div class="ch" style="background:color-mix(in srgb,var(--raise) 70%,transparent);color:var(--ink)"><span class="h">#</span>релизы <span class="mn" style="margin-left:auto;font-size:11px;color:var(--ink3)">наведение</span></div><div class="ch on"><span class="h">#</span>общее <span class="mn" style="margin-left:auto;font-size:11px;color:var(--ink3)">открыт</span></div><div class="ch unread"><span class="h">#</span>учёба<span class="n">3</span></div><div class="ch unread"><span class="h">#</span>оффтоп<span class="n at">@1</span></div></div></div>';
+  h+='<div class="cell"><span class="cap">Журнал событий</span><div class="log">'+LOG.slice(0,5).map(function(e){return '<div><span class="t">'+e.t.slice(0,5)+'</span><span class="k '+e.c+'">'+e.k+'</span><span>'+e.x+'</span></div>'}).join("")+'</div></div>';
+  h+='<div class="cell"><span class="cap">Аватары · оригинал</span><div class="avs">'+avA("anya",64,true)+avA("timur",40,true)+avA("dina",32,true)+avA("lesha",24,false)+'</div><p class="mn" style="font-size:11.5px;color:var(--ink3)">Скругление 9px, без фильтров. Точка статуса поверх угла.</p><div class="pres"><div><i style="background:var(--ok)"></i>в сети</div><div><i style="background:var(--warn)"></i>отошёл</div><div><i style="background:var(--ink3)"></i>не в сети</div><div><span class="dots3"><i></i><i></i><i></i></span>печатает</div></div></div>';
+  h+='<div class="cell"><span class="cap">Приглашение и уведомление</span><div class="modal"><h4>Пригласить в «Шубкорд dev»</h4><div class="code">K7-QX-42</div><p>Код действует 7 дней. Его можно отозвать в журнале.</p><div class="btns"><button class="btn pri" type="button">Копировать код<kbd>c</kbd></button><button class="btn" type="button">Закрыть</button></div></div><div class="toast"><span>Сообщение удалено</span><span class="u">отменить · z</span></div></div>';
+  return h;
+}
+
+/* ---------- B ---------- */
+var NB={anya:"hot",timur:"pri",dina:"ok",lesha:"butter",me:"",mark:"ink3"};
+function avB(u,sz,pr){ return '<span class="avw"><span class="av" style="width:'+sz+'px;height:'+sz+'px"><img src="'+IMG[u]+'" alt="'+U[u].n+'"></span>'+(pr?'<i class="pr '+(U[u].s==="on"?"":U[u].s)+'"></i>':'')+'</span>'; }
+function nameB(u){ return u==="me"?'<b class="grad">Вы</b>':'<b style="color:var(--'+NB[u]+')">'+U[u].n+'</b>'; }
+function mockB(){
+  var h='<div class="app"><div class="lcol"><div class="brand"><span class="wm grad">SHUBCORD</span><span>v0.1 · 5 в сети · <span style="color:var(--ok)">●</span> realtime</span></div>';
+  h+='<div class="bx f"><div class="tt"><b>серверы</b><span class="hatch"></span></div><div class="tree">';
+  h+='<div class="s">▾ Шубкорд dev</div>';
+  CH.forEach(function(c,i){ h+='<div class="c'+(c.on?' on':'')+(c.unread?' unread':'')+'"><span class="g">'+(i===CH.length-1?'└':'├')+'─</span>#&nbsp;'+c.n+(c.cnt?'<span class="n">'+c.cnt+'</span>':'')+(c.at?'<span class="n at">@'+c.at+'</span>':'')+'</div>'; });
+  h+='<div class="c"><span class="g">&nbsp;&nbsp;</span>≡&nbsp;журнал</div><div class="s c" style="margin-top:6px">▸ Распределёнка</div><div class="s c">▸ Книжный клуб</div><div class="c" style="color:var(--ink3)">+ создать или войти по коду</div></div></div>';
+  h+='<div class="bx"><div class="tt"><b>вы</b></div><div class="ul"><div class="u">'+avB("me",28,true)+'<div class="nm"><b class="grad">Вы</b><small>в сети</small></div></div></div></div></div>';
+  h+='<div class="chat"><div class="bx f" style="display:flex;flex-direction:column;min-height:0"><div class="tt"><b># общее</b><span class="hatch"></span><span class="r">128 сообщ.</span></div><div class="feed">';
+  MSG.forEach(function(m){
+    h+='<article class="m'+(m.own?' own':'')+(m.del?' del':'')+(m.sel?' sel':'')+'" tabindex="0">'+avB(m.u,30,false)+'<div><div class="hd">'+nameB(m.u)+'<time>'+m.t+'</time>'+(m.ed?'<span class="ed">· изменено</span>':'')+'</div><div class="tx">'+(m.del?'╌╌ сообщение удалено ╌╌':m.x)+'</div>';
+    if(m.att) h+='<figure class="att" style="margin-inline:0;margin-bottom:0"><div class="ah"><b>arch.png</b><span>1600×900 · 214 КБ</span><span style="margin-left:auto;color:var(--pri)">открыть</span></div><img class="media" src="'+ARCH+'" alt="Схема: люди, api, очередь, worker, realtime, бд" width="1600" height="900"></figure>';
+    if(m.own) h+='<div class="dl"><span class="ok">✓ 5/5</span> доставлено</div>';
+    h+='</div></article>';
+  });
+  h+='</div><div class="typing" aria-live="off"><b style="color:var(--ok)">Дина</b> печатает <span class="scr grad" id="scrB">k#4@xЖ§2</span></div></div>';
+  h+='<div class="bx"><div class="tt"><b>сообщение</b></div><div class="comp"><div class="ln"><span class="pm">›</span><span>Напишите в #общее</span><span class="caret"></span></div><div class="bt"><button class="k" type="button"><u>Ф</u>айл</button><button class="k p" type="button"><u>О</u>тправить</button></div></div></div></div>';
+  h+='<div class="rcol"><div class="bx"><div class="tt"><b>в сети · 5</b></div><div class="ul">';
+  ["anya","timur","dina","lesha"].forEach(function(u){ h+='<div class="u">'+avB(u,26,true)+'<div class="nm">'+nameB(u)+'<small>'+(u==="dina"?'печатает…':u==="lesha"?'отошёл':u==="anya"?'владелец':'в сети')+'</small></div></div>'; });
+  h+='<div class="u offl">'+avB("mark",26,true)+'<div class="nm"><b>'+U.mark.n+'</b><small>не в сети</small></div></div></div></div>';
+  h+='<div class="bx"><div class="tt"><b>журнал</b><span class="hatch"></span></div><div class="jr">'+LOG.slice(1).map(function(e){return '<div><span class="t">'+e.t.slice(0,5)+'</span><span>'+e.x+'</span></div>'}).join("")+'</div></div></div>';
+  h+='<div class="help"><span><b>esc</b> назад</span><span><b>tab</b> панели</span><span><b>ctrl+k</b> каналы</span><span><b>ctrl+i</b> пригласить</span><span><b>alt+буква</b> кнопка</span></div></div>';
+  return h;
+}
+function sheetB(){
+  var h='';
+  h+='<div class="cell"><span class="cap">Кнопки · буква-хоткей</span><div style="display:flex;flex-wrap:wrap;gap:8px"><button class="k p" type="button"><u>О</u>тправить</button><button class="k b" type="button"><u>С</u>оздать</button><button class="k" type="button"><u>О</u>тмена</button><button class="k dn" type="button"><u>У</u>далить</button><button class="k dis" type="button" disabled>ждём…</button></div><p style="color:var(--ink3);font-size:11.5px">Активная — заливка, остальные — тихий фон. Подчёркнутая буква нажимается с alt.</p></div>';
+  h+='<div class="cell"><span class="cap">Поле ввода</span><div class="fld"><div class="in"><span class="pm">›</span>K7-QX-4</div></div><div class="fld"><div class="in f"><span class="pm">›</span>K7-QX-42<span class="caret" style="height:15px"></span></div></div><div class="fld"><div class="in e"><span class="pm">!</span>K7-QX-24</div><span class="er">Код не найден. Проверьте опечатку или попросите новый.</span></div></div>';
+  h+='<div class="cell"><span class="cap">Каналы · дерево</span><div class="tree"><div class="c"><span class="g">├─</span>#&nbsp;релизы</div><div class="c on"><span class="g">├─</span>#&nbsp;общее</div><div class="c unread"><span class="g">├─</span>#&nbsp;учёба<span class="n">3</span></div><div class="c unread"><span class="g">└─</span>#&nbsp;оффтоп<span class="n at">@1</span></div></div><p style="color:var(--ink3);font-size:11.5px">Открытый канал — инверсия на акценте. Непрочитанные — розовым, упоминания — жёлтым.</p></div>';
+  h+='<div class="cell"><span class="cap">Диалог приглашения</span><div class="dlg"><div class="tt" style="position:absolute;top:-.78em;left:12px;right:12px;display:flex;gap:8px;white-space:nowrap;overflow:hidden"><b style="background:var(--bg);padding:0 6px;color:var(--pri)">пригласить</b><span class="hatch"></span></div><div class="code grad">K7-QX-42</div><p>Шубкорд dev · код действует 7 дней</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="k p" type="button"><u>К</u>опировать</button><button class="k" type="button"><u>З</u>акрыть</button></div></div></div>';
+  h+='<div class="cell"><span class="cap">Аватары · статусы</span><div class="avs">'+avB("anya",64,true)+avB("timur",40,true)+avB("dina",30,true)+avB("lesha",22,false)+'</div><div class="pres"><div><i style="background:var(--ok)"></i>в сети</div><div><i style="background:var(--butter)"></i>отошёл</div><div><i style="background:var(--ink3)"></i>не в сети</div><div><span class="spin" id="spinB">⣾</span> подключение</div></div></div>';
+  h+='<div class="cell"><span class="cap">Уведомления</span><div class="toast"><span class="ic">✓</span>Канал #учёба создан<span class="u">esc</span></div><div class="toast"><span class="ic" style="color:var(--err)">✕</span>Сообщение удалено<span class="u"><u>z</u> отменить</span></div><div class="jr" style="margin-top:4px">'+LOG.slice(0,3).map(function(e){return '<div><span class="t">'+e.t.slice(0,5)+'</span><span>'+e.x+'</span></div>'}).join("")+'</div></div>';
+  return h;
+}
+
+/* ---------- C ---------- */
+var NC={anya:"pri",timur:"cyan",dina:"ok",lesha:"ink2",me:"ink",mark:"ink3"};
+function avC(u){ return '<span class="av"><img src="'+IMG[u]+'" alt="'+U[u].n+'"></span>'; }
+function nick(u){ return {anya:"аня",timur:"тимур",dina:"дина",lesha:"лёша",me:"вы",mark:"марк"}[u]; }
+function mockC(){
+  var h='<div class="app"><div class="tabs"><span class="nm">shubcord</span><span class="tb on">1 Шубкорд dev</span><span class="tb">2 Распределёнка</span><span class="tb">3 Книжный клуб</span><span class="r"><span class="live">●</span> realtime 18 мс · очередь 0</span></div>';
+  h+='<div class="col lcol"><div class="pane" data-p><div class="pt"><b>[1] Каналы</b><span class="r">4</span></div>';
+  CH.forEach(function(c){ h+='<div class="ln'+(c.on?' sel':'')+(c.unread?' unread':'')+'"><span class="dim">#</span>'+c.n+(c.cnt?'<span class="n">'+c.cnt+'</span>':'')+(c.at?'<span class="n at">@'+c.at+'</span>':'')+'</div>'; });
+  h+='</div><div class="pane" data-p><div class="pt"><b>[2] Участники</b><span class="r">5/6</span></div>';
+  ["anya","timur","dina","lesha","me","mark"].forEach(function(u){ var s=U[u].s; h+='<div class="ln"><span class="'+(s==="on"?"on-d":s==="idle"?"id-d":"of-d")+'">'+(s==="on"?"●":s==="idle"?"◐":"○")+'</span><span style="'+(s==="off"?"color:var(--ink3)":"")+'">'+U[u].n+'</span>'+(u==="dina"?'<span class="n" style="color:var(--cyan)">…</span>':'')+'</div>'; });
+  h+='</div><div class="pane" data-p><div class="pt"><b>[3] Сервер</b></div><div class="ln"><span class="dim">код</span>K7-QX-42</div><div class="ln"><span class="dim">роль</span>участник</div><div class="ln"><span class="dim">сообщ.</span>128</div><div class="ln dim">i пригласить · x выйти</div></div></div>';
+  h+='<div class="chat"><div class="pane f" data-p><div class="pt"><b>[4] #общее</b><span class="r">128 сообщ. · 5 в сети</span></div>';
+  MSG.forEach(function(m){
+    h+='<div class="row'+(m.del?' del':'')+(m.sel?' sel':'')+'"><span class="t">'+m.t+'</span>'+avC(m.u)+'<span class="who" style="color:var(--'+NC[m.u]+')">'+nick(m.u)+'</span><span class="bar">│</span><span class="tx">'+(m.del?'— удалено автором —':m.x)+(m.ed?' <span class="ed">[изм]</span>':'');
+    if(m.own) h+='<span class="dl"><span class="ok">✓ 5/5</span> доставлено · trace 7f3a…c21</span>';
+    if(m.att) h+='<span class="att" style="display:block"><span class="pt">arch.png <span class="dim">─ 1600×900 ─ 214K</span></span><img class="media" src="'+ARCH+'" alt="Схема: люди, api, очередь, worker, realtime, бд" width="1600" height="900"></span>';
+    h+='</span></div>';
+  });
+  h+='</div><div class="cmp"><div class="typ"><b>дина</b> печатает…</div><div class="in"><span class="ps">#общее ›</span><span class="caret"></span></div></div></div>';
+  h+='<div class="col rcol"><div class="pane" data-p><div class="pt"><b>[5] Журнал</b><span class="r">6 событий</span></div><div class="jr"><div class="h"><span>время</span><span>тип</span><span>событие</span></div>';
+  LOG.forEach(function(e){ h+='<div class="e'+(e.nw?' new':'')+'"><span class="t">'+e.t+'</span><span class="k '+e.c+'">'+e.k+'</span><span>'+e.x+'</span></div>'; });
+  h+='</div></div></div>';
+  h+='<div class="keys"><span class="lb">Ctrl +</span><span class="kk"><b>&lt;tab&gt;</b> ПАНЕЛЬ</span><span class="kk"><b>&lt;↑↓&gt;</b> ВЫБОР</span><span class="kk"><b>&lt;e&gt;</b> ИЗМ.</span><span class="kk"><b>&lt;d&gt;</b> УДАЛ.</span><span class="kk"><b>&lt;i&gt;</b> ИНВАЙТ</span><span class="kk"><b>&lt;/&gt;</b> ПОИСК</span></div></div>';
+  return h;
+}
+function sheetC(){
+  var h='';
+  h+='<div class="cell"><span class="cap">Кнопки</span><div class="btns"><button class="btn p" type="button"><b>⏎</b> создать</button><button class="btn" type="button"><b>esc</b> отмена</button><button class="btn dn" type="button"><b>x</b> выйти с сервера</button><button class="btn dis" type="button" disabled>⠋ отправка</button></div><p style="color:var(--ink3);font-size:12px">Без скруглений. Клавиша — часть подписи кнопки.</p></div>';
+  h+='<div class="cell"><span class="cap">Поле ввода</span><div class="fld"><div class="in"><span class="ps">код ›</span>K7-QX-4</div></div><div class="fld"><div class="in f"><span class="ps">код ›</span>K7-QX-42<span class="caret"></span></div></div><div class="fld"><div class="in e"><span class="ps">код ✕</span>K7-QX-24</div><span class="er">Код не найден. Проверьте опечатку или попросите новый.</span></div></div>';
+  h+='<div class="cell"><span class="cap">Строка списка · фокус и без</span><div class="pane f" style="margin:8px 0 0"><div class="pt"><b>в фокусе</b></div><div class="ln"><span class="dim">#</span>релизы</div><div class="ln sel"><span class="dim">#</span>общее</div><div class="ln unread"><span class="dim">#</span>учёба<span class="n">3</span></div></div><div class="pane" style="margin:14px 0 0"><div class="pt"><b>без фокуса</b></div><div class="ln sel"><span class="dim">#</span>общее</div><div class="ln unread"><span class="dim">#</span>оффтоп<span class="n at">@1</span></div></div></div>';
+  h+='<div class="cell"><span class="cap">Диалог приглашения</span><div class="dlg"><span class="pt">пригласить ─ Шубкорд dev</span><div class="code">K7-QX-42</div><p>действует 7 дней · отзыв в журнале</p><div class="btns"><button class="btn p" type="button"><b>c</b> копировать</button><button class="btn" type="button"><b>esc</b> закрыть</button></div></div></div>';
+  h+='<div class="cell"><span class="cap">Аватары · статусы</span><div class="avs"><span class="av" style="width:64px;height:64px"><img src="'+IMG.anya+'" alt="Аня"></span><span class="av" style="width:40px;height:40px"><img src="'+IMG.timur+'" alt="Тимур"></span><span class="av" style="width:24px;height:24px"><img src="'+IMG.dina+'" alt="Дина"></span><span class="av" style="width:18px;height:18px"><img src="'+IMG.lesha+'" alt="Лёша"></span></div><div class="pres"><div class="ln"><span class="on-d">●</span>в сети</div><div class="ln"><span class="id-d">◐</span>отошёл</div><div class="ln"><span class="of-d">○</span>не в сети</div><div class="ln"><span style="color:var(--cyan)">…</span>печатает</div></div></div>';
+  h+='<div class="cell"><span class="cap">Уведомление · лог</span><div class="toast"><span style="color:var(--ok)">ok</span>канал #учёба создан<span class="u">esc</span></div><div class="toast"><span style="color:var(--err)">del</span>сообщение удалено<span class="u">z отмена</span></div><div class="jr">'+LOG.slice(0,4).map(function(e){return '<div class="e"><span class="t">'+e.t+'</span><span class="k '+e.c+'">'+e.k+'</span><span>'+e.x+'</span></div>'}).join("")+'</div></div>';
+  return h;
+}
+
+/* ---------- prose blocks ---------- */
+function motion(rows){ return rows.map(function(r){return '<div><b>'+r[0]+'</b><span>'+r[1]+'</span></div>'}).join(""); }
+function pc(p,m){ return '<div class="plus"><b>Плюсы</b><ul>'+p.map(function(x){return "<li>"+x+"</li>"}).join("")+'</ul></div><div class="minus"><b>Минусы</b><ul>'+m.map(function(x){return "<li>"+x+"</li>"}).join("")+'</ul></div>'; }
+
+var REFS=[
+ ["OpenCode","opencode.ai","ok","Сайт: IBM Plex Mono как основной, Plex Sans/Serif/Condensed подгружены. В TUI нет шрифта, он берётся из терминала.",["#0a0a0a","#141414","#1e1e1e","#484848","#eeeeee","#808080","#fab283","#5c9cf5","#9d7cd8"],"Тема <code>opencode.json</code>: оттенки серого в 12 шагов, primary персиковый #fab283. Промпт пользователя и поле ввода — панель #1e1e1e с синей полосой слева. Вызовы инструментов — приглушённые строки с глифами <code>* → ~</code>.","Курсор-блок в поле ввода. В строке статуса клавиша светлая, действие серое: <code>ctrl+p commands</code>. Пиксельный двухтоновый логотип.","<span class='take'>Левая полоса у своего сообщения и поля ввода, счётчик в шапке, строка хоткеев.</span> <span class='skip'>Не берём персиковый акцент и заголовки в стиле «# Заголовок».</span>"],
+ ["Crush","github.com/charmbracelet/crush","ok","В скриншотах моноширинный шрифт терминала. Сам шрифт не задан, это TUI.",["#201F26","#3A3943","#4D4C57","#ECEBF0","#858392","#6B50FF","#FF60FF","#68FFD6","#EB4268"],"Палитра charmtone из исходников (<code>themes.go</code>): primary Charple #6B50FF, secondary Dolly #FF60FF, фон Pepper #201F26, ошибка Sriracha #EB4268. В диалоге рамка Charple, а заголовок продолжается штриховкой <code>////</code>.","Градиент по буквам (<code>lipgloss.Blend1D</code>). «Думает» показано бегущими случайными символами. Активная кнопка залита розовым, буква-хоткей подчёркнута. Подсказки разделены <code>•</code>.","<span class='take'>Штриховка в заголовке, мнемоники на кнопках, анимация из символов (для «печатает»).</span> <span class='skip'>Не копируем пару Charple и Dolly и маскота.</span>"],
+ ["Charm","charm.sh → charm.land","part","Anchor (дисплейный), Mori Variable (текст), JetBrains Mono.",["#6B50FF","#FFFDF5","#00FFB2","#FF7BF5","#ECFD65"],"charm.sh отдаёт 301 на charm.land, изучал его. Фон страницы ультрафиолетовый #6B50FF, текст кремовый #FFFDF5. Видео-маскоты и пары «продукт · вкус».","Фоновые видео <code>blob-sparkles</code> и <code>heartbit</code>.","<span class='take'>Смелость в цвете и одна пиксельная деталь.</span> <span class='skip'>Видео и маскоты в мессенджере лишние.</span>"],
+ ["Warp","warp.dev, docs.warp.dev","part","Сайт: Matter (текст), The Future (заголовки), Azeret Mono, Hack.",["#121212","#1b1a18","#464541","#f8f5ee","#a5a39d"],"Лендинг теперь про «Warp Factories», поэтому интерфейс смотрел по docs (Blocks) и скриншотам продукта. Выделенный блок: рамка 1px бирюзовая плюс подложка и меню «Copy command / output / Share». В агенте интерфейс пропорциональный, контент моноширинный.","Свёрнутые карточки шагов с ✓ и счётчиками <code>+9 −2</code>. Внизу чипы контекста: папка, ветка, PR. Подсказка «? for help · / for commands».","<span class='take'>Сообщение как блок с рамкой при выделении, меню действий, чипы у поля ввода, гибридная типографика.</span> <span class='skip'>Тёплый кремовый текст сайта не берём.</span>"],
+ ["Ghostty","ghostty.org","ok","JetBrains Mono, Pretendard.",["#0f0f11","#16161a","#242428","#4c4c50","#3551f3"],"Серые с лёгким холодным оттенком (gray-0…9). Бренд-синий #3551f3. Нативные окна платформы.","ASCII-призрак в шапке: 235 кадров, часть символов подсвечена синим (<code>span.b</code>).","<span class='take'>Холодные нейтральные серые.</span> <span class='skip'>ASCII-анимацию в рабочем интерфейсе не используем, разве что на экране загрузки.</span>"],
+ ["Zellij","zellij.dev","ok","Сайт: Inter UI. В интерфейсе шрифт терминала.",["#1B1C1D","#232425","#3B3D42","#DCDCDC","#A3BD8D","#7E9FBE","#EACB8B"],"Заголовок панели вшит в верхнюю рамку, справа <code>SCROLL: 0/440</code>. Рамка активной панели ярко-зелёная. Вкладки со стрелками-сегментами.","Внизу строка <code>&lt;g&gt; LOCK &lt;p&gt; PANE…</code> сегментами. Плавающие панели поверх основных.","<span class='take'>Заголовок в рамке, счётчик справа, хоткеи сегментами.</span> <span class='skip'>Режимы-блокировки клавиатуры для мессенджера лишние.</span>"],
+ ["lazygit","github.com/jesseduffield/lazygit","part","Шрифт терминала.",["#5fd75f","#5f87d7","#00afaf","#d75f5f"],"Демо в README — только видео, кадры извлечь не удалось. Опираюсь на <code>docs/Config.md</code>: рамки <code>rounded</code>, активная рамка green + bold, неактивная default, при поиске cyan, выбранная строка — фон blue и жирный текст.","Для выбранной строки в неактивной панели фон серый, он вычисляется из фона терминала.","<span class='take'>Две степени выделения: в активной панели и в остальных.</span> <span class='skip'>Цвета ANSI по умолчанию (оттенки на образцах условные).</span>"],
+ ["rampstack terminal-ui-theme","rampstackco.github.io/…/demo","ok","Системные: <code>ui-monospace</code> для данных, <code>system-ui</code> для текста.",["#0a0e0c","#111713","#19201b","#2a352e","#d9e3db","#3fe07a","#f0b53f","#ff6b6b","#5cc8f0"],"Демо «Nightjar», продукт для чтения логов. Три уровня фона, три веса текста. Радиус 2px. Упавшая строка лога отмечена красной полосой 2px слева.","Свечение включается отдельно, через <code>text-shadow</code> с <code>color-mix</code>. Курсор мигает с периодом 1060 мс (<code>step-end</code>). Колонки лога: время 9ch, уровень 7ch, источник 14ch.","<span class='take'>Лог с колонками фиксированной ширины, ритм мигания, межстрочный 1.65 для текста.</span> <span class='skip'>Кислотно-зелёный и свечение не берём.</span>"],
+ ["terminal.satnaing.dev","terminal.satnaing.dev","ok","IBM Plex Mono 500 (из исходников).",["#1D2A35","#05CE91","#FF9D00","#cbd5e1","#64748b"],"SPA: с первого раза не открылся, со второго отдал оболочку на 2.7 КБ. Шесть тем в <code>themes.ts</code>. Промпт <code>visitor@terminal.satnaing.dev:~$</code>, ASCII-арт.","Ввод команд, как в настоящей консоли.","<span class='take'>Разве что окраску частей промпта.</span> <span class='skip'>Это симулятор консоли, а его вы как раз просили не делать.</span>"],
+ ["Caudex","caudex.sh","ok","Satoshi (дисплейный), Manrope (текст), системный моноширинный.",["#faf9f7","#e86b4c","#1a1a1a","#232323","#2e2e2e","#ebebeb","#a0a0a0"],"Маркетинг на тёплом светлом фоне с терракотовым акцентом. Мокап приложения на #1a1a1a: список сессий со статусом active/idle, чипы <code>/help /commit</code>, ⌘K.","Анимации <code>cursor-blink</code>, <code>fade-in</code>, <code>fade-in-up</code>.","<span class='take'>Статусы сессий в списке и строка «Context · Cost · Model».</span> <span class='skip'>Кремовый фон с терракотой и эмодзи-иконки — шаблонный набор.</span>"]
+];
+document.getElementById("refBody").innerHTML=REFS.map(function(r){
+  return '<tr><td class="ref"><b>'+r[0]+'</b><a href="https://'+r[1].split(",")[0].split(" ")[0].replace("/…/demo","/terminal-ui-theme/demo/")+'">'+r[1]+'</a></td><td>'+(r[2]==="ok"?'<span class="ok-tag">доступен</span>':'<span class="part-tag">с оговорками</span>')+'</td><td>'+r[3]+'</td><td><div class="sw">'+r[4].map(function(c){return '<i style="background:'+c+'" title="'+c+'"></i>'}).join("")+'</div><small class="mono">'+r[4].slice(0,4).join(" ")+'</small></td><td>'+r[5]+'</td><td>'+r[6]+'</td><td>'+r[7]+'</td></tr>';
+}).join("");
+
+var CMP=[
+ ["Чтение длинной переписки",5,3,3],["Терминальный характер",3,4,5],["Плотность информации",3,3,5],["Узнаваемость, своё лицо",3,5,4],
+ ["Светлая тема",5,4,3],["Порог для новичка",5,4,2],["Простота реализации",4,2,3],["Видна начинка курса (журнал, доставка)",4,3,5]
+];
+document.getElementById("cmpBody").innerHTML=CMP.map(function(r){
+  function d(n){return '<span class="dots" aria-label="'+n+' из 5">'+"■".repeat(n)+'<s>'+"■".repeat(5-n)+'</s></span>'}
+  return '<tr><td>'+r[0]+'</td><td>'+d(r[1])+'</td><td>'+d(r[2])+'</td><td>'+d(r[3])+'</td></tr>';
+}).join("")+'<tr><td>Почему так</td><td colspan="3" style="color:var(--pg-ink-3)">Везде больше точек — лучше. B сложнее всех из-за анимаций символов и дерева каналов, C — из-за управления фокусом панелей с клавиатуры.</td></tr>';
+
+document.getElementById("mockA").innerHTML=mockA();
+document.getElementById("mockB").innerHTML=mockB();
+document.getElementById("mockC").innerHTML=mockC();
+document.getElementById("sheetA").innerHTML=sheetA();
+document.getElementById("sheetB").innerHTML=sheetB();
+document.getElementById("sheetC").innerHTML=sheetC();
+document.getElementById("palA").innerHTML=palHTML("A");
+document.getElementById("palB").innerHTML=palHTML("B");
+document.getElementById("palC").innerHTML=palHTML("C");
+
+document.getElementById("motA").innerHTML=motion([
+ ["выделение · 120 мс","Рамка и подложка блока проявляются, панель действий появляется сразу, без сдвига."],
+ ["новое сообщение · 160 мс","Подъём на 4px и проявление. Прокрутка вниз только если вы уже внизу ленты."],
+ ["печатает","Три точки по очереди, цикл 1.2 с."],
+ ["курсор","Блок мигает раз в 1060 мс, пока вы печатаете — горит ровно."]
+]);
+document.getElementById("pcA").innerHTML=pc(
+ ["Лучшая читаемость русского текста","Привычная раскладка, как в Discord: новичку ничего объяснять не надо","Самая спокойная светлая тема","Меньше всего работы, хорошо ложится на любые UI-примитивы"],
+ ["Терминальность сдержанная: на скриншоте его можно принять за просто аккуратный тёмный мессенджер","Без журнала и строки статуса теряет характер, их нельзя выкидывать"]);
+document.getElementById("motB").innerHTML=motion([
+ ["печатает · 70 мс","Бегущие случайные символы с градиентом от синего к розовому, как «думает» в Crush."],
+ ["подключение","Брайлевский спиннер <code>⣾⣽⣻⢿⡿⣟⣯⣷</code>, 80 мс на кадр."],
+ ["фокус панели","Рамка меняет цвет мгновенно, без перехода, как в TUI."],
+ ["новое сообщение","Имя на 400 мс проходит градиентом, потом возвращается к цвету автора."]
+]);
+document.getElementById("pcB").innerHTML=pc(
+ ["Самое узнаваемое лицо: такой скриншот запоминается","Дерево каналов и мнемоники на кнопках подходят тем, кто любит клавиатуру","Цвет автора сообщения помогает в быстрой переписке"],
+ ["Моноширинный текст утомляет в длинных сообщениях","Градиенты и бегущие символы легко пережать: нужна дисциплина","Цветные имена надо проверять на контраст в обеих темах"]);
+document.getElementById("motC").innerHTML=motion([
+ ["фокус панели · 0 мс","Мгновенная смена рамки, как в настоящем мультиплексоре."],
+ ["новая запись журнала","Янтарная подложка гаснет за 2.4 с, чтобы глаз заметил событие."],
+ ["курсор","Блок, 1060 мс, step-end, как у rampstack."],
+ ["выбранная строка","Инверсия без перехода; в неактивной панели — тихая подложка."]
+]);
+document.getElementById("pcC").innerHTML=pc(
+ ["Самый «настоящий» терминал и самая высокая плотность","Журнал событий виден всегда: на защите курса это сильный аргумент","Колонки чата удобно сканировать глазами: время, автор, текст"],
+ ["Высокий порог входа: панели и хоткеи нужно осваивать","Аватарки маленькие (18px), фото и видео вынужденно меньше, чем в A","Сложнее всего с адаптивом: на телефоне остаётся одна панель"]);
+
+/* ---------- interactions ---------- */
+document.querySelectorAll(".concept .seg button").forEach(function(b){
+  b.addEventListener("click",function(){
+    var sec=b.closest(".concept"), k=sec.getAttribute("data-concept"), m=b.getAttribute("data-mode");
+    sec.querySelectorAll('[data-root="'+k+'"]').forEach(function(r){ r.setAttribute("data-mode",m); });
+    b.parentNode.querySelectorAll("button").forEach(function(x){ x.setAttribute("aria-pressed", x===b?"true":"false"); });
+  });
+});
+document.querySelectorAll("#mockA .msg").forEach(function(el){
+  el.addEventListener("click",function(){ document.querySelectorAll("#mockA .msg").forEach(function(x){x.classList.toggle("sel", x===el)}); });
+});
+document.querySelectorAll("#mockB .m").forEach(function(el){
+  el.addEventListener("click",function(){ document.querySelectorAll("#mockB .m").forEach(function(x){x.classList.toggle("sel", x===el)}); });
+});
+document.querySelectorAll("#mockC [data-p]").forEach(function(el){
+  el.addEventListener("click",function(){ document.querySelectorAll("#mockC [data-p]").forEach(function(x){x.classList.toggle("f", x===el)}); });
+});
+var reduce=window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+if(!reduce){
+  var pool="абвгдежзиклмнопрстуфхцчшщэюяABCDEFGHJKLMNPQRSTUVWXYZ0123456789#@$%&*+=?§", scr=document.getElementById("scrB");
+  setInterval(function(){ var s=""; for(var i=0;i<8;i++) s+=pool[Math.floor(Math.random()*pool.length)]; scr.textContent=s; },70);
+  var fr="⣾⣽⣻⢿⡿⣟⣯⣷", fi=0, sp=document.getElementById("spinB");
+  setInterval(function(){ fi=(fi+1)%fr.length; sp.textContent=fr[fi]; },80);
+}
+})();
+</script>
+
+</body>
+</html>

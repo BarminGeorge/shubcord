@@ -1,0 +1,117 @@
+/*
+  Shubcord · тема «Глазурь» (Terminal UI)
+  ---------------------------------------
+  Единственный источник цветов, шрифтов, размеров и времени анимаций темы.
+  Подключение: <html data-theme="glaze" data-mode="dark|light|auto">.
+  Префикс --gl-* выбран, чтобы тема жила рядом с Liquid Glass и Orbit и не пересекалась с ними.
+
+  Правила темы:
+  - Всё набрано моноширинным (Geist Mono). Пиксельный Tiny5 — только логотип, код приглашения и крупные числа.
+  - Фокус и активность показываем цветом рамки, без теней и размытия.
+  - Медиа (аватарки, фото, видео, GIF) не стилизуем: без фильтров, наложений и подмены цвета. Только рамка и подпись.
+  - Градиент акцент→hot только для текста: логотип, своё имя, код приглашения, «печатает». Не для фонов.
+*/
+
+@import url("https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=Tiny5&display=swap");
+
+[data-theme="glaze"] {
+  /* --- шрифты --- */
+  --gl-font-mono: "Geist Mono", "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --gl-font-pixel: "Tiny5", "Geist Mono", ui-monospace, monospace;
+
+  /* --- шкала текста --- */
+  --gl-text-xs: 11.5px;   /* время, счётчики, подписи */
+  --gl-text-sm: 12.5px;   /* кнопки, подсказки */
+  --gl-text-base: 13px;   /* сообщения, списки */
+  --gl-text-md: 14px;     /* поле ввода */
+  --gl-text-lg: 16px;     /* заголовки экранов */
+  --gl-text-pixel: 30px;  /* логотип, код приглашения */
+  --gl-text-pixel-xl: 56px;
+  --gl-leading: 1.6;
+  --gl-measure: 72ch;     /* предельная ширина строки сообщения */
+
+  /* --- отступы (кратны 4) --- */
+  --gl-s-1: 4px; --gl-s-2: 8px; --gl-s-3: 12px; --gl-s-4: 16px; --gl-s-5: 20px; --gl-s-6: 24px; --gl-s-8: 32px;
+
+  /* --- скругления --- */
+  --gl-r-box: 12px;       /* панели с заголовком в рамке, диалоги */
+  --gl-r-ctl: 6px;        /* кнопки, поля, строки списка */
+  --gl-r-av: 8px;         /* аватарки */
+  --gl-r-dot: 3px;        /* индикатор статуса — квадрат со скруглением */
+
+  /* --- движение --- */
+  --gl-t-fast: 120ms;
+  --gl-t-flash: 400ms;    /* проход градиента по имени в новом сообщении */
+  --gl-blink: 1060ms;     /* курсор, step-end */
+  --gl-scramble: 70ms;    /* кадр «печатает» */
+  --gl-spin: 80ms;        /* кадр брайлевского спиннера ⣾⣽⣻⢿⡿⣟⣯⣷ */
+
+  /* --- цвета: тёмный режим (по умолчанию) --- */
+  --gl-bg: #111119;            /* основа */
+  --gl-panel: #171724;         /* наведение, подложки */
+  --gl-raise: #21213A;         /* тихие кнопки, выбранная строка без фокуса */
+  --gl-line: #2A2A40;          /* разделители */
+  --gl-line-strong: #3E3E5C;   /* рамки панелей и полей */
+  --gl-ink: #ECEBF6;           /* текст */
+  --gl-ink-2: #ABA9C6;         /* вторичный */
+  --gl-ink-3: #76749A;         /* метаданные */
+  --gl-accent: #7381FF;        /* ультрамарин: фокус, открытый канал */
+  --gl-hot: #FF7EB3;           /* розовый: главная кнопка, непрочитанное */
+  --gl-on-accent: #0D0E24;     /* текст на акценте и hot */
+  --gl-mention: #FFE08A;       /* упоминания, кольцо фокуса клавиатуры */
+  --gl-ok: #7EE0A1;            /* в сети, доставлено */
+  --gl-err: #FF6B7D;           /* удаление, ошибка */
+  --gl-scrim: rgb(9 9 14 / .72); /* затемнение под диалогом */
+
+  /* цвета авторов: выдаются по хешу id пользователя */
+  --gl-user-1: #7381FF; --gl-user-2: #FF7EB3; --gl-user-3: #7EE0A1;
+  --gl-user-4: #FFE08A; --gl-user-5: #6FD6E8; --gl-user-6: #FFA36B;
+
+  --gl-grad: linear-gradient(90deg, var(--gl-accent), var(--gl-hot));
+  --gl-hatch: color-mix(in srgb, var(--gl-accent) 70%, transparent);
+  color-scheme: dark;
+}
+
+[data-theme="glaze"][data-mode="light"] {
+  --gl-bg: #F6F5FB;
+  --gl-panel: #EEEDF7;
+  --gl-raise: #E4E2F3;
+  --gl-line: #DEDCEE;
+  --gl-line-strong: #C4C1DE;
+  --gl-ink: #1A1930;
+  --gl-ink-2: #4E4C6B;
+  --gl-ink-3: #706E8F;
+  --gl-accent: #4C58E6;
+  --gl-hot: #D23F7C;
+  --gl-on-accent: #FFFFFF;
+  --gl-mention: #8C6400;
+  --gl-ok: #1F8A4F;
+  --gl-err: #C6304A;
+  --gl-scrim: rgb(26 25 48 / .38);
+  --gl-user-1: #4C58E6; --gl-user-2: #D23F7C; --gl-user-3: #1F8A4F;
+  --gl-user-4: #8C6400; --gl-user-5: #137C8F; --gl-user-6: #B8551A;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: light) {
+  [data-theme="glaze"][data-mode="auto"] {
+    --gl-bg: #F6F5FB;
+    --gl-panel: #EEEDF7;
+    --gl-raise: #E4E2F3;
+    --gl-line: #DEDCEE;
+    --gl-line-strong: #C4C1DE;
+    --gl-ink: #1A1930;
+    --gl-ink-2: #4E4C6B;
+    --gl-ink-3: #706E8F;
+    --gl-accent: #4C58E6;
+    --gl-hot: #D23F7C;
+    --gl-on-accent: #FFFFFF;
+    --gl-mention: #8C6400;
+    --gl-ok: #1F8A4F;
+    --gl-err: #C6304A;
+    --gl-scrim: rgb(26 25 48 / .38);
+    --gl-user-1: #4C58E6; --gl-user-2: #D23F7C; --gl-user-3: #1F8A4F;
+    --gl-user-4: #8C6400; --gl-user-5: #137C8F; --gl-user-6: #B8551A;
+    color-scheme: light;
+  }
+}

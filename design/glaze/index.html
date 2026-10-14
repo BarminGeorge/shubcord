@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="ru" data-theme="glaze" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shubcord · Глазурь</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="tokens.css">
+<style>
+/* Прототип темы «Глазурь». Все цвета, размеры и тайминги — из tokens.css (--gl-*). */
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); background:var(--gl-bg); color:var(--gl-ink); font:var(--gl-text-base)/var(--gl-leading) var(--gl-font-mono); -webkit-font-smoothing:antialiased}
+button,input,textarea{font:inherit; color:inherit}
+::selection{background:color-mix(in srgb,var(--gl-accent) 40%,transparent)}
+:focus-visible{outline:2px solid var(--gl-mention); outline-offset:2px}
+.grad{background:var(--gl-grad); -webkit-background-clip:text; background-clip:text; color:transparent}
+.dim{color:var(--gl-ink-3)}
+code{color:var(--gl-mention); font:inherit}
+.mention{color:var(--gl-on-accent); background:var(--gl-mention); border-radius:3px; padding:0 3px}
+.sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0)}
+
+/* ---------- панель прототипа (не часть интерфейса) ---------- */
+.proto{display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px; padding:6px 16px; border-bottom:1px dashed var(--gl-line-strong); font-size:var(--gl-text-xs); color:var(--gl-ink-3); background:var(--gl-bg); position:relative; z-index:40}
+.proto .grp{display:flex; flex-wrap:wrap; align-items:center; gap:2px}
+.proto .grp>span{margin-right:4px}
+.proto button{background:none; border:0; padding:2px 6px; border-radius:4px; cursor:pointer; color:var(--gl-ink-2)}
+.proto button:hover{background:var(--gl-raise); color:var(--gl-ink)}
+.proto button[aria-pressed="true"]{background:var(--gl-accent); color:var(--gl-on-accent)}
+.proto .tag{color:var(--gl-hot); font-weight:600}
+
+/* ---------- панель с заголовком в рамке ---------- */
+.bx{position:relative; border:1px solid var(--gl-line-strong); border-radius:var(--gl-r-box); padding:20px 14px 12px; min-width:0; background:var(--gl-bg)}
+.bx.is-focus,.bx.focus-within:focus-within{border-color:var(--gl-accent)}
+.bx-t{position:absolute; top:-.8em; left:12px; right:12px; display:flex; align-items:center; gap:8px; white-space:nowrap; overflow:hidden; line-height:1.6; pointer-events:none}
+.bx-t>*{pointer-events:auto}
+.bx-t b{background:var(--gl-bg); padding:0 6px; font-weight:600; color:var(--gl-ink)}
+.bx.is-focus>.bx-t b,.bx.focus-within:focus-within>.bx-t b{color:var(--gl-accent)}
+.bx-t .r{margin-left:auto; background:var(--gl-bg); padding:0 6px; color:var(--gl-ink-3)}
+.bx-t button{background:var(--gl-bg); border:0; padding:0 6px; cursor:pointer; color:var(--gl-ink-2)}
+.bx-t button:hover{color:var(--gl-ink)}
+.hatch{flex:1 1 auto; min-width:12px; max-width:260px; height:.8em; background:repeating-linear-gradient(-60deg,var(--gl-hatch) 0 1.4px,transparent 1.4px 6px)}
+
+/* ---------- кнопки ---------- */
+.k{font:600 var(--gl-text-sm)/1 var(--gl-font-mono); padding:8px 12px; border-radius:var(--gl-r-ctl); border:0; background:var(--gl-raise); color:var(--gl-ink-2); cursor:pointer; white-space:nowrap; transition:background-color var(--gl-t-fast),color var(--gl-t-fast)}
+.k:hover{color:var(--gl-ink); background:color-mix(in srgb,var(--gl-raise) 65%,var(--gl-line-strong))}
+.k u{text-underline-offset:3px; text-decoration-thickness:1.5px}
+.k-hot{background:var(--gl-hot); color:var(--gl-on-accent)}
+.k-hot:hover{background:color-mix(in srgb,var(--gl-hot) 86%,var(--gl-ink)); color:var(--gl-on-accent)}
+.k-acc{background:var(--gl-accent); color:var(--gl-on-accent)}
+.k-acc:hover{background:color-mix(in srgb,var(--gl-accent) 86%,var(--gl-ink)); color:var(--gl-on-accent)}
+.k-dn{background:transparent; color:var(--gl-err); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gl-err) 55%,transparent)}
+.k-dn:hover{background:color-mix(in srgb,var(--gl-err) 12%,transparent); color:var(--gl-err)}
+.k-dnf{background:var(--gl-err); color:var(--gl-on-accent)}
+.k:disabled{opacity:.4; cursor:not-allowed}
+.lnk{background:none; border:0; padding:0; color:var(--gl-accent); cursor:pointer; text-decoration:underline; text-underline-offset:3px}
+.lnk:hover{color:var(--gl-hot)}
+
+/* ---------- поля ---------- */
+.fld{display:grid; gap:6px}
+.fld label{color:var(--gl-ink-2); font-size:var(--gl-text-xs)}
+.in{display:flex; align-items:center; gap:8px; border:1px solid var(--gl-line-strong); border-radius:8px; padding:8px 10px; transition:border-color var(--gl-t-fast)}
+.in .pm{color:var(--gl-ink-3); font-weight:600}
+.in input{flex:1; min-width:0; border:0; outline:0; background:transparent; font-size:var(--gl-text-md); caret-color:var(--gl-hot)}
+.in input::placeholder{color:var(--gl-ink-3)}
+.in:focus-within{border-color:var(--gl-accent)}
+.in:focus-within .pm{color:var(--gl-accent)}
+.fld.is-err .in{border-color:var(--gl-err)}
+.fld.is-err .pm{color:var(--gl-err)}
+.fld-err{color:var(--gl-err); font-size:12px}
+.fld-hint{color:var(--gl-ink-3); font-size:var(--gl-text-xs)}
+
+/* ---------- аватарки: изображение как есть ---------- */
+.av{display:block; border-radius:var(--gl-r-av); overflow:hidden; flex:none; background:var(--gl-raise)}
+.av img{display:block; width:100%; height:100%; object-fit:cover}
+.av.ini{display:grid; place-items:center; font-family:var(--gl-font-pixel); color:var(--gl-ink); line-height:1}
+.avw{position:relative; flex:none; align-self:start}
+.pr{position:absolute; right:-3px; bottom:-3px; width:10px; height:10px; border-radius:var(--gl-r-dot); border:2px solid var(--gl-bg); background:var(--gl-ok)}
+.pr.idle{background:var(--gl-mention)} .pr.off{background:var(--gl-ink-3)}
+
+/* ---------- вход ---------- */
+.auth{min-height:100%; display:grid; place-items:center; padding:40px 16px; overflow:auto}
+.auth-in{width:min(440px,100%); display:grid; gap:28px}
+.auth .brand{display:grid; gap:8px; justify-items:start}
+.auth .wm{font:var(--gl-text-pixel-xl)/.9 var(--gl-font-pixel); letter-spacing:.01em}
+.auth .tag{color:var(--gl-ink-2)}
+.auth form{display:grid; gap:14px}
+.auth .acts{display:flex; align-items:center; gap:12px; justify-content:space-between; flex-wrap:wrap; margin-top:4px}
+.auth .foot{display:flex; gap:14px; flex-wrap:wrap; color:var(--gl-ink-3); font-size:var(--gl-text-xs)}
+.auth .foot .ok{color:var(--gl-ok)}
+
+/* ---------- приложение ---------- */
+#root{min-height:0; min-width:0}
+.app{display:grid; grid-template-columns:264px minmax(0,1fr) 248px; grid-template-rows:minmax(0,1fr) auto; gap:18px 14px; padding:24px 18px 0; height:100%; min-height:0}
+.col{display:flex; flex-direction:column; gap:22px; min-height:0; min-width:0}
+.col-l .brand{display:grid; gap:2px; padding:0 4px}
+.col-l .brand .wm{font:var(--gl-text-pixel)/1 var(--gl-font-pixel)}
+.col-l .brand span{color:var(--gl-ink-3); font-size:var(--gl-text-xs)}
+.col-l .brand .ok{color:var(--gl-ok)} .col-l .brand .err{color:var(--gl-err)}
+.nav{flex:1; min-height:0; display:flex; flex-direction:column}
+.tree{display:grid; gap:1px; overflow-y:auto; min-height:0; scrollbar-width:thin}
+.tr{display:flex; align-items:center; gap:6px; padding:2px 6px; border-radius:var(--gl-r-ctl); white-space:nowrap; cursor:pointer; border:0; background:none; text-align:left; width:100%; color:var(--gl-ink-2); min-width:0}
+.tr>span.t{overflow:hidden; text-overflow:ellipsis}
+.tr:hover{background:var(--gl-panel); color:var(--gl-ink)}
+.tr .g{color:var(--gl-ink-3); flex:none}
+.tr.srv{color:var(--gl-ink); font-weight:600; margin-top:6px}
+.tr.srv:first-child{margin-top:0}
+.tr.srv .av{width:18px; height:18px; border-radius:5px; font-size:9px}
+.tr.on{background:var(--gl-accent); color:var(--gl-on-accent)}
+.tr.on .g{color:color-mix(in srgb,var(--gl-on-accent) 55%,transparent)}
+.tr .n{margin-left:auto; color:var(--gl-hot); font-weight:600}
+.tr .n.at{color:var(--gl-mention)}
+.tr.on .n{color:var(--gl-on-accent)}
+.tr.unread{color:var(--gl-ink); font-weight:600}
+.tr.add{color:var(--gl-ink-3); margin-top:8px}
+.sv-acts{display:flex; flex-wrap:wrap; gap:2px 10px; padding:2px 6px 4px 26px; font-size:var(--gl-text-xs)}
+.sv-acts button{background:none; border:0; padding:0; cursor:pointer; color:var(--gl-ink-3)}
+.sv-acts button b{color:var(--gl-ink-2); font-weight:600}
+.sv-acts button:hover,.sv-acts button:hover b{color:var(--gl-accent)}
+.sv-acts button.dn:hover,.sv-acts button.dn:hover b{color:var(--gl-err)}
+.mebx .u{padding:0}
+.mebx .row{display:flex; align-items:center; gap:10px}
+.mebx .row .lnk{margin-left:auto; font-size:var(--gl-text-xs); color:var(--gl-ink-3)}
+
+/* чат */
+.chatcol{display:flex; flex-direction:column; gap:22px; min-height:0; min-width:0}
+.chatbx{flex:1; min-height:0; display:flex; flex-direction:column; padding-bottom:6px}
+.menu-btn{display:none}
+.banner{display:flex; gap:10px; align-items:center; flex-wrap:wrap; border:1px dashed var(--gl-err); border-radius:8px; padding:6px 10px; color:var(--gl-ink-2); margin-bottom:6px; font-size:12px}
+.banner .sp{color:var(--gl-err); font-weight:600}
+.banner .lnk{margin-left:auto}
+.feed{flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; padding:6px 2px 2px; scrollbar-width:thin}
+.feed-in{margin-top:auto; display:flex; flex-direction:column; gap:2px}
+.day{display:flex; justify-content:center; color:var(--gl-ink-3); font-size:var(--gl-text-xs); margin:10px 0 6px}
+.m{display:grid; grid-template-columns:32px minmax(0,1fr); gap:10px; padding:6px 8px; border-radius:10px; border:1px solid transparent; position:relative; margin-top:8px}
+.m.cont{margin-top:0; padding-top:1px}
+.m:hover,.m:focus-within{background:var(--gl-panel)}
+.m.is-sel{border-color:var(--gl-line-strong); background:var(--gl-panel)}
+.m.is-new{animation:rise 160ms ease-out}
+@keyframes rise{from{opacity:0; transform:translateY(4px)}to{opacity:1; transform:none}}
+.m .gut{font-size:10.5px; color:var(--gl-ink-3); text-align:right; padding-top:2px; visibility:hidden}
+.m.cont:hover .gut{visibility:visible}
+.m-hd{display:flex; gap:10px; align-items:baseline; flex-wrap:wrap}
+.m-hd b{font-weight:600}
+.m-hd time,.m-hd .ed{color:var(--gl-ink-3); font-size:var(--gl-text-xs)}
+.m-tx{max-width:var(--gl-measure); white-space:pre-wrap; overflow-wrap:anywhere}
+.m.del .m-tx{color:var(--gl-ink-3)}
+.m-st{font-size:var(--gl-text-xs); color:var(--gl-ink-3); display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+.m-st .ok{color:var(--gl-ok)} .m-st .err{color:var(--gl-err)} .m-st .q{color:var(--gl-mention)}
+.m-acts{position:absolute; top:-13px; right:10px; display:none; gap:2px; padding:2px; border:1px solid var(--gl-line-strong); border-radius:8px; background:var(--gl-bg); z-index:2}
+.m:hover .m-acts,.m:focus-within .m-acts,.m.is-sel .m-acts{display:flex}
+.m-acts button{background:none; border:0; padding:3px 8px; border-radius:5px; cursor:pointer; color:var(--gl-ink-2); font-size:var(--gl-text-xs); white-space:nowrap}
+.m-acts button b{color:var(--gl-ink-3); font-weight:500; margin-left:4px}
+.m-acts button:hover{background:var(--gl-raise); color:var(--gl-ink)}
+.m-acts .dn{color:var(--gl-err)}
+.m-edit{border:1px solid var(--gl-accent); border-radius:8px; padding:6px 8px; display:grid; gap:4px; margin-top:2px}
+.m-edit textarea{border:0; outline:0; resize:none; background:transparent; font-size:var(--gl-text-base); line-height:var(--gl-leading); caret-color:var(--gl-hot); width:100%}
+.m-edit .fld-hint b{color:var(--gl-ink-2); font-weight:500}
+.att{margin:8px 0 2px; border:1px solid var(--gl-line-strong); border-radius:10px; overflow:hidden; max-width:min(440px,100%); background:var(--gl-panel); padding:0; display:block; cursor:zoom-in; text-align:left}
+.att-h{display:flex; gap:10px; padding:6px 10px; color:var(--gl-ink-3); font-size:var(--gl-text-xs); border-bottom:1px solid var(--gl-line-strong)}
+.att-h b{color:var(--gl-ink); font-weight:500}
+.att-h .o{margin-left:auto; color:var(--gl-accent)}
+.att img{display:block; width:100%; height:auto}
+.typing{height:20px; font-size:12px; color:var(--gl-ink-3); padding:0 8px; white-space:nowrap; overflow:hidden}
+.typing .scr{font-weight:600}
+.comp{display:grid; gap:8px}
+.comp-row{display:flex; gap:10px; align-items:flex-start}
+.comp .pm{color:var(--gl-accent); font-weight:700; line-height:22px}
+.comp textarea{flex:1; resize:none; border:0; outline:0; background:transparent; font-size:var(--gl-text-md); line-height:22px; height:22px; max-height:154px; padding:0; caret-color:var(--gl-hot)}
+.comp textarea::placeholder{color:var(--gl-ink-3)}
+.comp-bar{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+.comp-bar .hint{color:var(--gl-ink-3); font-size:var(--gl-text-xs); margin-right:auto}
+.comp-bar .hint b{color:var(--gl-ink-2); font-weight:500}
+
+/* участники и журнал справа */
+.col-r .bx{min-height:0}
+.ul{display:grid; gap:4px}
+.ul-h{color:var(--gl-ink-3); font-size:var(--gl-text-xs); margin:8px 4px 0}
+.ul-h:first-child{margin-top:0}
+.u{display:flex; gap:10px; align-items:center; padding:3px 4px; border-radius:6px; min-width:0}
+.u .nm{line-height:1.3; min-width:0}
+.u .nm b{display:block; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.u small{display:block; color:var(--gl-ink-3); font-size:11px}
+.u small.t{color:var(--gl-ok)}
+.u.off{opacity:.55}
+.jr{display:grid; gap:6px; font-size:var(--gl-text-xs); line-height:1.45}
+.jr>div{display:grid; grid-template-columns:5.5ch 1fr; gap:8px}
+.jr .t{color:var(--gl-ink-3)}
+.jr-more{margin-top:8px; font-size:var(--gl-text-xs)}
+
+/* журнал целиком */
+.jbx{flex:1; min-height:0; display:flex; flex-direction:column; gap:12px}
+.chips{display:flex; gap:6px; flex-wrap:wrap}
+.chip{padding:4px 10px; border-radius:var(--gl-r-ctl); border:1px solid var(--gl-line-strong); background:none; color:var(--gl-ink-2); cursor:pointer; font-size:12px}
+.chip:hover{color:var(--gl-ink); border-color:var(--gl-ink-3)}
+.chip[aria-pressed="true"]{background:var(--gl-accent); color:var(--gl-on-accent); border-color:var(--gl-accent)}
+.chip .c{opacity:.65; margin-left:6px}
+.jl{flex:1; min-height:0; overflow:auto; scrollbar-width:thin}
+.jl-row{display:grid; grid-template-columns:9ch 8ch minmax(12ch,18ch) minmax(0,1fr); gap:14px; padding:6px 8px; border-bottom:1px solid var(--gl-line); min-width:560px}
+.jl-row.h{color:var(--gl-ink-3); border-bottom:1px dashed var(--gl-line-strong); position:sticky; top:0; background:var(--gl-bg)}
+.jl-row .t{color:var(--gl-ink-3)}
+.jl-row .who{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600}
+.jl-row.is-new{animation:flash 2.4s ease-out}
+@keyframes flash{0%,25%{background:color-mix(in srgb,var(--gl-hot) 22%,transparent)}100%{background:transparent}}
+.ty-in{color:var(--gl-ok)} .ty-out{color:var(--gl-ink-3)} .ty-ch{color:var(--gl-accent)} .ty-ed{color:var(--gl-mention)} .ty-del{color:var(--gl-err)} .ty-inv{color:var(--gl-hot)} .ty-srv{color:var(--gl-accent)}
+.jl-empty{color:var(--gl-ink-3); padding:24px 8px}
+
+/* пустое состояние */
+.empty{flex:1; display:grid; align-content:center; justify-items:center; gap:24px; padding:24px 8px; text-align:center}
+.empty .big{font:var(--gl-text-pixel-xl)/1 var(--gl-font-pixel)}
+.empty p{color:var(--gl-ink-2); max-width:46ch}
+.opts{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:14px; width:min(620px,100%); text-align:left}
+.opt{border:1px solid var(--gl-line-strong); border-radius:var(--gl-r-box); background:none; padding:16px; display:grid; gap:8px; cursor:pointer; text-align:left; transition:border-color var(--gl-t-fast)}
+.opt:hover{border-color:var(--gl-accent)}
+.opt b{font-size:var(--gl-text-md); font-weight:600}
+.opt b u{text-underline-offset:3px; text-decoration-color:var(--gl-hot)}
+.opt span{color:var(--gl-ink-3); font-size:12px}
+
+/* строка подсказок */
+.help{grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:4px 0; padding:10px 4px 14px; color:var(--gl-ink-3); font-size:12px}
+.help>span{white-space:nowrap}
+.help>span+span::before{content:"•"; margin:0 10px; color:var(--gl-line-strong)}
+.help b{color:var(--gl-ink-2); font-weight:500}
+.help .st{margin-left:auto}
+.help .st::before{display:none}
+.help .ok{color:var(--gl-ok)} .help .err{color:var(--gl-err)}
+
+/* диалоги */
+.scrim{position:fixed; inset:0; background:var(--gl-scrim); display:grid; place-items:center; padding:16px; z-index:30; animation:fade var(--gl-t-fast)}
+@keyframes fade{from{opacity:0}}
+.dlg{position:relative; width:min(460px,100%); border:1px solid var(--gl-accent); border-radius:var(--gl-r-box); background:var(--gl-bg); padding:26px 18px 16px; display:grid; gap:16px}
+.dlg>.bx-t b{color:var(--gl-accent)}
+.dlg.dn{border-color:var(--gl-err); --gl-hatch:color-mix(in srgb,var(--gl-err) 70%,transparent)}
+.dlg.dn>.bx-t b{color:var(--gl-err)}
+.dlg p{margin:0; color:var(--gl-ink-2)}
+.dlg form{display:grid; gap:16px}
+.dlg-acts{display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap}
+.dlg-help{color:var(--gl-ink-3); font-size:var(--gl-text-xs); border-top:1px dashed var(--gl-line); padding-top:10px}
+.dlg-help b{color:var(--gl-ink-2); font-weight:500}
+.dlg .code{font:52px/1 var(--gl-font-pixel); text-align:center; letter-spacing:.04em; padding:6px 0}
+.dlg .quote{border-left:2px solid var(--gl-line-strong); padding:2px 0 2px 10px; color:var(--gl-ink-2); max-height:5.2em; overflow:hidden}
+.dlg.wide{width:min(1100px,100%); max-height:calc(100vh - 32px); grid-template-rows:auto minmax(0,1fr)}
+.lb-img{overflow:auto; min-height:0; border:1px solid var(--gl-line-strong); border-radius:8px}
+.lb-img img{display:block; max-width:none}
+
+/* уведомления */
+#toasts{position:fixed; right:18px; bottom:54px; display:grid; gap:8px; z-index:35; width:min(380px,calc(100% - 32px))}
+.toast{border:1px solid var(--gl-line-strong); border-radius:10px; background:var(--gl-bg); padding:8px 12px; display:flex; gap:10px; align-items:center; animation:rise 160ms ease-out}
+.toast .ic{font-weight:700}
+.toast .ic.ok{color:var(--gl-ok)} .toast .ic.err{color:var(--gl-err)} .toast .ic.inf{color:var(--gl-accent)}
+.toast .lnk{margin-left:auto; white-space:nowrap}
+
+/* адаптив */
+.nav-scrim{display:none}
+@media (max-width:1120px){ .app{grid-template-columns:240px minmax(0,1fr)} .col-r{display:none} }
+@media (max-width:760px){
+  .app{grid-template-columns:minmax(0,1fr); padding:22px 12px 0}
+  .col-l{position:fixed; top:0; bottom:0; left:0; width:min(300px,86vw); background:var(--gl-bg); z-index:25; padding:24px 14px 16px; border-right:1px solid var(--gl-line-strong); transform:translateX(-102%); transition:transform 180ms ease-out}
+  .app.nav-open .col-l{transform:none}
+  .app.nav-open .nav-scrim{display:block; position:fixed; inset:0; background:var(--gl-scrim); z-index:24}
+  .menu-btn{display:inline-block}
+  .help>span:not(.st){display:none}
+  .comp-bar .hint{display:none}
+  .proto{font-size:11px}
+  .jl-row{min-width:0; grid-template-columns:9ch 7ch minmax(0,1fr); gap:2px 10px}
+  .jl-row>span:last-child{grid-column:1/-1}
+  .jl-row.h{display:none}
+}
+@media (prefers-reduced-motion: reduce){ *,*::before,*::after{animation:none !important; transition:none !important} }
+</style>
+</head>
+<body>
+
+<div class="proto" role="toolbar" aria-label="Панель прототипа">
+  <span class="tag">прототип</span>
+  <div class="grp"><span>экран:</span>
+    <button type="button" data-go="login">вход</button>
+    <button type="button" data-go="register">регистрация</button>
+    <button type="button" data-go="empty">пусто</button>
+    <button type="button" data-go="chat">чат</button>
+    <button type="button" data-go="journal">журнал</button>
+    <button type="button" data-go="offline">нет связи</button>
+  </div>
+  <div class="grp"><span>диалог:</span>
+    <button type="button" data-dlg="createServer">сервер</button>
+    <button type="button" data-dlg="join">по коду</button>
+    <button type="button" data-dlg="invite">пригласить</button>
+    <button type="button" data-dlg="createChannel">канал</button>
+    <button type="button" data-dlg="deleteMsg">удалить</button>
+    <button type="button" data-dlg="leave">выйти</button>
+  </div>
+  <div class="grp"><span>тема:</span>
+    <button type="button" data-mode="dark" aria-pressed="true">тёмная</button>
+    <button type="button" data-mode="light" aria-pressed="false">светлая</button>
+    <button type="button" data-mode="auto" aria-pressed="false">как в системе</button>
+  </div>
+</div>
+
+<div id="root"></div>
+<div id="dlg"></div>
+<div id="toasts" aria-live="polite"></div>
+
+<script>
+(function(){
+"use strict";
+
+/* ===== демо-изображения: рисуются один раз и показываются без обработки ===== */
+function avatar(c1,c2,c3,seed){
+  var c=document.createElement("canvas"); c.width=c.height=192; var x=c.getContext("2d");
+  var g=x.createLinearGradient(0,0,192,192); g.addColorStop(0,c1); g.addColorStop(1,c2); x.fillStyle=g; x.fillRect(0,0,192,192);
+  var r=x.createRadialGradient(130,40,10,130,40,140); r.addColorStop(0,"rgba(255,255,255,.55)"); r.addColorStop(1,"rgba(255,255,255,0)"); x.fillStyle=r; x.fillRect(0,0,192,192);
+  x.fillStyle=c3; x.beginPath(); x.arc(96,82,36,0,7); x.fill(); x.beginPath(); x.ellipse(96,196,70,58,0,0,7); x.fill();
+  var d=x.getImageData(0,0,192,192), p=d.data, s=seed;
+  for(var i=0;i<p.length;i+=4){ s=(s*16807)%2147483647; var n=(s/2147483647-.5)*18; p[i]+=n; p[i+1]+=n; p[i+2]+=n; }
+  x.putImageData(d,0,0); return c.toDataURL("image/png");
+}
+function diagram(){
+  var W=1600,H=900,c=document.createElement("canvas"); c.width=W; c.height=H; var x=c.getContext("2d");
+  x.fillStyle="#FBFBF7"; x.fillRect(0,0,W,H); x.strokeStyle="#E6E4DA"; x.lineWidth=1;
+  for(var gx=0;gx<W;gx+=40){x.beginPath();x.moveTo(gx,0);x.lineTo(gx,H);x.stroke()}
+  for(var gy=0;gy<H;gy+=40){x.beginPath();x.moveTo(0,gy);x.lineTo(W,gy);x.stroke()}
+  function box(bx,by,w,h,fill,label,sub){ x.fillStyle=fill; x.strokeStyle="#22252B"; x.lineWidth=4; x.beginPath(); if(x.roundRect){x.roundRect(bx,by,w,h,18)}else{x.rect(bx,by,w,h)} x.fill(); x.stroke();
+    x.fillStyle="#1B1D22"; x.font="600 44px system-ui, sans-serif"; x.textAlign="center"; x.fillText(label,bx+w/2,by+h/2+6);
+    if(sub){x.font="28px ui-monospace, monospace"; x.fillStyle="#4A4E57"; x.fillText(sub,bx+w/2,by+h/2+46)} }
+  function arrow(x1,y1,x2,y2,col){ x.strokeStyle=col; x.fillStyle=col; x.lineWidth=6; x.beginPath(); x.moveTo(x1,y1); x.lineTo(x2,y2); x.stroke();
+    var a=Math.atan2(y2-y1,x2-x1); x.beginPath(); x.moveTo(x2,y2); x.lineTo(x2-26*Math.cos(a-.4),y2-26*Math.sin(a-.4)); x.lineTo(x2-26*Math.cos(a+.4),y2-26*Math.sin(a+.4)); x.closePath(); x.fill(); }
+  box(80,360,220,150,"#FFE2A8","люди",""); box(400,360,240,150,"#C9DBFF","api","CRUD, вход"); box(760,170,280,150,"#BFEBD3","очередь","");
+  box(1160,90,280,150,"#F6C9D8","worker","журнал"); box(1160,420,280,150,"#E2D5FF","realtime","рассылка"); box(760,620,280,150,"#D8DCE3","бд","");
+  arrow(300,435,392,435,"#22252B"); arrow(640,400,752,265,"#22252B"); arrow(1040,220,1152,180,"#1F8A55"); arrow(1040,270,1152,470,"#1F8A55");
+  arrow(520,510,752,680,"#22252B"); arrow(1300,240,1040,640,"#7A6FD0"); arrow(1160,520,308,470,"#C2410C");
+  x.fillStyle="#1B1D22"; x.font="600 52px system-ui, sans-serif"; x.textAlign="left"; x.fillText("Shubcord · путь сообщения",80,110);
+  x.font="28px ui-monospace, monospace"; x.fillStyle="#6B6F78"; x.fillText("спринт 1 · черновик с доски",80,156);
+  return c.toDataURL("image/png");
+}
+var IMG={
+  anya:avatar("#F7B39B","#B25D7A","#3B2238",11), timur:avatar("#9BD0F7","#2E5C9A","#13223A",23), dina:avatar("#C8F2A8","#3F8F6B","#1A3A2C",37),
+  lesha:avatar("#F7E19B","#B28A2E","#3A2E13",41), me:avatar("#D7C8FF","#6A54C9","#221A44",53),
+  s1:avatar("#7FB0FF","#2A3F7A","#0E1630",71), s2:avatar("#FFB547","#8A4B12","#2A1606",83)
+};
+var ARCH=diagram();
+
+/* ===== данные ===== */
+var USERS={
+  me:{name:"вы",img:IMG.me,st:"on"},
+  anya:{name:"Аня Ковалёва",img:IMG.anya,st:"on"}, timur:{name:"Тимур Галиев",img:IMG.timur,st:"on"},
+  dina:{name:"Дина Ли",img:IMG.dina,st:"on"}, lesha:{name:"Лёша Миронов",img:IMG.lesha,st:"idle"},
+  mark:{name:"Марк Смирнов",img:null,st:"off"}, olga:{name:"Ольга Рыбакова",img:null,st:"on"}, ivan:{name:"Иван Петров",img:null,st:"on"}
+};
+var uid=100; function nid(){return "m"+(++uid)}
+function M(u,t,x,o){ var m={id:nid(),u:u,t:t,x:x}; if(o) for(var k in o) m[k]=o[k]; return m; }
+var S={
+  screen:"auth", authMode:"login", authErr:{}, authVal:{},
+  view:"chat", emptyDemo:false, offline:false, retry:0, navOpen:false,
+  sel:null, editing:null, jfilter:"all", dlg:null, newLog:null,
+  servers:[
+    {id:"dev",name:"Шубкорд dev",img:IMG.s1,code:"K7-QX-42",owner:"anya",members:["anya","timur","dina","lesha","me","mark"],open:true,
+     channels:[{id:"general",name:"общее"},{id:"study",name:"учёба",unread:3},{id:"releases",name:"релизы"},{id:"off",name:"оффтоп",mention:1,unread:2}]},
+    {id:"dist",name:"Распределёнка",img:IMG.s2,code:"R2-LB-17",owner:"timur",members:["timur","olga","me"],open:false,
+     channels:[{id:"general",name:"общее",unread:1},{id:"labs",name:"лабы"}]},
+    {id:"book",name:"Книжный клуб",img:null,code:"B9-KN-33",owner:"me",members:["me","dina"],open:false,
+     channels:[{id:"general",name:"общее"}]}
+  ],
+  cur:"dev", ch:"general",
+  msgs:{
+    "dev/general":[
+      M("anya","13:41","Всем привет! Это сервер для нашего курсового. Каналы: #общее — договорённости, #учёба — материалы, #релизы — что выкатили."),
+      M("anya","13:42","Код приглашения закреплён в журнале, если кого-то забыли — зовите."),
+      M("timur","14:01","Кто берёт задачу с очередью? Нужно, чтобы при повторной отправке не появлялся дубль."),
+      M("anya","14:02","Я. Клиент шлёт `Idempotency-Key`, воркер проверяет его перед записью в журнал."),
+      M("lesha","14:02","",{del:true}),
+      M("me","14:04","Тогда я делаю журнал событий: кто зашёл, кто создал канал, кто удалил сообщение.",{ed:true,st:"sent"}),
+      M("dina","14:06","Схема с прошлого спринта, чтобы не потерялась:",{att:true})
+    ],
+    "dev/study":[
+      M("timur","12:10","Лекция про очереди: смотрим раздел про at-least-once и почему exactly-once — это идемпотентность на стороне получателя."),
+      M("dina","12:31","Добавила конспект в репозиторий, docs/notes/queues.md"),
+      M("anya","13:05","Спасибо! Вопросы к семинару кидайте сюда до четверга.")
+    ],
+    "dev/releases":[
+      M("anya","11:00","v0.1 на stage: вход, серверы, каналы."),
+      M("me","11:20","Проверил на stage, вход работает. Падает только создание канала с пробелом в названии.",{st:"failed"})
+    ],
+    "dev/off":[
+      M("lesha","10:12","кто идёт обедать в час?"),
+      M("dina","10:14","@вы ты с нами? там новая столовая открылась")
+    ],
+    "dist/general":[ M("timur","09:30","Ольга, лабы по Raft сдаём в пятницу или переносим?"), M("olga","09:41","В пятницу, но можно до вечера.") ],
+    "dist/labs":[],
+    "book/general":[ M("dina","Вчера","Следующая книга — «Designing Data-Intensive Applications», глава 11.") ]
+  },
+  log:{
+    dev:[
+      {t:"13:40:05",ty:"srv",who:"anya",x:"создала сервер «Шубкорд dev»"},
+      {t:"13:40:06",ty:"ch",who:"anya",x:"создала канал #общее"},
+      {t:"13:44:51",ty:"inv",who:"anya",x:"создала код приглашения K7-QX-42"},
+      {t:"13:52:10",ty:"in",who:"timur",x:"зашёл по коду K7-QX-42"},
+      {t:"13:53:02",ty:"in",who:"dina",x:"зашла по коду K7-QX-42"},
+      {t:"14:01:12",ty:"in",who:"lesha",x:"зашёл на сервер"},
+      {t:"14:02:40",ty:"ch",who:"anya",x:"создала канал #учёба"},
+      {t:"14:03:05",ty:"del",who:"lesha",x:"удалил сообщение в #общее"},
+      {t:"14:04:51",ty:"ed",who:"me",x:"изменили сообщение в #общее"},
+      {t:"14:06:02",ty:"in",who:"mark",x:"вышел из сети"}
+    ],
+    dist:[{t:"09:00:00",ty:"srv",who:"timur",x:"создал сервер «Распределёнка»"},{t:"09:05:12",ty:"in",who:"olga",x:"зашла по коду R2-LB-17"}],
+    book:[{t:"вчера",ty:"srv",who:"me",x:"создали сервер «Книжный клуб»"}]
+  }
+};
+var TYPES={in:"вход",out:"выход",ch:"канал",ed:"правка",del:"удал.",inv:"инвайт",srv:"сервер"};
+var JOIN_CODE="M3-ZP-08";
+
+/* ===== утилиты ===== */
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function fmt(s){ return esc(s).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/(^|\s)@вы\b/g,'$1<span class="mention">@вы</span>'); }
+function now(sec){ var d=new Date(), p=function(n){return (n<10?"0":"")+n}; return p(d.getHours())+":"+p(d.getMinutes())+(sec?":"+p(d.getSeconds()):""); }
+function srv(){ for(var i=0;i<S.servers.length;i++) if(S.servers[i].id===S.cur) return S.servers[i]; return null; }
+function chan(){ var s=srv(); if(!s) return null; for(var i=0;i<s.channels.length;i++) if(s.channels[i].id===S.ch) return s.channels[i]; return null; }
+function key(){ return S.cur+"/"+S.ch; }
+function msgs(){ return S.msgs[key()]||(S.msgs[key()]=[]); }
+function findMsg(id){ var a=msgs(); for(var i=0;i<a.length;i++) if(a[i].id===id) return a[i]; return null; }
+function colorOf(u){ if(u==="me") return null; var h=0; for(var i=0;i<u.length;i++) h=(h*31+u.charCodeAt(i))>>>0; return "var(--gl-user-"+(h%6+1)+")"; }
+function nameHTML(u){ var c=colorOf(u); return c?'<b style="color:'+c+'">'+esc(USERS[u].name)+'</b>':'<b class="grad">'+esc(USERS.me.name)+'</b>'; }
+function initials(n){ var p=n.split(/\s+/); return ((p[0]||"")[0]||"")+((p[1]||"")[0]||""); }
+function avHTML(u,sz,pr){
+  var U=USERS[u], inner=U.img?'<img src="'+U.img+'" alt="" width="192" height="192">':'<span style="font-size:'+Math.round(sz*.42)+'px">'+esc(initials(U.name).toUpperCase())+'</span>';
+  return '<span class="avw"><span class="av'+(U.img?'':' ini')+'" style="width:'+sz+'px;height:'+sz+'px'+(U.img?'':';color:'+(colorOf(u)||"var(--gl-ink)"))+'" title="'+esc(U.name)+'">'+inner+'</span>'+(pr?'<i class="pr '+(U.st==="on"?"":U.st)+'" aria-label="'+(U.st==="on"?"в сети":U.st==="idle"?"отошёл":"не в сети")+'"></i>':'')+'</span>';
+}
+function srvAv(s,sz){ return s.img?'<span class="av" style="width:'+sz+'px;height:'+sz+'px"><img src="'+s.img+'" alt=""></span>':'<span class="av ini" style="width:'+sz+'px;height:'+sz+'px">'+esc(initials(s.name).toUpperCase())+'</span>'; }
+function online(s){ return s.members.filter(function(u){return USERS[u].st!=="off"}).length; }
+function addLog(ty,who,x){ var s=srv(); if(!s) return; var e={t:now(true),ty:ty,who:who,x:x,id:nid()}; S.log[s.id].push(e); S.newLog=e.id; setTimeout(function(){ if(S.newLog===e.id) S.newLog=null; },2600); }
+function toast(ic,cls,text,actLabel,act,ms){
+  var box=document.getElementById("toasts"), el=document.createElement("div"); el.className="toast";
+  el.innerHTML='<span class="ic '+cls+'">'+ic+'</span><span>'+esc(text)+'</span>'+(actLabel?'<button type="button" class="lnk">'+esc(actLabel)+'</button>':'');
+  if(act) el.querySelector(".lnk").addEventListener("click",function(){ act(); el.remove(); });
+  box.appendChild(el); setTimeout(function(){ el.remove(); }, ms||4200);
+}
+
+/* ===== вход и регистрация ===== */
+function renderAuth(){
+  var reg=S.authMode==="register", e=S.authErr, v=S.authVal;
+  function f(id,label,type,ph,auto){ return '<div class="fld'+(e[id]?' is-err':'')+'"><label for="'+id+'">'+label+'</label><div class="in"><span class="pm">'+(e[id]?'!':'›')+'</span><input id="'+id+'" name="'+id+'" type="'+type+'" placeholder="'+ph+'" autocomplete="'+auto+'" value="'+esc(v[id]||"")+'"></div>'+(e[id]?'<span class="fld-err">'+e[id]+'</span>':'')+'</div>'; }
+  return '<main class="auth"><div class="auth-in">'+
+    '<div class="brand"><span class="wm grad">SHUBCORD</span><span class="tag">серверы, каналы и живой чат</span></div>'+
+    '<div class="bx is-focus"><div class="bx-t"><b>'+(reg?'регистрация':'вход')+'</b><span class="hatch"></span></div>'+
+    '<form id="authForm" novalidate>'+
+      f("login","имя пользователя","text",reg?"латиница, цифры, _":"например, anya","username")+
+      f("pass","пароль","password",reg?"не короче 8 символов":"","current-password")+
+      (reg?f("pass2","повторите пароль","password","","new-password"):'')+
+      '<div class="acts"><button type="button" class="lnk" id="authSwitch">'+(reg?'уже есть аккаунт? войти':'нет аккаунта? зарегистрироваться')+'</button>'+
+      '<button class="k k-hot" type="submit" data-mn="'+(reg?'с':'в')+'">'+(reg?'<u>С</u>оздать аккаунт':'<u>В</u>ойти')+'</button></div>'+
+    '</form></div>'+
+    '<div class="foot"><span><span class="ok">●</span> api</span><span><span class="ok">●</span> realtime</span><span>v0.1</span><span>enter — '+(reg?'создать':'войти')+'</span></div>'+
+  '</div></main>';
+}
+function submitAuth(form){
+  var reg=S.authMode==="register", v={login:form.login.value.trim(),pass:form.pass.value,pass2:form.pass2?form.pass2.value:""}, e={};
+  S.authVal={login:v.login};
+  if(!v.login) e.login="Введите имя пользователя.";
+  else if(reg && !/^[a-zA-Z0-9_]{3,24}$/.test(v.login)) e.login="Только латиница, цифры и _, от 3 до 24 символов.";
+  if(!v.pass) e.pass="Введите пароль.";
+  else if(reg && v.pass.length<8) e.pass="Пароль короче 8 символов.";
+  else if(!reg && v.pass.length<4) e.pass="Неверное имя пользователя или пароль.";
+  if(reg && !e.pass && v.pass!==v.pass2) e.pass2="Пароли не совпадают.";
+  S.authErr=e;
+  if(Object.keys(e).length){ render(); var first=document.querySelector(".fld.is-err input"); if(first) first.focus(); return; }
+  USERS.me.name=v.login; S.screen="app"; S.view="chat"; S.emptyDemo=reg; S.authErr={}; S.authVal={};
+  render();
+  toast("✓","ok",reg?"Аккаунт создан. Создайте сервер или войдите по коду.":"С возвращением, "+v.login);
+}
+
+/* ===== приложение ===== */
+function renderNav(){
+  var h='<div class="brand"><span class="wm grad">SHUBCORD</span><span>'+(S.offline?'<span class="err">●</span> нет связи':'<span class="ok">●</span> realtime 18 мс')+'</span></div>';
+  h+='<nav class="bx nav'+(S.view!=="journal"?' is-focus':'')+'" aria-label="Серверы и каналы"><div class="bx-t"><b>серверы</b><span class="hatch"></span><span class="r">'+(S.emptyDemo?0:S.servers.length)+'</span></div><div class="tree">';
+  if(!S.emptyDemo) S.servers.forEach(function(s){
+    var active=s.id===S.cur;
+    h+='<button type="button" class="tr srv" data-srv="'+s.id+'" aria-expanded="'+(s.open?'true':'false')+'"><span class="g">'+(s.open?'▾':'▸')+'</span>'+srvAv(s,18)+'<span class="t">'+esc(s.name)+'</span>'+(!s.open&&s.channels.some(function(c){return c.unread})?'<span class="n">●</span>':'')+'</button>';
+    if(s.open){
+      s.channels.forEach(function(c,i){
+        var on=active&&S.view==="chat"&&c.id===S.ch;
+        h+='<button type="button" class="tr'+(on?' on':'')+(c.unread&&!on?' unread':'')+'" data-go-ch="'+s.id+'/'+c.id+'"'+(on?' aria-current="page"':'')+'><span class="g">├─</span><span class="t">#&nbsp;'+esc(c.name)+'</span>'+(c.mention&&!on?'<span class="n at">@'+c.mention+'</span>':c.unread&&!on?'<span class="n">'+c.unread+'</span>':'')+'</button>';
+      });
+      var jon=active&&S.view==="journal";
+      h+='<button type="button" class="tr'+(jon?' on':'')+'" data-journal="'+s.id+'"><span class="g">└─</span><span class="t">≡&nbsp;журнал</span></button>';
+      h+='<div class="sv-acts"><button type="button" data-dlg-s="invite" data-sid="'+s.id+'"><b>i</b> пригласить</button><button type="button" data-dlg-s="createChannel" data-sid="'+s.id+'"><b>+</b> канал</button>'+(s.owner!=="me"?'<button type="button" class="dn" data-dlg-s="leave" data-sid="'+s.id+'"><b>x</b> выйти</button>':'')+'</div>';
+    }
+  });
+  h+='<button type="button" class="tr add" data-dlg-s="createServer"><span class="g">+</span><span class="t">создать сервер</span></button>';
+  h+='<button type="button" class="tr add" style="margin-top:0" data-dlg-s="join"><span class="g">›</span><span class="t">войти по коду</span></button>';
+  h+='</div></nav>';
+  h+='<div class="bx mebx"><div class="bx-t"><b>вы</b></div><div class="row">'+avHTML("me",30,true)+'<div class="u"><div class="nm"><b class="grad">'+esc(USERS.me.name)+'</b><small>'+(S.offline?'нет связи':'в сети')+'</small></div></div><button type="button" class="lnk" id="logout">выйти</button></div></div>';
+  return h;
+}
+
+function groupable(a,b){ return a && !a.del && !b.del && !a.att && a.u===b.u && a.t.length===5 && b.t.length===5 && Math.abs(toMin(b.t)-toMin(a.t))<=5; }
+function toMin(t){ var p=t.split(":"); return (+p[0])*60+(+p[1]); }
+function statusHTML(m){
+  var s=srv(), n=s?online(s):0;
+  if(m.st==="sending") return '<div class="m-st"><span class="dim spin">⣾</span> отправка…</div>';
+  if(m.st==="queued") return '<div class="m-st"><span class="q">◷ в очереди</span> уйдёт, когда вернётся связь</div>';
+  if(m.st==="failed") return '<div class="m-st"><span class="err">✕ не отправлено</span><button type="button" class="lnk" data-retry="'+m.id+'">повторить</button><span>· повтор с тем же ключом, дубля не будет</span></div>';
+  if(m.st==="sent") return '<div class="m-st"><span class="ok">✓ '+n+'/'+n+'</span> доставлено</div>';
+  return '';
+}
+function msgHTML(m,prev){
+  var cont=groupable(prev,m), own=m.u==="me", ed=S.editing===m.id;
+  var h='<article class="m'+(cont?' cont':'')+(m.del?' del':'')+(S.sel===m.id?' is-sel':'')+(m.fresh?' is-new':'')+'" data-id="'+m.id+'" tabindex="-1">';
+  h+=cont?'<span class="gut">'+m.t+'</span>':avHTML(m.u,32,false);
+  h+='<div>';
+  if(!cont) h+='<div class="m-hd">'+nameHTML(m.u)+'<time>'+m.t+'</time>'+(m.ed&&!m.del?'<span class="ed">· изменено</span>':'')+'</div>';
+  if(ed){
+    h+='<div class="m-edit"><textarea id="editBox" rows="2" aria-label="Изменить сообщение">'+esc(m.x)+'</textarea><span class="fld-hint"><b>enter</b> сохранить · <b>esc</b> отмена · <b>shift+enter</b> перенос</span></div>';
+  } else {
+    h+='<div class="m-tx">'+(m.del?'╌╌ сообщение удалено ╌╌':fmt(m.x))+(cont&&m.ed&&!m.del?' <span class="dim" style="font-size:11.5px">· изменено</span>':'')+'</div>';
+  }
+  if(m.att&&!m.del) h+='<button type="button" class="att" data-lightbox="1" aria-label="Открыть arch.png в исходном размере"><span class="att-h"><b>arch.png</b><span>1600×900 · 214 КБ</span><span class="o">открыть ↗</span></span><img src="'+ARCH+'" alt="Схема: люди, api, очередь, worker, realtime, бд" width="1600" height="900"></button>';
+  if(own&&!m.del) h+=statusHTML(m);
+  h+='</div>';
+  if(!m.del&&!ed){
+    h+='<div class="m-acts" role="toolbar" aria-label="Действия с сообщением"><button type="button" data-copy="'+m.id+'">копировать<b>c</b></button>'+(own?'<button type="button" data-edit="'+m.id+'">изменить<b>e</b></button><button type="button" class="dn" data-del="'+m.id+'">удалить<b>d</b></button>':'')+'</div>';
+  }
+  return h+'</article>';
+}
+function renderChat(){
+  var s=srv(), c=chan(), a=msgs();
+  var h='<section class="bx chatbx is-focus"><div class="bx-t"><button type="button" class="menu-btn" id="menuBtn" aria-label="Открыть список серверов">☰</button><b># '+esc(c.name)+'</b><span class="hatch"></span><span class="r">'+esc(s.name)+' · '+a.length+' сообщ.</span></div>';
+  if(S.offline) h+='<div class="banner" role="status"><span class="sp" id="spinOff">⣾</span><span>Связь потеряна. Переподключаемся, попытка '+(S.retry||1)+'. Сообщения подождут в очереди.</span><button type="button" class="lnk" id="reconnect">переподключить</button></div>';
+  h+='<div class="feed" id="feed"><div class="feed-in"><div class="day">╌╌ сегодня, '+new Date().toLocaleDateString("ru-RU",{day:"numeric",month:"long"})+' ╌╌</div>';
+  if(!a.length) h+='<div class="day" style="margin-top:24px">в #'+esc(c.name)+' пока пусто — напишите первым</div>';
+  a.forEach(function(m,i){ h+=msgHTML(m,a[i-1]); m.fresh=false; });
+  h+='</div></div>';
+  var typing=S.cur==="dev"&&S.ch==="general"&&!S.offline;
+  h+='<div class="typing" aria-hidden="'+(typing?'false':'true')+'">'+(typing?'<b style="color:'+colorOf("dina")+'">Дина</b> печатает <span class="scr grad" id="scr">k#4@xЖ§2</span>':'')+'</div></section>';
+  h+='<div class="bx comp-bx focus-within"><div class="bx-t"><b>сообщение</b></div><div class="comp"><div class="comp-row"><span class="pm" aria-hidden="true">›</span><textarea id="composer" rows="1" placeholder="Напишите в #'+esc(c.name)+'" aria-label="Сообщение в #'+esc(c.name)+'">'+esc(S.draft&&S.draft[key()]||"")+'</textarea></div>'+
+       '<div class="comp-bar"><span class="hint"><b>enter</b> отправить · <b>shift+enter</b> перенос · <b>↑</b> изменить последнее</span><button type="button" class="k" data-mn="ф" id="fileBtn"><u>Ф</u>айл</button><button type="button" class="k k-hot" data-mn="о" id="sendBtn"><u>О</u>тправить</button></div></div></div>';
+  return h;
+}
+function renderJournal(){
+  var s=srv(), all=S.log[s.id].slice().reverse(), groups=[["all","все"],["in","входы"],["ch","каналы"],["msg","сообщения"],["inv","приглашения"]];
+  function match(e){ return S.jfilter==="all"||(S.jfilter==="in"&&(e.ty==="in"||e.ty==="out"))||(S.jfilter==="ch"&&(e.ty==="ch"||e.ty==="srv"))||(S.jfilter==="msg"&&(e.ty==="ed"||e.ty==="del"))||(S.jfilter==="inv"&&e.ty==="inv"); }
+  var list=all.filter(match);
+  var h='<section class="bx jbx is-focus"><div class="bx-t"><button type="button" class="menu-btn" id="menuBtn" aria-label="Открыть список серверов">☰</button><b>≡ журнал · '+esc(s.name)+'</b><span class="hatch"></span><span class="r">'+all.length+' событий</span></div>';
+  h+='<div class="chips" role="group" aria-label="Фильтр событий">'+groups.map(function(g){ var n=all.filter(function(e){var o=S.jfilter;S.jfilter=g[0];var r=match(e);S.jfilter=o;return r}).length; return '<button type="button" class="chip" data-jf="'+g[0]+'" aria-pressed="'+(S.jfilter===g[0])+'">'+g[1]+'<span class="c">'+n+'</span></button>'; }).join("")+'</div>';
+  h+='<div class="jl"><div class="jl-row h"><span>время</span><span>тип</span><span>кто</span><span>событие</span></div>';
+  if(!list.length) h+='<div class="jl-empty">Таких событий пока нет.</div>';
+  list.forEach(function(e){ h+='<div class="jl-row'+(e.id&&e.id===S.newLog?' is-new':'')+'"><span class="t">'+e.t+'</span><span class="ty-'+e.ty+'">'+TYPES[e.ty]+'</span><span class="who" style="'+(colorOf(e.who)?'color:'+colorOf(e.who):'')+'">'+(e.who==="me"?'<span class="grad">'+esc(USERS.me.name)+'</span>':esc(USERS[e.who].name))+'</span><span>'+esc(e.x)+'</span></div>'; });
+  h+='</div><div class="fld-hint">Журнал ведёт фоновый воркер: события приходят через очередь, поэтому могут появиться с задержкой в доли секунды.</div></section>';
+  return h;
+}
+function renderEmpty(){
+  return '<section class="bx chatbx is-focus"><div class="bx-t"><button type="button" class="menu-btn" id="menuBtn" aria-label="Открыть меню">☰</button><b>добро пожаловать</b><span class="hatch"></span></div>'+
+    '<div class="empty"><span class="big grad">0 серверов</span><p>Вы пока не состоите ни в одном сервере. Создайте свой или войдите по коду, который даст владелец.</p>'+
+    '<div class="opts"><button type="button" class="opt" data-dlg-s="createServer" data-mn="с"><b><u>С</u>оздать сервер</b><span>Свой сервер с каналом #общее. Друзей позовёте кодом приглашения.</span></button>'+
+    '<button type="button" class="opt" data-dlg-s="join" data-mn="в"><b><u>В</u>ойти по коду</b><span>Код выглядит так: K7-QX-42. Его можно найти в журнале сервера.</span></button></div></div></section>';
+}
+function renderRight(){
+  var s=srv(); if(!s||S.emptyDemo) return '';
+  var on=s.members.filter(function(u){return USERS[u].st!=="off"}), off=s.members.filter(function(u){return USERS[u].st==="off"});
+  function u(id){ var U=USERS[id], sub=id===s.owner?'владелец':id==="dina"&&S.cur==="dev"&&!S.offline?'<span class="t">печатает…</span>':U.st==="idle"?'отошёл 12 мин':U.st==="off"?'был вчера':id==="me"?'это вы':'в сети';
+    if(typeof sub==="string"&&sub.indexOf("<span")===0) sub='<small class="t">печатает…</small>'; else sub='<small>'+sub+'</small>';
+    return '<div class="u'+(U.st==="off"?' off':'')+'">'+avHTML(id,28,true)+'<div class="nm">'+(id==="me"?'<b class="grad">'+esc(U.name)+'</b>':'<b style="color:'+colorOf(id)+'">'+esc(U.name)+'</b>')+sub+'</div></div>'; }
+  var h='<section class="bx"><div class="bx-t"><b>участники</b><span class="r">'+on.length+'/'+s.members.length+'</span></div><div class="ul"><div class="ul-h">в сети — '+on.length+'</div>'+on.map(u).join("")+(off.length?'<div class="ul-h">не в сети — '+off.length+'</div>'+off.map(u).join(""):'')+'</div></section>';
+  var lg=S.log[s.id].slice(-5).reverse();
+  h+='<section class="bx"><div class="bx-t"><b>журнал</b><span class="hatch"></span></div><div class="jr">'+lg.map(function(e){return '<div><span class="t">'+e.t.slice(0,5)+'</span><span>'+(e.who==="me"?esc(USERS.me.name):esc(USERS[e.who].name.split(" ")[0]))+' '+esc(e.x)+'</span></div>'}).join("")+'</div><button type="button" class="lnk jr-more" data-journal="'+s.id+'">весь журнал →</button></section>';
+  return h;
+}
+function renderHelp(){
+  var parts=S.view==="journal"&&!S.emptyDemo?[["esc","к чату"],["1–5","фильтр"]]:[["alt+↑↓","каналы"],["↑","изменить последнее"],["alt+буква","кнопка"],["esc","отмена"]];
+  return '<footer class="help">'+parts.map(function(p){return '<span><b>'+p[0]+'</b> '+p[1]+'</span>'}).join("")+'<span class="st">'+(S.offline?'<span class="err">●</span> нет связи · очередь '+queued().length:'<span class="ok">●</span> подключено · очередь 0')+'</span></footer>';
+}
+function queued(){ var r=[]; Object.keys(S.msgs).forEach(function(k){ S.msgs[k].forEach(function(m){ if(m.st==="queued") r.push(m); }); }); return r; }
+function renderApp(){
+  if(!S.emptyDemo && !srv()){ S.emptyDemo=true; }
+  var center=S.emptyDemo?renderEmpty():S.view==="journal"?renderJournal():renderChat();
+  return '<div class="app'+(S.navOpen?' nav-open':'')+'"><div class="nav-scrim" id="navScrim"></div><aside class="col col-l">'+renderNav()+'</aside><main class="chatcol">'+center+'</main><aside class="col col-r">'+renderRight()+'</aside>'+renderHelp()+'</div>';
+}
+
+/* ===== диалоги ===== */
+function dlgShell(title,body,danger,wide){ return '<div class="scrim" id="scrim"><div class="dlg'+(danger?' dn':'')+(wide?' wide':'')+'" role="dialog" aria-modal="true" aria-label="'+esc(title)+'"><div class="bx-t"><b>'+esc(title)+'</b><span class="hatch"></span><span class="r">esc</span></div>'+body+'</div></div>'; }
+function fldHTML(id,label,pm,val,ph,err,hint){ return '<div class="fld'+(err?' is-err':'')+'"><label for="'+id+'">'+label+'</label><div class="in"><span class="pm">'+(err?'!':pm)+'</span><input id="'+id+'" value="'+esc(val||"")+'" placeholder="'+esc(ph||"")+'" autocomplete="off" spellcheck="false"></div>'+(err?'<span class="fld-err">'+err+'</span>':'')+(hint?'<span class="fld-hint">'+hint+'</span>':'')+'</div>'; }
+function renderDlg(){
+  var d=S.dlg, el=document.getElementById("dlg"); if(!d){ el.innerHTML=""; return; }
+  var s=d.sid?S.servers.filter(function(x){return x.id===d.sid})[0]:srv(), h="";
+  if(d.type==="createServer") h=dlgShell("новый сервер",'<form id="dlgForm" novalidate>'+fldHTML("f1","название","›",d.val,"например, Курс по сетям",d.err,"От 2 до 40 символов. Канал #общее создастся сам.")+'<div class="dlg-acts"><button type="button" class="k" data-close data-mn="о"><u>О</u>тмена</button><button type="submit" class="k k-hot" data-mn="с"><u>С</u>оздать</button></div></form><div class="dlg-help"><b>enter</b> создать · <b>esc</b> закрыть</div>');
+  else if(d.type==="join") h=dlgShell("войти по коду",'<form id="dlgForm" novalidate>'+fldHTML("f1","код приглашения","›",d.val,"K7-QX-42",d.err,d.err?"":"Для демо подойдёт код "+JOIN_CODE+".")+'<div class="dlg-acts"><button type="button" class="k" data-close data-mn="о"><u>О</u>тмена</button><button type="submit" class="k k-hot" data-mn="в"><u>В</u>ойти</button></div></form>');
+  else if(d.type==="invite"&&s) h=dlgShell("пригласить",'<p>Отправьте код тем, кого хотите позвать в «'+esc(s.name)+'».</p><div class="code grad" aria-label="Код приглашения">'+s.code+'</div><p class="dim" style="font-size:12px;text-align:center">код действует 7 дней · создание записано в журнал</p><div class="dlg-acts"><button type="button" class="k" data-close data-mn="з"><u>З</u>акрыть</button><button type="button" class="k k-hot" id="copyCode" data-mn="к"><u>К</u>опировать</button></div>');
+  else if(d.type==="createChannel"&&s) h=dlgShell("новый канал",'<form id="dlgForm" novalidate>'+fldHTML("f1","название в «"+esc(s.name)+"»","#",d.val,"учёба",d.err,"Строчные буквы, цифры и дефис. Пробелы станут дефисами.")+'<div class="dlg-acts"><button type="button" class="k" data-close data-mn="о"><u>О</u>тмена</button><button type="submit" class="k k-hot" data-mn="с"><u>С</u>оздать</button></div></form>');
+  else if(d.type==="deleteMsg"){ var m=findMsg(d.mid); h=dlgShell("удалить сообщение",'<p>Сообщение исчезнет у всех. В журнале останется запись, что вы его удалили.</p><div class="quote">'+(m?fmt(m.x):'')+'</div><div class="dlg-acts"><button type="button" class="k" data-close data-mn="о"><u>О</u>ставить</button><button type="button" class="k k-dnf" id="doDelete" data-mn="у"><u>У</u>далить</button></div>',true); }
+  else if(d.type==="leave"&&s) h=dlgShell("выйти с сервера",'<p>Вы выйдете из «'+esc(s.name)+'». Вернуться можно только по новому коду приглашения.</p><div class="dlg-acts"><button type="button" class="k" data-close data-mn="о"><u>О</u>статься</button><button type="button" class="k k-dnf" id="doLeave" data-mn="в"><u>В</u>ыйти</button></div>',true);
+  else if(d.type==="lightbox") h=dlgShell("arch.png · 1600×900 · 214 КБ · оригинал",'<div class="lb-img"><img src="'+ARCH+'" alt="Схема: люди, api, очередь, worker, realtime, бд" width="1600" height="900"></div>',false,true);
+  el.innerHTML=h;
+  var f=el.querySelector("input")||el.querySelector(".k-hot,.k-dnf")||el.querySelector("button"); if(f){ f.focus(); if(f.select&&f.tagName==="INPUT") f.select(); }
+}
+function openDlg(type,extra){ if(S.screen!=="app"){ S.screen="app"; S.emptyDemo=false; } if(S.emptyDemo&&["invite","createChannel","leave","deleteMsg"].indexOf(type)>-1){ S.emptyDemo=false; } S.dlg={type:type}; if(extra) for(var k in extra) S.dlg[k]=extra[k];
+  if(type==="deleteMsg"&&!S.dlg.mid){ S.cur="dev"; S.ch="general"; S.view="chat"; var own=msgs().filter(function(m){return m.u==="me"&&!m.del}); if(!own.length){S.dlg=null; return;} S.dlg.mid=own[own.length-1].id; }
+  render(); }
+function closeDlg(){ S.dlg=null; renderDlg(); var c=document.getElementById("composer"); if(c) c.focus(); }
+function submitDlg(){
+  var d=S.dlg, input=document.getElementById("f1"), v=input?input.value.trim():"";
+  d.val=v; d.err=null;
+  if(d.type==="createServer"){
+    if(v.length<2||v.length>40){ d.err="Название должно быть от 2 до 40 символов."; renderDlg(); return; }
+    var id="s"+(++uid), code=["Q","W","T","Z"][uid%4]+(uid%9)+"-"+"NPXK"[uid%4]+"ARM"[uid%3]+"-"+(10+uid%89);
+    S.servers.push({id:id,name:v,img:null,code:code,owner:"me",members:["me"],open:true,channels:[{id:"general",name:"общее"}]});
+    S.msgs[id+"/general"]=[]; S.log[id]=[]; S.servers.forEach(function(x){ if(x.id!==id) x.open=false; });
+    S.cur=id; S.ch="general"; S.view="chat"; S.emptyDemo=false; addLog("srv","me","создали сервер «"+v+"»"); addLog("ch","me","создали канал #общее");
+    S.dlg=null; render(); toast("✓","ok","Сервер «"+v+"» создан. Пригласите людей кодом "+code+".");
+  } else if(d.type==="join"){
+    var c=v.toUpperCase().replace(/\s+/g,""); d.val=c;
+    var exist=S.servers.filter(function(x){return x.code===c})[0];
+    if(exist){ d.err="Вы уже состоите в «"+esc(exist.name)+"»."; renderDlg(); return; }
+    if(c!==JOIN_CODE){ d.err="Код не найден. Проверьте опечатку или попросите новый."; renderDlg(); return; }
+    var nid2="coffee"; USERS.ivan.st="on";
+    S.servers.forEach(function(x){ x.open=false; });
+    S.servers.push({id:nid2,name:"Кофе и код",img:null,code:c,owner:"ivan",members:["ivan","olga","me"],open:true,channels:[{id:"general",name:"общее"},{id:"go",name:"go"}]});
+    S.msgs[nid2+"/general"]=[M("ivan","10:00","Добро пожаловать! Здесь обсуждаем всё, что не влезло в рабочие чаты.")]; S.msgs[nid2+"/go"]=[];
+    S.log[nid2]=[{t:"10:00:00",ty:"srv",who:"ivan",x:"создал сервер «Кофе и код»"}];
+    S.cur=nid2; S.ch="general"; S.view="chat"; S.emptyDemo=false; addLog("in","me","зашли по коду "+c);
+    S.dlg=null; render(); toast("✓","ok","Вы вошли в «Кофе и код».");
+  } else if(d.type==="createChannel"){
+    var s=S.servers.filter(function(x){return x.id===(d.sid||S.cur)})[0], n=v.toLowerCase().replace(/^#/,"").replace(/\s+/g,"-"); d.val=n;
+    if(!/^[а-яёa-z0-9-]{2,24}$/.test(n)){ d.err="От 2 до 24 символов: строчные буквы, цифры и дефис."; renderDlg(); return; }
+    if(s.channels.some(function(c){return c.name===n})){ d.err="Канал #"+esc(n)+" уже есть."; renderDlg(); return; }
+    var cid="c"+(++uid); s.channels.push({id:cid,name:n}); S.msgs[s.id+"/"+cid]=[];
+    S.cur=s.id; S.ch=cid; S.view="chat"; addLog("ch","me","создали канал #"+n); S.dlg=null; render(); toast("✓","ok","Канал #"+n+" создан.");
+  }
+}
+
+/* ===== действия ===== */
+function send(){
+  var ta=document.getElementById("composer"); if(!ta) return; var t=ta.value.replace(/\s+$/,""); if(!t.trim()) return;
+  var m=M("me",now(),t,{st:S.offline?"queued":"sending",fresh:true}); msgs().push(m); ta.value=""; if(S.draft) S.draft[key()]="";
+  render(); focusComposer();
+  if(!S.offline) deliver(m);
+}
+function deliver(m){ setTimeout(function(){ m.st="sent"; if(S.screen==="app") render(true); },650); }
+function saveEdit(){
+  var ta=document.getElementById("editBox"), m=findMsg(S.editing); if(!ta||!m) return;
+  var v=ta.value.replace(/\s+$/,""); if(v.trim()&&v!==m.x){ m.x=v; m.ed=true; addLog("ed","me","изменили сообщение в #"+chan().name); }
+  S.editing=null; render(); focusComposer();
+}
+function deleteMsg(id){
+  var m=findMsg(id); if(!m) return; var keep=m.x; m.del=true; m.x=""; addLog("del","me","удалили сообщение в #"+chan().name); S.dlg=null; S.sel=null; render();
+  toast("✕","err","Сообщение удалено.","отменить · z",function(){ m.del=false; m.x=keep; S.log[S.cur].pop(); render(); },5200);
+}
+function setOffline(v){
+  S.offline=v; S.retry=v?1:0; render();
+  if(!v){ var q=queued(); q.forEach(function(m,i){ m.st="sending"; setTimeout(function(){ m.st="sent"; render(true); },400+i*250); }); if(q.length) toast("✓","ok","Связь есть. Из очереди отправлено: "+q.length+"."); else toast("✓","ok","Связь восстановлена."); }
+}
+function focusComposer(){ var c=document.getElementById("composer"); if(c&&window.innerWidth>760) c.focus(); }
+function openChannel(sid,cid){ S.cur=sid; S.ch=cid; S.view="chat"; S.sel=null; S.editing=null; S.navOpen=false; var s=srv(); s.open=true; var c=chan(); if(c){ c.unread=0; c.mention=0; } render(); focusComposer(); }
+
+/* ===== отрисовка ===== */
+function render(keepScroll){
+  var root=document.getElementById("root"), feed=document.getElementById("feed"), atBottom=!feed||feed.scrollHeight-feed.scrollTop-feed.clientHeight<40, prevTop=feed?feed.scrollTop:0;
+  var act=document.activeElement, actId=act&&act.id, selStart=act&&act.selectionStart;
+  root.innerHTML=S.screen==="auth"?renderAuth():renderApp();
+  var nf=document.getElementById("feed"); if(nf){ if(keepScroll&&!atBottom) nf.scrollTop=prevTop; else nf.scrollTop=nf.scrollHeight; }
+  if(actId){ var n=document.getElementById(actId); if(n){ n.focus(); try{ if(selStart!=null) n.setSelectionRange(selStart,selStart); }catch(e){} } }
+  var eb=document.getElementById("editBox"); if(eb&&actId!=="editBox"){ eb.focus(); eb.setSelectionRange(eb.value.length,eb.value.length); autosize(eb); }
+  var cp=document.getElementById("composer"); if(cp) autosize(cp);
+  renderDlg(); syncProto();
+}
+function autosize(t){ t.style.height="auto"; t.style.height=Math.min(t.scrollHeight,154)+"px"; }
+function syncProto(){
+  var cur=S.screen==="auth"?(S.authMode==="register"?"register":"login"):S.emptyDemo?"empty":S.view;
+  document.querySelectorAll(".proto [data-go]").forEach(function(b){ var g=b.getAttribute("data-go"); b.setAttribute("aria-pressed", String(g===cur||(g==="offline"&&S.offline))); });
+}
+
+/* ===== события ===== */
+document.addEventListener("click",function(e){
+  var t=e.target.closest("button, .m, #navScrim"); if(!t) { return; }
+  if(t.id==="navScrim"){ S.navOpen=false; render(); return; }
+  if(t.matches(".proto [data-go]")){ var g=t.getAttribute("data-go"); S.dlg=null;
+    if(g==="login"||g==="register"){ S.screen="auth"; S.authMode=g; S.authErr={}; }
+    else { S.screen="app"; if(g==="empty"){ S.emptyDemo=true; } else { S.emptyDemo=false; if(!srv()) { S.cur=S.servers[0]&&S.servers[0].id; S.ch="general"; } }
+      if(g==="chat"){ S.view="chat"; } if(g==="journal"){ S.view="journal"; S.jfilter="all"; } if(g==="offline"){ S.view="chat"; setOffline(!S.offline); return; } }
+    render(); return; }
+  if(t.matches(".proto [data-dlg]")){ openDlg(t.getAttribute("data-dlg")); return; }
+  if(t.matches(".proto [data-mode]")){ document.documentElement.setAttribute("data-mode",t.getAttribute("data-mode")); document.querySelectorAll(".proto [data-mode]").forEach(function(b){b.setAttribute("aria-pressed",String(b===t))}); return; }
+  if(t.id==="authSwitch"){ S.authMode=S.authMode==="login"?"register":"login"; S.authErr={}; render(); document.getElementById("login").focus(); return; }
+  if(t.id==="logout"){ S.screen="auth"; S.authMode="login"; render(); return; }
+  if(t.hasAttribute("data-srv")){ var s=S.servers.filter(function(x){return x.id===t.getAttribute("data-srv")})[0]; s.open=!s.open; if(s.open&&s.id!==S.cur){ S.cur=s.id; S.ch=s.channels[0].id; S.view="chat"; s.channels[0].unread=0; } render(); return; }
+  if(t.hasAttribute("data-go-ch")){ var p=t.getAttribute("data-go-ch").split("/"); openChannel(p[0],p[1]); return; }
+  if(t.hasAttribute("data-journal")){ S.cur=t.getAttribute("data-journal"); S.view="journal"; S.navOpen=false; render(); return; }
+  if(t.hasAttribute("data-dlg-s")){ var sid=t.getAttribute("data-sid"); S.navOpen=false; openDlg(t.getAttribute("data-dlg-s"), sid?{sid:sid}:null); return; }
+  if(t.hasAttribute("data-jf")){ S.jfilter=t.getAttribute("data-jf"); S.newLog=null; render(); return; }
+  if(t.hasAttribute("data-close")||t.id==="scrim"){ closeDlg(); return; }
+  if(t.id==="copyCode"){ var sv=S.dlg.sid?S.servers.filter(function(x){return x.id===S.dlg.sid})[0]:srv(); try{ navigator.clipboard.writeText(sv.code).catch(function(){}); }catch(err){} closeDlg(); toast("✓","ok","Код "+sv.code+" скопирован."); return; }
+  if(t.id==="doDelete"){ deleteMsg(S.dlg.mid); return; }
+  if(t.id==="doLeave"){ var lid=S.dlg.sid||S.cur, ls=S.servers.filter(function(x){return x.id===lid})[0]; S.servers=S.servers.filter(function(x){return x.id!==lid}); S.dlg=null;
+    if(S.servers.length){ S.cur=S.servers[0].id; S.ch=S.servers[0].channels[0].id; S.servers[0].open=true; S.view="chat"; } else { S.emptyDemo=true; }
+    render(); toast("›","inf","Вы вышли из «"+ls.name+"»."); return; }
+  if(t.id==="sendBtn"){ send(); return; }
+  if(t.id==="fileBtn"){ toast("i","inf","Вложения появятся после MVP. Макет уже показывает, как они будут выглядеть."); return; }
+  if(t.id==="reconnect"){ setOffline(false); return; }
+  if(t.id==="menuBtn"){ S.navOpen=true; render(); return; }
+  if(t.hasAttribute("data-lightbox")){ S.dlg={type:"lightbox"}; renderDlg(); return; }
+  if(t.hasAttribute("data-retry")){ var rm=findMsg(t.getAttribute("data-retry")); rm.st="sending"; render(true); deliver(rm); toast("↻","inf","Повтор с тем же ключом идемпотентности. Сервер не создаст дубль."); return; }
+  if(t.hasAttribute("data-edit")){ S.editing=t.getAttribute("data-edit"); S.sel=null; render(true); return; }
+  if(t.hasAttribute("data-del")){ openDlg("deleteMsg",{mid:t.getAttribute("data-del")}); return; }
+  if(t.hasAttribute("data-copy")){ var cm=findMsg(t.getAttribute("data-copy")); try{ navigator.clipboard.writeText(cm.x).catch(function(){}); }catch(err){} toast("✓","ok","Текст скопирован."); return; }
+  if(t.classList.contains("m")&&!e.target.closest("textarea, a, .att")){ var id=t.getAttribute("data-id"); S.sel=S.sel===id?null:id; render(true); }
+});
+document.addEventListener("mousedown",function(e){ if(e.target.id==="scrim") closeDlg(); });
+document.addEventListener("submit",function(e){ e.preventDefault(); if(e.target.id==="authForm") submitAuth(e.target); else if(e.target.id==="dlgForm") submitDlg(); });
+document.addEventListener("input",function(e){
+  if(e.target.id==="composer"){ S.draft=S.draft||{}; S.draft[key()]=e.target.value; autosize(e.target); }
+  if(e.target.id==="editBox") autosize(e.target);
+  if(S.dlg&&e.target.id==="f1"&&S.dlg.type==="join"){ var p=e.target.selectionStart; e.target.value=e.target.value.toUpperCase(); e.target.setSelectionRange(p,p); }
+});
+var CYR={"й":"KeyQ","ц":"KeyW","у":"KeyE","к":"KeyR","е":"KeyT","н":"KeyY","г":"KeyU","ш":"KeyI","щ":"KeyO","з":"KeyP","ф":"KeyA","ы":"KeyS","в":"KeyD","а":"KeyF","п":"KeyG","р":"KeyH","о":"KeyJ","л":"KeyK","д":"KeyL","я":"KeyZ","ч":"KeyX","с":"KeyC","м":"KeyV","и":"KeyB","т":"KeyN","ь":"KeyM"};
+document.addEventListener("keydown",function(e){
+  var t=e.target;
+  if(e.altKey&&!e.ctrlKey&&!e.metaKey&&/^Key[A-Z]$/.test(e.code)){
+    var scope=document.querySelector("#dlg .dlg")||document.getElementById("root"), btns=scope.querySelectorAll("[data-mn]");
+    for(var i=0;i<btns.length;i++){ if(CYR[btns[i].getAttribute("data-mn")]===e.code){ e.preventDefault(); btns[i].click(); return; } }
+  }
+  if(e.key==="Escape"){
+    if(S.dlg){ e.preventDefault(); closeDlg(); return; }
+    if(S.navOpen){ S.navOpen=false; render(); return; }
+    if(S.editing){ S.editing=null; render(true); focusComposer(); return; }
+    if(S.view==="journal"&&S.screen==="app"){ S.view="chat"; render(); return; }
+    if(S.sel){ S.sel=null; render(true); return; }
+  }
+  if(t.id==="composer"){
+    if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){ e.preventDefault(); send(); return; }
+    if(e.key==="ArrowUp"&&!t.value){ var own=msgs().filter(function(m){return m.u==="me"&&!m.del}); if(own.length){ e.preventDefault(); S.editing=own[own.length-1].id; render(true); } return; }
+  }
+  if(t.id==="editBox"&&e.key==="Enter"&&!e.shiftKey&&!e.isComposing){ e.preventDefault(); saveEdit(); return; }
+  if(e.altKey&&(e.key==="ArrowUp"||e.key==="ArrowDown")&&S.screen==="app"&&!S.emptyDemo){
+    var s=srv(); if(!s) return; var i=s.channels.map(function(c){return c.id}).indexOf(S.ch), n=s.channels.length;
+    i=e.key==="ArrowUp"?(i-1+n)%n:(i+1)%n; e.preventDefault(); openChannel(s.id,s.channels[i].id); return;
+  }
+  if(S.view==="journal"&&S.screen==="app"&&!S.dlg&&/^[1-5]$/.test(e.key)&&t.tagName!=="INPUT"&&t.tagName!=="TEXTAREA"){ S.jfilter=["all","in","ch","msg","inv"][+e.key-1]; render(); return; }
+  if(S.sel&&!S.dlg&&t.tagName!=="TEXTAREA"&&t.tagName!=="INPUT"){
+    var m=findMsg(S.sel); if(!m||m.del) return;
+    if(e.code==="KeyE"&&m.u==="me"){ e.preventDefault(); S.editing=m.id; S.sel=null; render(true); }
+    else if(e.code==="KeyD"&&m.u==="me"){ e.preventDefault(); openDlg("deleteMsg",{mid:m.id}); }
+    else if(e.code==="KeyC"){ try{navigator.clipboard.writeText(m.x).catch(function(){});}catch(err){} toast("✓","ok","Текст скопирован."); }
+  }
+});
+
+/* ===== живые детали: «печатает», спиннеры, попытки переподключения ===== */
+var reduce=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+var pool="абвгдежзиклмнопрстуфхцчшщэюяABCDEFGHJKLMNPQRSTUVWXYZ0123456789#@$%&*+=?§", spin="⣾⣽⣻⢿⡿⣟⣯⣷", fi=0;
+if(!reduce){
+  setInterval(function(){ var el=document.getElementById("scr"); if(!el) return; var s=""; for(var i=0;i<8;i++) s+=pool[Math.floor(Math.random()*pool.length)]; el.textContent=s; },70);
+  setInterval(function(){ fi=(fi+1)%spin.length; document.querySelectorAll(".spin,#spinOff").forEach(function(el){ el.textContent=spin[fi]; }); },80);
+}
+setInterval(function(){ if(S.offline&&S.screen==="app"){ S.retry++; var b=document.querySelector(".banner span:nth-child(2)"); if(b) b.textContent="Связь потеряна. Переподключаемся, попытка "+S.retry+". Сообщения подождут в очереди."; } },3000);
+
+/* прямые ссылки на экраны: index.html#chat, #journal, #empty, #register, #offline, #light и т. п. */
+location.hash.slice(1).split(/[-+,]/).forEach(function(p){
+  if(p==="light"||p==="dark"){ document.documentElement.setAttribute("data-mode",p); document.querySelectorAll(".proto [data-mode]").forEach(function(b){b.setAttribute("aria-pressed",String(b.getAttribute("data-mode")===p))}); }
+  else if(p==="register"){ S.screen="auth"; S.authMode="register"; }
+  else if(p==="chat"||p==="journal"){ S.screen="app"; S.view=p; }
+  else if(p==="empty"){ S.screen="app"; S.emptyDemo=true; }
+  else if(p==="offline"){ S.screen="app"; S.offline=true; S.retry=1; msgs().push(M("me",now(),"Скину ссылку на стенд, как только поднимется.",{st:"queued"})); }
+  else if(["createServer","join","invite","createChannel","deleteMsg","leave"].indexOf(p)>-1){ S.screen="app"; S.pendingDlg=p; }
+});
+render();
+if(S.pendingDlg) openDlg(S.pendingDlg);
+})();
+</script>
+</body>
+</html>
