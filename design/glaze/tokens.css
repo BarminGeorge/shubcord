@@ -6,18 +6,21 @@
   Префикс --gl-* выбран, чтобы тема жила рядом с Liquid Glass и Orbit и не пересекалась с ними.
 
   Правила темы:
-  - Всё набрано моноширинным (Geist Mono). Пиксельный Tiny5 — только логотип, код приглашения и крупные числа.
+  - Всё набрано моноширинным (Geist Mono). Пиксельный Press Start 2P — только логотип, код приглашения и крупные надписи.
+    Его сетка 8×8, поэтому размеры кратны 8: так пиксели не мылятся. Глиф шириной 1em — слово в N букв занимает N em.
   - Фокус и активность показываем цветом рамки, без теней и размытия.
   - Медиа (аватарки, фото, видео, GIF) не стилизуем: без фильтров, наложений и подмены цвета. Только рамка и подпись.
-  - Градиент акцент→hot только для текста: логотип, своё имя, код приглашения, «печатает». Не для фонов.
+  - Градиент акцент→hot: текст (логотип, своё имя, код приглашения, «печатает») и глазурь на рамке активной панели. Не для фонов.
+  - Глазурь — единственный декор: у активной панели градиент растекается по верхней рамке.
 */
 
-@import url("https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=Tiny5&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Press+Start+2P&display=swap");
 
 [data-theme="glaze"] {
   /* --- шрифты --- */
   --gl-font-mono: "Geist Mono", "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
-  --gl-font-pixel: "Tiny5", "Geist Mono", ui-monospace, monospace;
+  --gl-font-hero: "JetBrains Mono", "Geist Mono", ui-monospace, monospace; /* экран входа, по мотивам omarchy.org */
+  --gl-font-pixel: "Press Start 2P", "Geist Mono", ui-monospace, monospace;
 
   /* --- шкала текста --- */
   --gl-text-xs: 11.5px;   /* время, счётчики, подписи */
@@ -25,8 +28,9 @@
   --gl-text-base: 13px;   /* сообщения, списки */
   --gl-text-md: 14px;     /* поле ввода */
   --gl-text-lg: 16px;     /* заголовки экранов */
-  --gl-text-pixel: 30px;  /* логотип, код приглашения */
-  --gl-text-pixel-xl: 56px;
+  --gl-text-pixel: 24px;  /* логотип в боковой панели */
+  --gl-text-pixel-lg: 40px; /* код приглашения, пустое состояние */
+  --gl-text-pixel-xl: 64px; /* логотип на входе */
   --gl-leading: 1.6;
   --gl-measure: 72ch;     /* предельная ширина строки сообщения */
 
@@ -45,6 +49,7 @@
   --gl-blink: 1060ms;     /* курсор, step-end */
   --gl-scramble: 70ms;    /* кадр «печатает» */
   --gl-spin: 80ms;        /* кадр брайлевского спиннера ⣾⣽⣻⢿⡿⣟⣯⣷ */
+  --gl-pour: 360ms;       /* глазурь растекается по рамке при фокусе, шагами */
 
   /* --- цвета: тёмный режим (по умолчанию) --- */
   --gl-bg: #111119;            /* основа */
@@ -68,7 +73,9 @@
   --gl-user-4: #FFE08A; --gl-user-5: #6FD6E8; --gl-user-6: #FFA36B;
 
   --gl-grad: linear-gradient(90deg, var(--gl-accent), var(--gl-hot));
-  --gl-hatch: color-mix(in srgb, var(--gl-accent) 70%, transparent);
+  /* глазурь: начало и конец градиента. Опасный диалог переопределяет их на --gl-err */
+  --gl-glaze-a: var(--gl-accent);
+  --gl-glaze-b: var(--gl-hot);
   color-scheme: dark;
 }
 

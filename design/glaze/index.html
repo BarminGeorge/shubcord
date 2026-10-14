@@ -33,26 +33,35 @@ code{color:var(--gl-mention); font:inherit}
 /* ---------- панель с заголовком в рамке ---------- */
 .bx{position:relative; border:1px solid var(--gl-line-strong); border-radius:var(--gl-r-box); padding:20px 14px 12px; min-width:0; background:var(--gl-bg)}
 .bx.is-focus,.bx.focus-within:focus-within{border-color:var(--gl-accent)}
-.bx-t{position:absolute; top:-.8em; left:12px; right:12px; display:flex; align-items:center; gap:8px; white-space:nowrap; overflow:hidden; line-height:1.6; pointer-events:none}
+.bx-t{position:absolute; top:-.8em; left:12px; right:12px; display:flex; align-items:center; gap:2px; white-space:nowrap; line-height:1.6; pointer-events:none}
 .bx-t>*{pointer-events:auto}
-.bx-t b{background:var(--gl-bg); padding:0 6px; font-weight:600; color:var(--gl-ink)}
+.bx-t b{background:var(--gl-bg); padding:0 6px; font-weight:600; color:var(--gl-ink); min-width:0; overflow:hidden; text-overflow:ellipsis}
 .bx.is-focus>.bx-t b,.bx.focus-within:focus-within>.bx-t b{color:var(--gl-accent)}
-.bx-t .r{margin-left:auto; background:var(--gl-bg); padding:0 6px; color:var(--gl-ink-3)}
+.bx-t .r{margin-left:auto; background:var(--gl-bg); padding:0 6px; color:var(--gl-ink-3); min-width:0; overflow:hidden; text-overflow:ellipsis}
 .bx-t button{background:var(--gl-bg); border:0; padding:0 6px; cursor:pointer; color:var(--gl-ink-2)}
 .bx-t button:hover{color:var(--gl-ink)}
-.hatch{flex:1 1 auto; min-width:12px; max-width:260px; height:.8em; background:repeating-linear-gradient(-60deg,var(--gl-hatch) 0 1.4px,transparent 1.4px 6px)}
+
+/* глазурь: у активной панели градиент растекается по верхней рамке. Неактивная панель — просто рамка. */
+.gz{flex:1 1 auto; min-width:24px; align-self:stretch; position:relative; pointer-events:none}
+.gz::before{content:""; position:absolute; left:0; right:0; top:calc(50% - 1px); height:2px; border-radius:2px; background:linear-gradient(90deg,var(--gl-glaze-a),var(--gl-glaze-b)); transform:scaleX(0); transform-origin:left; transition:transform var(--gl-pour) steps(8)}
+.bx.is-focus>.bx-t .gz::before,.bx.focus-within:focus-within>.bx-t .gz::before,.dlg>.bx-t .gz::before{transform:none}
+
+/* клавиши */
+kbd{display:inline-block; font:500 11px/1 var(--gl-font-mono); color:var(--gl-ink-2); padding:2px 5px 2px; border:1px solid var(--gl-line-strong); border-bottom-width:2px; border-radius:4px; background:var(--gl-panel); vertical-align:1px}
 
 /* ---------- кнопки ---------- */
-.k{font:600 var(--gl-text-sm)/1 var(--gl-font-mono); padding:8px 12px; border-radius:var(--gl-r-ctl); border:0; background:var(--gl-raise); color:var(--gl-ink-2); cursor:pointer; white-space:nowrap; transition:background-color var(--gl-t-fast),color var(--gl-t-fast)}
+/* кнопки — клавиши: нижняя грань темнее, при нажатии клавиша опускается на пиксель */
+.k{--edge:color-mix(in srgb,var(--gl-raise) 55%,#000); font:600 var(--gl-text-sm)/1 var(--gl-font-mono); padding:8px 12px 9px; border-radius:var(--gl-r-ctl); border:0; background:var(--gl-raise); color:var(--gl-ink-2); cursor:pointer; white-space:nowrap; box-shadow:inset 0 -2px 0 var(--edge); transition:background-color var(--gl-t-fast),color var(--gl-t-fast)}
 .k:hover{color:var(--gl-ink); background:color-mix(in srgb,var(--gl-raise) 65%,var(--gl-line-strong))}
+.k:active:not(:disabled){transform:translateY(1px); box-shadow:inset 0 -1px 0 var(--edge)}
 .k u{text-underline-offset:3px; text-decoration-thickness:1.5px}
-.k-hot{background:var(--gl-hot); color:var(--gl-on-accent)}
+.k-hot{--edge:color-mix(in srgb,var(--gl-hot) 58%,#000); background:var(--gl-hot); color:var(--gl-on-accent)}
 .k-hot:hover{background:color-mix(in srgb,var(--gl-hot) 86%,var(--gl-ink)); color:var(--gl-on-accent)}
-.k-acc{background:var(--gl-accent); color:var(--gl-on-accent)}
+.k-acc{--edge:color-mix(in srgb,var(--gl-accent) 58%,#000); background:var(--gl-accent); color:var(--gl-on-accent)}
 .k-acc:hover{background:color-mix(in srgb,var(--gl-accent) 86%,var(--gl-ink)); color:var(--gl-on-accent)}
 .k-dn{background:transparent; color:var(--gl-err); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gl-err) 55%,transparent)}
 .k-dn:hover{background:color-mix(in srgb,var(--gl-err) 12%,transparent); color:var(--gl-err)}
-.k-dnf{background:var(--gl-err); color:var(--gl-on-accent)}
+.k-dnf{--edge:color-mix(in srgb,var(--gl-err) 58%,#000); background:var(--gl-err); color:var(--gl-on-accent)}
 .k:disabled{opacity:.4; cursor:not-allowed}
 .lnk{background:none; border:0; padding:0; color:var(--gl-accent); cursor:pointer; text-decoration:underline; text-underline-offset:3px}
 .lnk:hover{color:var(--gl-hot)}
@@ -74,21 +83,29 @@ code{color:var(--gl-mention); font:inherit}
 /* ---------- аватарки: изображение как есть ---------- */
 .av{display:block; border-radius:var(--gl-r-av); overflow:hidden; flex:none; background:var(--gl-raise)}
 .av img{display:block; width:100%; height:100%; object-fit:cover}
-.av.ini{display:grid; place-items:center; font-family:var(--gl-font-pixel); color:var(--gl-ink); line-height:1}
+.av.ini{display:grid; place-items:center; font-family:var(--gl-font-mono); font-weight:700; color:var(--gl-ink); line-height:1}
 .avw{position:relative; flex:none; align-self:start}
 .pr{position:absolute; right:-3px; bottom:-3px; width:10px; height:10px; border-radius:var(--gl-r-dot); border:2px solid var(--gl-bg); background:var(--gl-ok)}
 .pr.idle{background:var(--gl-mention)} .pr.off{background:var(--gl-ink-3)}
 
-/* ---------- вход ---------- */
-.auth{min-height:100%; display:grid; place-items:center; padding:40px 16px; overflow:auto}
-.auth-in{width:min(440px,100%); display:grid; gap:28px}
-.auth .brand{display:grid; gap:8px; justify-items:start}
-.auth .wm{font:var(--gl-text-pixel-xl)/.9 var(--gl-font-pixel); letter-spacing:.01em}
-.auth .tag{color:var(--gl-ink-2)}
+/* ---------- вход: по мотивам omarchy.org ----------
+   Пиксельное поле на фоне (гуще к краям и вниз), логотип из клеток с глитчем, всё по центру.
+   Шрифт экрана — JetBrains Mono, клетки логотипа берутся из Press Start 2P, вытянутого по вертикали в 1,5 раза. */
+#field{position:fixed; inset:0; width:100%; height:100%; z-index:0; pointer-events:none; display:none}
+body.is-auth #field{display:block}
+.auth{position:relative; z-index:1; min-height:100%; display:grid; place-items:center; padding:40px 16px 48px; overflow:auto; font-family:var(--gl-font-hero)}
+.auth-in{width:min(960px,100%); display:grid; justify-items:center; gap:28px; text-align:center}
+.status{display:inline-flex; flex-wrap:wrap; justify-content:center; gap:4px 18px; border:1px solid var(--gl-line-strong); background:var(--gl-bg); padding:6px 16px; font-size:12.5px; color:var(--gl-ink-2); font-variant-numeric:tabular-nums}
+.status b{font-weight:500; color:var(--gl-ink)}
+.status .ok{color:var(--gl-ok)}
+.logo{display:block; max-width:100%}
+.auth .hl{margin:0; font:500 clamp(20px,3.2vw,30px)/1.3 var(--gl-font-hero); color:var(--gl-ink); letter-spacing:-.01em; text-wrap:balance}
+.auth .lede{margin:-14px 0 0; max-width:54ch; color:var(--gl-ink-2); font-size:var(--gl-text-md); line-height:1.75; text-wrap:balance}
+.auth .bx{width:min(440px,100%); text-align:left; margin-top:6px}
+.auth .k{font-family:var(--gl-font-hero)}
 .auth form{display:grid; gap:14px}
 .auth .acts{display:flex; align-items:center; gap:12px; justify-content:space-between; flex-wrap:wrap; margin-top:4px}
-.auth .foot{display:flex; gap:14px; flex-wrap:wrap; color:var(--gl-ink-3); font-size:var(--gl-text-xs)}
-.auth .foot .ok{color:var(--gl-ok)}
+.auth .foot{display:flex; gap:10px; align-items:center; color:var(--gl-ink-3); font-size:var(--gl-text-xs)}
 
 /* ---------- приложение ---------- */
 #root{min-height:0; min-width:0}
@@ -148,15 +165,19 @@ code{color:var(--gl-mention); font:inherit}
 .m.del .m-tx{color:var(--gl-ink-3)}
 .m-st{font-size:var(--gl-text-xs); color:var(--gl-ink-3); display:flex; gap:8px; align-items:center; flex-wrap:wrap}
 .m-st .ok{color:var(--gl-ok)} .m-st .err{color:var(--gl-err)} .m-st .q{color:var(--gl-mention)}
+/* веер доставки: по квадрату на каждого получателя в сети, цвет — цвет автора */
+.fan{display:inline-flex; gap:3px; align-items:center}
+.fan i{width:7px; height:7px; border-radius:2px; background:var(--c)}
+.fan.go i{background:transparent; box-shadow:inset 0 0 0 1px var(--gl-line-strong); animation:pip 1ms steps(1) forwards; animation-delay:calc(var(--i) * 110ms + 120ms)}
+@keyframes pip{to{background:var(--c); box-shadow:none}}
 .m-acts{position:absolute; top:-13px; right:10px; display:none; gap:2px; padding:2px; border:1px solid var(--gl-line-strong); border-radius:8px; background:var(--gl-bg); z-index:2}
 .m:hover .m-acts,.m:focus-within .m-acts,.m.is-sel .m-acts{display:flex}
 .m-acts button{background:none; border:0; padding:3px 8px; border-radius:5px; cursor:pointer; color:var(--gl-ink-2); font-size:var(--gl-text-xs); white-space:nowrap}
-.m-acts button b{color:var(--gl-ink-3); font-weight:500; margin-left:4px}
+.m-acts button kbd{margin-left:6px; padding:1px 4px; font-size:10px}
 .m-acts button:hover{background:var(--gl-raise); color:var(--gl-ink)}
 .m-acts .dn{color:var(--gl-err)}
 .m-edit{border:1px solid var(--gl-accent); border-radius:8px; padding:6px 8px; display:grid; gap:4px; margin-top:2px}
 .m-edit textarea{border:0; outline:0; resize:none; background:transparent; font-size:var(--gl-text-base); line-height:var(--gl-leading); caret-color:var(--gl-hot); width:100%}
-.m-edit .fld-hint b{color:var(--gl-ink-2); font-weight:500}
 .att{margin:8px 0 2px; border:1px solid var(--gl-line-strong); border-radius:10px; overflow:hidden; max-width:min(440px,100%); background:var(--gl-panel); padding:0; display:block; cursor:zoom-in; text-align:left}
 .att-h{display:flex; gap:10px; padding:6px 10px; color:var(--gl-ink-3); font-size:var(--gl-text-xs); border-bottom:1px solid var(--gl-line-strong)}
 .att-h b{color:var(--gl-ink); font-weight:500}
@@ -171,7 +192,6 @@ code{color:var(--gl-mention); font:inherit}
 .comp textarea::placeholder{color:var(--gl-ink-3)}
 .comp-bar{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
 .comp-bar .hint{color:var(--gl-ink-3); font-size:var(--gl-text-xs); margin-right:auto}
-.comp-bar .hint b{color:var(--gl-ink-2); font-weight:500}
 
 /* участники и журнал справа */
 .col-r .bx{min-height:0}
@@ -203,12 +223,13 @@ code{color:var(--gl-mention); font:inherit}
 .jl-row .who{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600}
 .jl-row.is-new{animation:flash 2.4s ease-out}
 @keyframes flash{0%,25%{background:color-mix(in srgb,var(--gl-hot) 22%,transparent)}100%{background:transparent}}
+.jl-row .ty::before{content:""; display:inline-block; width:7px; height:7px; border-radius:2px; background:currentColor; margin-right:7px; vertical-align:1px}
 .ty-in{color:var(--gl-ok)} .ty-out{color:var(--gl-ink-3)} .ty-ch{color:var(--gl-accent)} .ty-ed{color:var(--gl-mention)} .ty-del{color:var(--gl-err)} .ty-inv{color:var(--gl-hot)} .ty-srv{color:var(--gl-accent)}
 .jl-empty{color:var(--gl-ink-3); padding:24px 8px}
 
 /* пустое состояние */
 .empty{flex:1; display:grid; align-content:center; justify-items:center; gap:24px; padding:24px 8px; text-align:center}
-.empty .big{font:var(--gl-text-pixel-xl)/1 var(--gl-font-pixel)}
+.empty .big{font:var(--gl-text-pixel-lg)/1.2 var(--gl-font-pixel); text-transform:uppercase; font-size:clamp(16px,5vw,var(--gl-text-pixel-lg)); text-wrap:balance}
 .empty p{color:var(--gl-ink-2); max-width:46ch}
 .opts{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:14px; width:min(620px,100%); text-align:left}
 .opt{border:1px solid var(--gl-line-strong); border-radius:var(--gl-r-box); background:none; padding:16px; display:grid; gap:8px; cursor:pointer; text-align:left; transition:border-color var(--gl-t-fast)}
@@ -221,7 +242,6 @@ code{color:var(--gl-mention); font:inherit}
 .help{grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:4px 0; padding:10px 4px 14px; color:var(--gl-ink-3); font-size:12px}
 .help>span{white-space:nowrap}
 .help>span+span::before{content:"•"; margin:0 10px; color:var(--gl-line-strong)}
-.help b{color:var(--gl-ink-2); font-weight:500}
 .help .st{margin-left:auto}
 .help .st::before{display:none}
 .help .ok{color:var(--gl-ok)} .help .err{color:var(--gl-err)}
@@ -231,14 +251,13 @@ code{color:var(--gl-mention); font:inherit}
 @keyframes fade{from{opacity:0}}
 .dlg{position:relative; width:min(460px,100%); border:1px solid var(--gl-accent); border-radius:var(--gl-r-box); background:var(--gl-bg); padding:26px 18px 16px; display:grid; gap:16px}
 .dlg>.bx-t b{color:var(--gl-accent)}
-.dlg.dn{border-color:var(--gl-err); --gl-hatch:color-mix(in srgb,var(--gl-err) 70%,transparent)}
+.dlg.dn{border-color:var(--gl-err); --gl-glaze-a:var(--gl-err); --gl-glaze-b:color-mix(in srgb,var(--gl-err) 55%,var(--gl-hot))}
 .dlg.dn>.bx-t b{color:var(--gl-err)}
 .dlg p{margin:0; color:var(--gl-ink-2)}
 .dlg form{display:grid; gap:16px}
 .dlg-acts{display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap}
 .dlg-help{color:var(--gl-ink-3); font-size:var(--gl-text-xs); border-top:1px dashed var(--gl-line); padding-top:10px}
-.dlg-help b{color:var(--gl-ink-2); font-weight:500}
-.dlg .code{font:52px/1 var(--gl-font-pixel); text-align:center; letter-spacing:.04em; padding:6px 0}
+.dlg .code{font:var(--gl-text-pixel-lg)/1 var(--gl-font-pixel); font-size:clamp(24px,8vw,var(--gl-text-pixel-lg)); text-align:center; padding:10px 0}
 .dlg .quote{border-left:2px solid var(--gl-line-strong); padding:2px 0 2px 10px; color:var(--gl-ink-2); max-height:5.2em; overflow:hidden}
 .dlg.wide{width:min(1100px,100%); max-height:calc(100vh - 32px); grid-template-rows:auto minmax(0,1fr)}
 .lb-img{overflow:auto; min-height:0; border:1px solid var(--gl-line-strong); border-radius:8px}
@@ -297,6 +316,7 @@ code{color:var(--gl-mention); font:inherit}
   </div>
 </div>
 
+<canvas id="field" aria-hidden="true"></canvas>
 <div id="root"></div>
 <div id="dlg"></div>
 <div id="toasts" aria-live="polite"></div>
@@ -412,6 +432,7 @@ var JOIN_CODE="M3-ZP-08";
 /* ===== утилиты ===== */
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function fmt(s){ return esc(s).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/(^|\s)@вы\b/g,'$1<span class="mention">@вы</span>'); }
+function glaze(){ return '<span class="gz" aria-hidden="true"></span>'; }
 function now(sec){ var d=new Date(), p=function(n){return (n<10?"0":"")+n}; return p(d.getHours())+":"+p(d.getMinutes())+(sec?":"+p(d.getSeconds()):""); }
 function srv(){ for(var i=0;i<S.servers.length;i++) if(S.servers[i].id===S.cur) return S.servers[i]; return null; }
 function chan(){ var s=srv(); if(!s) return null; for(var i=0;i<s.channels.length;i++) if(s.channels[i].id===S.ch) return s.channels[i]; return null; }
@@ -440,8 +461,11 @@ function renderAuth(){
   var reg=S.authMode==="register", e=S.authErr, v=S.authVal;
   function f(id,label,type,ph,auto){ return '<div class="fld'+(e[id]?' is-err':'')+'"><label for="'+id+'">'+label+'</label><div class="in"><span class="pm">'+(e[id]?'!':'›')+'</span><input id="'+id+'" name="'+id+'" type="'+type+'" placeholder="'+ph+'" autocomplete="'+auto+'" value="'+esc(v[id]||"")+'"></div>'+(e[id]?'<span class="fld-err">'+e[id]+'</span>':'')+'</div>'; }
   return '<main class="auth"><div class="auth-in">'+
-    '<div class="brand"><span class="wm grad">SHUBCORD</span><span class="tag">серверы, каналы и живой чат</span></div>'+
-    '<div class="bx is-focus"><div class="bx-t"><b>'+(reg?'регистрация':'вход')+'</b><span class="hatch"></span></div>'+
+    '<div class="status" role="status" aria-label="Состояние сервисов"><span><span class="ok">●</span> <b>api</b> 18 мс</span><span><b>очередь</b> 0 задач</span><span><b>worker</b> пишет журнал</span><span><b>realtime</b> ws</span></div>'+
+    '<h1 class="sr">Shubcord</h1><canvas id="logo" class="logo" role="img" aria-label="Shubcord"></canvas>'+
+    '<p class="hl">Серверы, каналы и живой чат</p>'+
+    '<p class="lede">Создайте сервер, позовите друзей кодом приглашения и переписывайтесь в реальном времени.</p>'+
+    '<div class="bx is-focus"><div class="bx-t"><b>'+(reg?'регистрация':'вход')+'</b>'+glaze()+'</div>'+
     '<form id="authForm" novalidate>'+
       f("login","имя пользователя","text",reg?"латиница, цифры, _":"например, anya","username")+
       f("pass","пароль","password",reg?"не короче 8 символов":"","current-password")+
@@ -449,8 +473,84 @@ function renderAuth(){
       '<div class="acts"><button type="button" class="lnk" id="authSwitch">'+(reg?'уже есть аккаунт? войти':'нет аккаунта? зарегистрироваться')+'</button>'+
       '<button class="k k-hot" type="submit" data-mn="'+(reg?'с':'в')+'">'+(reg?'<u>С</u>оздать аккаунт':'<u>В</u>ойти')+'</button></div>'+
     '</form></div>'+
-    '<div class="foot"><span><span class="ok">●</span> api</span><span><span class="ok">●</span> realtime</span><span>v0.1</span><span>enter — '+(reg?'создать':'войти')+'</span></div>'+
+    '<div class="foot"><span>shubcord v0.1</span><span>·</span><span><kbd>enter</kbd> '+(reg?'создать':'войти')+'</span></div>'+
   '</div></main>';
+}
+
+/* ===== пиксели экрана входа: фон-поле и логотип из клеток ===== */
+var PX={logo:null, born:0, glitch:[], strays:[], field:null, raf:0, last:0};
+function hex(c){ c=c.trim(); if(c[0]==="#"){ if(c.length===4) c="#"+c[1]+c[1]+c[2]+c[2]+c[3]+c[3]; return [parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16)]; } var m=c.match(/[\d.]+/g)||[0,0,0]; return [+m[0],+m[1],+m[2]]; }
+function mix(a,b,t){ return [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t]; }
+function rgb(c){ return "rgb("+(c[0]|0)+","+(c[1]|0)+","+(c[2]|0)+")"; }
+function pal(){ var cs=getComputedStyle(document.documentElement), g=function(n){ return hex(cs.getPropertyValue(n)); };
+  return {bg:g("--gl-bg"), ink:g("--gl-ink"), acc:g("--gl-accent"), hot:g("--gl-hot"), line:g("--gl-line-strong")}; }
+function rand(seed){ var s=seed>>>0||1; return function(){ s^=s<<13; s^=s>>>17; s^=s<<5; return (s>>>0)/4294967296; }; }
+/* клетки логотипа: рисуем слово пиксельным шрифтом в крошечный холст и читаем, какие пиксели закрашены */
+function buildLogo(){
+  var fs=16, txt="SHUBCORD", c=document.createElement("canvas"), x=c.getContext("2d"), font=fs+'px "Press Start 2P", monospace';
+  x.font=font; var w=Math.ceil(x.measureText(txt).width)+2, h=Math.ceil(fs*1.5)+4; c.width=w; c.height=h;
+  x.font=font; x.textBaseline="top"; x.setTransform(1,0,0,1.5,0,0); x.fillStyle="#000"; x.fillText(txt,0,1);
+  var d=x.getImageData(0,0,w,h).data, pts=[], minX=w, minY=h, maxX=0, maxY=0;
+  for(var y=0;y<h;y++) for(var i=0;i<w;i++) if(d[(y*w+i)*4+3]>127){ pts.push([i,y]); if(i<minX)minX=i; if(i>maxX)maxX=i; if(y<minY)minY=y; if(y>maxY)maxY=y; }
+  var r=rand(7), cells=pts.map(function(p){ var k=r(); return {x:p[0]-minX, y:p[1]-minY, tone:k<.035?1:k<.07?-1:0, birth:r()*520+(p[0]-minX)/(maxX-minX+1)*380}; });
+  PX.logo={cells:cells, cols:maxX-minX+1, rows:maxY-minY+1};
+}
+function drawLogo(t,P){
+  var cv=document.getElementById("logo"); if(!cv||!PX.logo) return;
+  var L=PX.logo, pad=3, box=cv.parentNode.clientWidth, cell=Math.max(2,Math.min(7,Math.floor(Math.min(box,920)/(L.cols+pad*2)))), dpr=window.devicePixelRatio||1;
+  var W=(L.cols+pad*2)*cell, H=(L.rows+pad*2)*cell;
+  if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){ cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); cv.style.width=W+"px"; cv.style.height=H+"px"; }
+  var x=cv.getContext("2d"); x.setTransform(dpr,0,0,dpr,0,0); x.clearRect(0,0,W,H);
+  var age=t-PX.born, dim=mix(P.acc,P.bg,.5), hi={};
+  PX.glitch.forEach(function(g){ hi[g.i]=g.k; });
+  L.cells.forEach(function(c,i){
+    if(age<c.birth) return;
+    var f=c.x/(L.cols-1), base=f<.42?mix(dim,P.acc,f/.42):mix(P.acc,P.hot,(f-.42)/.58);
+    if(c.tone===1) base=mix(base,P.ink,.35); else if(c.tone===-1) base=mix(base,P.bg,.3);
+    if(hi[i]===1) base=mix(base,P.ink,.75); else if(hi[i]===-1) base=mix(base,P.bg,.7);
+    x.fillStyle=rgb(base); x.fillRect((c.x+pad)*cell,(c.y+pad)*cell,cell,cell);
+  });
+  if(age>600) PX.strays.forEach(function(s){ var f=Math.min(1,Math.max(0,s.x/(L.cols-1))); x.fillStyle=rgb(mix(mix(P.acc,P.hot,f),P.bg,s.dim)); x.fillRect((s.x+pad)*cell,(s.y+pad)*cell,cell,cell); });
+}
+/* фон: квадраты на сетке, редкие в центре и густые по краям и внизу */
+function drawField(t,P,twinkle){
+  var cv=document.getElementById("field"); if(!cv) return;
+  var W=window.innerWidth, H=window.innerHeight, dpr=window.devicePixelRatio||1, pitch=W<600?18:22, sz=Math.round(pitch*.45);
+  if(cv.width!==Math.round(W*dpr)||cv.height!==Math.round(H*dpr)){ cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); PX.field=null; }
+  if(!PX.field){ var r=rand(42), cols=Math.ceil(W/pitch), rows=Math.ceil(H/pitch), list=[];
+    for(var y=0;y<rows;y++) for(var i=0;i<cols;i++){ var dx=Math.abs(i/cols-.5)*2, dy=y/rows, p=Math.max(Math.pow(dx,2.6)*.66, Math.pow(dy,3.4)*.72*(dx<.35?.55:1))+(dx<.45?.004:.012); if(r()<p) list.push({x:i,y:y,a:r()<.12?1:0,ph:r()*6.28}); }
+    PX.field={list:list}; }
+  var x=cv.getContext("2d"); x.setTransform(dpr,0,0,dpr,0,0); x.clearRect(0,0,W,H);
+  var soft=mix(P.line,P.bg,.15), acc=mix(P.acc,P.bg,.45), off=(pitch-sz)/2;
+  PX.field.list.forEach(function(q){
+    var c=q.a?acc:soft;
+    if(twinkle){ var w=Math.sin(t/900+q.ph*7); if(w>.985) c=mix(P.acc,P.bg,.15); else if(w<-.96) return; }
+    x.fillStyle=rgb(c); x.fillRect(q.x*pitch+off,q.y*pitch+off,sz,sz);
+  });
+}
+function pxTick(t){
+  PX.raf=0; if(S.screen!=="auth") return;
+  if(!PX.last||t-PX.last>=85){ PX.last=t; var P=pal();
+    if(!reduce&&PX.logo){
+      PX.glitch=PX.glitch.filter(function(g){ return --g.ttl>0; });
+      if(t-PX.born>1000){ var n=Math.random()<.5?1:Math.random()<.5?2:4; for(var k=0;k<n;k++) PX.glitch.push({i:Math.floor(Math.random()*PX.logo.cells.length),k:Math.random()<.7?1:-1,ttl:1+Math.floor(Math.random()*3)}); }
+      if(Math.random()<.18){ var L=PX.logo, edge=Math.random()<.5; PX.strays=PX.strays.filter(function(){ return Math.random()<.85; });
+        PX.strays.push({x:Math.floor(Math.random()*(L.cols+4))-2, y:edge?(Math.random()<.5?-2:L.rows+1):Math.floor(Math.random()*L.rows), dim:.25+Math.random()*.45}); if(PX.strays.length>12) PX.strays.shift(); }
+    }
+    drawField(t,P,!reduce); drawLogo(reduce?1e9:t,P);
+  }
+  if(!reduce) PX.raf=requestAnimationFrame(pxTick);
+}
+function pixelFontReady(){ var ok=false; if(document.fonts&&document.fonts.forEach) document.fonts.forEach(function(f){ if(/Press Start 2P/.test(f.family)&&f.status==="loaded") ok=true; }); return ok; }
+function pxStart(){
+  document.body.classList.toggle("is-auth",S.screen==="auth");
+  if(S.screen!=="auth") return;
+  var tries=0, go=function(){
+    /* клетки читаются из шрифта, поэтому ждём, пока Press Start 2P реально загрузится; fonts.check тут не годится — он говорит true, пока шрифт ещё не объявлен */
+    if(!PX.logo&&!pixelFontReady()&&tries++<40){ if(document.fonts&&document.fonts.load) document.fonts.load('16px "Press Start 2P"'); setTimeout(go,120); return; }
+    if(!PX.logo){ buildLogo(); PX.born=performance.now(); } PX.last=0; if(!PX.raf) PX.raf=requestAnimationFrame(pxTick); };
+  if(!PX.raf){ PX.last=0; PX.raf=requestAnimationFrame(pxTick); }
+  go();
 }
 function submitAuth(form){
   var reg=S.authMode==="register", v={login:form.login.value.trim(),pass:form.pass.value,pass2:form.pass2?form.pass2.value:""}, e={};
@@ -471,7 +571,7 @@ function submitAuth(form){
 /* ===== приложение ===== */
 function renderNav(){
   var h='<div class="brand"><span class="wm grad">SHUBCORD</span><span>'+(S.offline?'<span class="err">●</span> нет связи':'<span class="ok">●</span> realtime 18 мс')+'</span></div>';
-  h+='<nav class="bx nav'+(S.view!=="journal"?' is-focus':'')+'" aria-label="Серверы и каналы"><div class="bx-t"><b>серверы</b><span class="hatch"></span><span class="r">'+(S.emptyDemo?0:S.servers.length)+'</span></div><div class="tree">';
+  h+='<nav class="bx nav'+(S.view!=="journal"?' is-focus':'')+'" aria-label="Серверы и каналы"><div class="bx-t"><b>серверы</b>'+glaze()+'<span class="r">'+(S.emptyDemo?0:S.servers.length)+'</span></div><div class="tree">';
   if(!S.emptyDemo) S.servers.forEach(function(s){
     var active=s.id===S.cur;
     h+='<button type="button" class="tr srv" data-srv="'+s.id+'" aria-expanded="'+(s.open?'true':'false')+'"><span class="g">'+(s.open?'▾':'▸')+'</span>'+srvAv(s,18)+'<span class="t">'+esc(s.name)+'</span>'+(!s.open&&s.channels.some(function(c){return c.unread})?'<span class="n">●</span>':'')+'</button>';
@@ -494,12 +594,16 @@ function renderNav(){
 
 function groupable(a,b){ return a && !a.del && !b.del && !a.att && a.u===b.u && a.t.length===5 && b.t.length===5 && Math.abs(toMin(b.t)-toMin(a.t))<=5; }
 function toMin(t){ var p=t.split(":"); return (+p[0])*60+(+p[1]); }
+function fanHTML(go){
+  var s=srv(), to=s?s.members.filter(function(u){ return u!=="me"&&USERS[u].st!=="off"; }):[];
+  return '<span class="fan'+(go?' go':'')+'" title="'+esc(to.map(function(u){return USERS[u].name}).join(", "))+'">'+to.map(function(u,i){ return '<i style="--c:'+colorOf(u)+';--i:'+i+'"></i>'; }).join("")+'</span>';
+}
 function statusHTML(m){
-  var s=srv(), n=s?online(s):0;
-  if(m.st==="sending") return '<div class="m-st"><span class="dim spin">⣾</span> отправка…</div>';
+  var s=srv(), n=s?online(s)-1:0;
+  if(m.st==="sending") return '<div class="m-st">'+fanHTML(true)+' отправка…</div>';
   if(m.st==="queued") return '<div class="m-st"><span class="q">◷ в очереди</span> уйдёт, когда вернётся связь</div>';
   if(m.st==="failed") return '<div class="m-st"><span class="err">✕ не отправлено</span><button type="button" class="lnk" data-retry="'+m.id+'">повторить</button><span>· повтор с тем же ключом, дубля не будет</span></div>';
-  if(m.st==="sent") return '<div class="m-st"><span class="ok">✓ '+n+'/'+n+'</span> доставлено</div>';
+  if(m.st==="sent") return '<div class="m-st">'+fanHTML(false)+'<span><span class="ok">✓</span> доставлено '+n+' из '+n+'</span></div>';
   return '';
 }
 function msgHTML(m,prev){
@@ -509,7 +613,7 @@ function msgHTML(m,prev){
   h+='<div>';
   if(!cont) h+='<div class="m-hd">'+nameHTML(m.u)+'<time>'+m.t+'</time>'+(m.ed&&!m.del?'<span class="ed">· изменено</span>':'')+'</div>';
   if(ed){
-    h+='<div class="m-edit"><textarea id="editBox" rows="2" aria-label="Изменить сообщение">'+esc(m.x)+'</textarea><span class="fld-hint"><b>enter</b> сохранить · <b>esc</b> отмена · <b>shift+enter</b> перенос</span></div>';
+    h+='<div class="m-edit"><textarea id="editBox" rows="2" aria-label="Изменить сообщение">'+esc(m.x)+'</textarea><span class="fld-hint"><kbd>enter</kbd> сохранить · <kbd>esc</kbd> отмена · <kbd>shift+enter</kbd> перенос</span></div>';
   } else {
     h+='<div class="m-tx">'+(m.del?'╌╌ сообщение удалено ╌╌':fmt(m.x))+(cont&&m.ed&&!m.del?' <span class="dim" style="font-size:11.5px">· изменено</span>':'')+'</div>';
   }
@@ -517,13 +621,13 @@ function msgHTML(m,prev){
   if(own&&!m.del) h+=statusHTML(m);
   h+='</div>';
   if(!m.del&&!ed){
-    h+='<div class="m-acts" role="toolbar" aria-label="Действия с сообщением"><button type="button" data-copy="'+m.id+'">копировать<b>c</b></button>'+(own?'<button type="button" data-edit="'+m.id+'">изменить<b>e</b></button><button type="button" class="dn" data-del="'+m.id+'">удалить<b>d</b></button>':'')+'</div>';
+    h+='<div class="m-acts" role="toolbar" aria-label="Действия с сообщением"><button type="button" data-copy="'+m.id+'">копировать<kbd>c</kbd></button>'+(own?'<button type="button" data-edit="'+m.id+'">изменить<kbd>e</kbd></button><button type="button" class="dn" data-del="'+m.id+'">удалить<kbd>d</kbd></button>':'')+'</div>';
   }
   return h+'</article>';
 }
 function renderChat(){
   var s=srv(), c=chan(), a=msgs();
-  var h='<section class="bx chatbx is-focus"><div class="bx-t"><button type="button" class="menu-btn" id="menuBtn" aria-label="Открыть список серверов">☰</button><b># '+esc(c.name)+'</b><span class="hatch"></span><span class="r">'+esc(s.name)+' · '+a.length+' сообщ.</span></div>';
+  var h='<section class="bx chatbx is-focus"><div class="bx-t"><button type="button" class="menu-btn" id="menuBtn" aria-label="Открыть список серверов">☰</button><b># '+esc(c.name)+'</b>'+glaze(key(),4)+'<span class="r">'+esc(s.name)+' · '+a.length+' сообщ.</span></div>';
   if(S.offline) h+='<div class="banner" role="status"><span class="sp" id="spinOff">⣾</span><span>Связь потеряна. Переподключаемся, попытка '+(S.retry||1)+'. Сообщения подождут в очереди.</span><button type="button" class="lnk" id="reconnect">переподключить</button></div>';
   h+='<div class="feed" id="feed"><div class="feed-in"><div class="day">╌╌ сегодня, '+new Date().toLocaleDateString("ru-RU",{day:"numeric",month:"long"})+' ╌╌</div>';
   if(!a.length) h+='<div class="day" style="margin-top:24px">в #'+esc(c.name)+' пока пусто — напишите первым</div>';
@@ -531,24 +635,24 @@ function renderChat(){
   h+='</div></div>';
   var typing=S.cur==="dev"&&S.ch==="general"&&!S.offline;
   h+='<div class="typing" aria-hidden="'+(typing?'false':'true')+'">'+(typing?'<b style="color:'+colorOf("dina")+'">Дина</b> печатает <span class="scr grad" id="scr">k#4@xЖ§2</span>':'')+'</div></section>';
-  h+='<div class="bx comp-bx focus-within"><div class="bx-t"><b>сообщение</b></div><div class="comp"><div class="comp-row"><span class="pm" aria-hidden="true">›</span><textarea id="composer" rows="1" placeholder="Напишите в #'+esc(c.name)+'" aria-label="Сообщение в #'+esc(c.name)+'">'+esc(S.draft&&S.draft[key()]||"")+'</textarea></div>'+
-       '<div class="comp-bar"><span class="hint"><b>enter</b> отправить · <b>shift+enter</b> перенос · <b>↑</b> изменить последнее</span><button type="button" class="k" data-mn="ф" id="fileBtn"><u>Ф</u>айл</button><button type="button" class="k k-hot" data-mn="о" id="sendBtn"><u>О</u>тправить</button></div></div></div>';
+  h+='<div class="bx comp-bx focus-within"><div class="bx-t"><b>сообщение</b>'+glaze()+'</div><div class="comp"><div class="comp-row"><span class="pm" aria-hidden="true">›</span><textarea id="composer" rows="1" placeholder="Напишите в #'+esc(c.name)+'" aria-label="Сообщение в #'+esc(c.name)+'">'+esc(S.draft&&S.draft[key()]||"")+'</textarea></div>'+
+       '<div class="comp-bar"><span class="hint"><kbd>enter</kbd> отправить · <kbd>shift+enter</kbd> перенос · <kbd>↑</kbd> изменить последнее</span><button type="button" class="k" data-mn="ф" id="fileBtn"><u>Ф</u>айл</button><button type="button" class="k k-hot" data-mn="о" id="sendBtn"><u>О</u>тправить</button></div></div></div>';
   return h;
 }
 function renderJournal(){
   var s=srv(), all=S.log[s.id].slice().reverse(), groups=[["all","все"],["in","входы"],["ch","каналы"],["msg","сообщения"],["inv","приглашения"]];
   function match(e){ return S.jfilter==="all"||(S.jfilter==="in"&&(e.ty==="in"||e.ty==="out"))||(S.jfilter==="ch"&&(e.ty==="ch"||e.ty==="srv"))||(S.jfilter==="msg"&&(e.ty==="ed"||e.ty==="del"))||(S.jfilter==="inv"&&e.ty==="inv"); }
   var list=all.filter(match);
-  var h='<section class="bx jbx is-focus"><div class="bx-t"><button type="button" class="menu-btn" id="menuBtn" aria-label="Открыть список серверов">☰</button><b>≡ журнал · '+esc(s.name)+'</b><span class="hatch"></span><span class="r">'+all.length+' событий</span></div>';
+  var h='<section class="bx jbx is-focus"><div class="bx-t"><button type="button" class="menu-btn" id="menuBtn" aria-label="Открыть список серверов">☰</button><b>≡ журнал · '+esc(s.name)+'</b>'+glaze()+'<span class="r">'+all.length+' событий</span></div>';
   h+='<div class="chips" role="group" aria-label="Фильтр событий">'+groups.map(function(g){ var n=all.filter(function(e){var o=S.jfilter;S.jfilter=g[0];var r=match(e);S.jfilter=o;return r}).length; return '<button type="button" class="chip" data-jf="'+g[0]+'" aria-pressed="'+(S.jfilter===g[0])+'">'+g[1]+'<span class="c">'+n+'</span></button>'; }).join("")+'</div>';
   h+='<div class="jl"><div class="jl-row h"><span>время</span><span>тип</span><span>кто</span><span>событие</span></div>';
   if(!list.length) h+='<div class="jl-empty">Таких событий пока нет.</div>';
-  list.forEach(function(e){ h+='<div class="jl-row'+(e.id&&e.id===S.newLog?' is-new':'')+'"><span class="t">'+e.t+'</span><span class="ty-'+e.ty+'">'+TYPES[e.ty]+'</span><span class="who" style="'+(colorOf(e.who)?'color:'+colorOf(e.who):'')+'">'+(e.who==="me"?'<span class="grad">'+esc(USERS.me.name)+'</span>':esc(USERS[e.who].name))+'</span><span>'+esc(e.x)+'</span></div>'; });
+  list.forEach(function(e){ h+='<div class="jl-row'+(e.id&&e.id===S.newLog?' is-new':'')+'"><span class="t">'+e.t+'</span><span class="ty ty-'+e.ty+'">'+TYPES[e.ty]+'</span><span class="who" style="'+(colorOf(e.who)?'color:'+colorOf(e.who):'')+'">'+(e.who==="me"?'<span class="grad">'+esc(USERS.me.name)+'</span>':esc(USERS[e.who].name))+'</span><span>'+esc(e.x)+'</span></div>'; });
   h+='</div><div class="fld-hint">Журнал ведёт фоновый воркер: события приходят через очередь, поэтому могут появиться с задержкой в доли секунды.</div></section>';
   return h;
 }
 function renderEmpty(){
-  return '<section class="bx chatbx is-focus"><div class="bx-t"><button type="button" class="menu-btn" id="menuBtn" aria-label="Открыть меню">☰</button><b>добро пожаловать</b><span class="hatch"></span></div>'+
+  return '<section class="bx chatbx is-focus"><div class="bx-t"><button type="button" class="menu-btn" id="menuBtn" aria-label="Открыть меню">☰</button><b>добро пожаловать</b>'+glaze()+'</div>'+
     '<div class="empty"><span class="big grad">0 серверов</span><p>Вы пока не состоите ни в одном сервере. Создайте свой или войдите по коду, который даст владелец.</p>'+
     '<div class="opts"><button type="button" class="opt" data-dlg-s="createServer" data-mn="с"><b><u>С</u>оздать сервер</b><span>Свой сервер с каналом #общее. Друзей позовёте кодом приглашения.</span></button>'+
     '<button type="button" class="opt" data-dlg-s="join" data-mn="в"><b><u>В</u>ойти по коду</b><span>Код выглядит так: K7-QX-42. Его можно найти в журнале сервера.</span></button></div></div></section>';
@@ -561,12 +665,12 @@ function renderRight(){
     return '<div class="u'+(U.st==="off"?' off':'')+'">'+avHTML(id,28,true)+'<div class="nm">'+(id==="me"?'<b class="grad">'+esc(U.name)+'</b>':'<b style="color:'+colorOf(id)+'">'+esc(U.name)+'</b>')+sub+'</div></div>'; }
   var h='<section class="bx"><div class="bx-t"><b>участники</b><span class="r">'+on.length+'/'+s.members.length+'</span></div><div class="ul"><div class="ul-h">в сети — '+on.length+'</div>'+on.map(u).join("")+(off.length?'<div class="ul-h">не в сети — '+off.length+'</div>'+off.map(u).join(""):'')+'</div></section>';
   var lg=S.log[s.id].slice(-5).reverse();
-  h+='<section class="bx"><div class="bx-t"><b>журнал</b><span class="hatch"></span></div><div class="jr">'+lg.map(function(e){return '<div><span class="t">'+e.t.slice(0,5)+'</span><span>'+(e.who==="me"?esc(USERS.me.name):esc(USERS[e.who].name.split(" ")[0]))+' '+esc(e.x)+'</span></div>'}).join("")+'</div><button type="button" class="lnk jr-more" data-journal="'+s.id+'">весь журнал →</button></section>';
+  h+='<section class="bx"><div class="bx-t"><b>журнал</b></div><div class="jr">'+lg.map(function(e){return '<div><span class="t">'+e.t.slice(0,5)+'</span><span>'+(e.who==="me"?esc(USERS.me.name):esc(USERS[e.who].name.split(" ")[0]))+' '+esc(e.x)+'</span></div>'}).join("")+'</div><button type="button" class="lnk jr-more" data-journal="'+s.id+'">весь журнал →</button></section>';
   return h;
 }
 function renderHelp(){
   var parts=S.view==="journal"&&!S.emptyDemo?[["esc","к чату"],["1–5","фильтр"]]:[["alt+↑↓","каналы"],["↑","изменить последнее"],["alt+буква","кнопка"],["esc","отмена"]];
-  return '<footer class="help">'+parts.map(function(p){return '<span><b>'+p[0]+'</b> '+p[1]+'</span>'}).join("")+'<span class="st">'+(S.offline?'<span class="err">●</span> нет связи · очередь '+queued().length:'<span class="ok">●</span> подключено · очередь 0')+'</span></footer>';
+  return '<footer class="help">'+parts.map(function(p){return '<span><kbd>'+p[0]+'</kbd> '+p[1]+'</span>'}).join("")+'<span class="st">'+(S.offline?'<span class="err">●</span> нет связи · очередь '+queued().length:'<span class="ok">●</span> подключено · очередь 0')+'</span></footer>';
 }
 function queued(){ var r=[]; Object.keys(S.msgs).forEach(function(k){ S.msgs[k].forEach(function(m){ if(m.st==="queued") r.push(m); }); }); return r; }
 function renderApp(){
@@ -576,12 +680,12 @@ function renderApp(){
 }
 
 /* ===== диалоги ===== */
-function dlgShell(title,body,danger,wide){ return '<div class="scrim" id="scrim"><div class="dlg'+(danger?' dn':'')+(wide?' wide':'')+'" role="dialog" aria-modal="true" aria-label="'+esc(title)+'"><div class="bx-t"><b>'+esc(title)+'</b><span class="hatch"></span><span class="r">esc</span></div>'+body+'</div></div>'; }
+function dlgShell(title,body,danger,wide){ return '<div class="scrim" id="scrim"><div class="dlg'+(danger?' dn':'')+(wide?' wide':'')+'" role="dialog" aria-modal="true" aria-label="'+esc(title)+'"><div class="bx-t"><b>'+esc(title)+'</b>'+glaze()+'<span class="r">esc</span></div>'+body+'</div></div>'; }
 function fldHTML(id,label,pm,val,ph,err,hint){ return '<div class="fld'+(err?' is-err':'')+'"><label for="'+id+'">'+label+'</label><div class="in"><span class="pm">'+(err?'!':pm)+'</span><input id="'+id+'" value="'+esc(val||"")+'" placeholder="'+esc(ph||"")+'" autocomplete="off" spellcheck="false"></div>'+(err?'<span class="fld-err">'+err+'</span>':'')+(hint?'<span class="fld-hint">'+hint+'</span>':'')+'</div>'; }
 function renderDlg(){
   var d=S.dlg, el=document.getElementById("dlg"); if(!d){ el.innerHTML=""; return; }
   var s=d.sid?S.servers.filter(function(x){return x.id===d.sid})[0]:srv(), h="";
-  if(d.type==="createServer") h=dlgShell("новый сервер",'<form id="dlgForm" novalidate>'+fldHTML("f1","название","›",d.val,"например, Курс по сетям",d.err,"От 2 до 40 символов. Канал #общее создастся сам.")+'<div class="dlg-acts"><button type="button" class="k" data-close data-mn="о"><u>О</u>тмена</button><button type="submit" class="k k-hot" data-mn="с"><u>С</u>оздать</button></div></form><div class="dlg-help"><b>enter</b> создать · <b>esc</b> закрыть</div>');
+  if(d.type==="createServer") h=dlgShell("новый сервер",'<form id="dlgForm" novalidate>'+fldHTML("f1","название","›",d.val,"например, Курс по сетям",d.err,"От 2 до 40 символов. Канал #общее создастся сам.")+'<div class="dlg-acts"><button type="button" class="k" data-close data-mn="о"><u>О</u>тмена</button><button type="submit" class="k k-hot" data-mn="с"><u>С</u>оздать</button></div></form><div class="dlg-help"><kbd>enter</kbd> создать · <kbd>esc</kbd> закрыть</div>');
   else if(d.type==="join") h=dlgShell("войти по коду",'<form id="dlgForm" novalidate>'+fldHTML("f1","код приглашения","›",d.val,"K7-QX-42",d.err,d.err?"":"Для демо подойдёт код "+JOIN_CODE+".")+'<div class="dlg-acts"><button type="button" class="k" data-close data-mn="о"><u>О</u>тмена</button><button type="submit" class="k k-hot" data-mn="в"><u>В</u>ойти</button></div></form>');
   else if(d.type==="invite"&&s) h=dlgShell("пригласить",'<p>Отправьте код тем, кого хотите позвать в «'+esc(s.name)+'».</p><div class="code grad" aria-label="Код приглашения">'+s.code+'</div><p class="dim" style="font-size:12px;text-align:center">код действует 7 дней · создание записано в журнал</p><div class="dlg-acts"><button type="button" class="k" data-close data-mn="з"><u>З</u>акрыть</button><button type="button" class="k k-hot" id="copyCode" data-mn="к"><u>К</u>опировать</button></div>');
   else if(d.type==="createChannel"&&s) h=dlgShell("новый канал",'<form id="dlgForm" novalidate>'+fldHTML("f1","название в «"+esc(s.name)+"»","#",d.val,"учёба",d.err,"Строчные буквы, цифры и дефис. Пробелы станут дефисами.")+'<div class="dlg-acts"><button type="button" class="k" data-close data-mn="о"><u>О</u>тмена</button><button type="submit" class="k k-hot" data-mn="с"><u>С</u>оздать</button></div></form>');
@@ -659,7 +763,7 @@ function render(keepScroll){
   if(actId){ var n=document.getElementById(actId); if(n){ n.focus(); try{ if(selStart!=null) n.setSelectionRange(selStart,selStart); }catch(e){} } }
   var eb=document.getElementById("editBox"); if(eb&&actId!=="editBox"){ eb.focus(); eb.setSelectionRange(eb.value.length,eb.value.length); autosize(eb); }
   var cp=document.getElementById("composer"); if(cp) autosize(cp);
-  renderDlg(); syncProto();
+  renderDlg(); syncProto(); pxStart();
 }
 function autosize(t){ t.style.height="auto"; t.style.height=Math.min(t.scrollHeight,154)+"px"; }
 function syncProto(){
@@ -677,7 +781,7 @@ document.addEventListener("click",function(e){
       if(g==="chat"){ S.view="chat"; } if(g==="journal"){ S.view="journal"; S.jfilter="all"; } if(g==="offline"){ S.view="chat"; setOffline(!S.offline); return; } }
     render(); return; }
   if(t.matches(".proto [data-dlg]")){ openDlg(t.getAttribute("data-dlg")); return; }
-  if(t.matches(".proto [data-mode]")){ document.documentElement.setAttribute("data-mode",t.getAttribute("data-mode")); document.querySelectorAll(".proto [data-mode]").forEach(function(b){b.setAttribute("aria-pressed",String(b===t))}); return; }
+  if(t.matches(".proto [data-mode]")){ document.documentElement.setAttribute("data-mode",t.getAttribute("data-mode")); PX.last=0; pxStart(); document.querySelectorAll(".proto [data-mode]").forEach(function(b){b.setAttribute("aria-pressed",String(b===t))}); return; }
   if(t.id==="authSwitch"){ S.authMode=S.authMode==="login"?"register":"login"; S.authErr={}; render(); document.getElementById("login").focus(); return; }
   if(t.id==="logout"){ S.screen="auth"; S.authMode="login"; render(); return; }
   if(t.hasAttribute("data-srv")){ var s=S.servers.filter(function(x){return x.id===t.getAttribute("data-srv")})[0]; s.open=!s.open; if(s.open&&s.id!==S.cur){ S.cur=s.id; S.ch=s.channels[0].id; S.view="chat"; s.channels[0].unread=0; } render(); return; }
@@ -750,6 +854,7 @@ if(!reduce){
 }
 setInterval(function(){ if(S.offline&&S.screen==="app"){ S.retry++; var b=document.querySelector(".banner span:nth-child(2)"); if(b) b.textContent="Связь потеряна. Переподключаемся, попытка "+S.retry+". Сообщения подождут в очереди."; } },3000);
 
+window.addEventListener("resize",function(){ PX.last=0; pxStart(); });
 /* прямые ссылки на экраны: index.html#chat, #journal, #empty, #register, #offline, #light и т. п. */
 location.hash.slice(1).split(/[-+,]/).forEach(function(p){
   if(p==="light"||p==="dark"){ document.documentElement.setAttribute("data-mode",p); document.querySelectorAll(".proto [data-mode]").forEach(function(b){b.setAttribute("aria-pressed",String(b.getAttribute("data-mode")===p))}); }
