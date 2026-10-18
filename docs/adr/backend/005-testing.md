@@ -1,4 +1,4 @@
-# ADR-006: Тесты — NUnit + FakeItEasy + Testcontainers
+# ADR-005: Тесты — NUnit + FakeItEasy + Testcontainers
 
 ## Контекст
 
