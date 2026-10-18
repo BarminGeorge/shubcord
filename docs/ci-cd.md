@@ -34,26 +34,41 @@ flowchart LR
 
 ## CI
 
-На каждый PR в `dev` и `main`.
+На каждый PR в `dev` и `main`. Всё гоняем только по затронутым проектам.
 
 ```mermaid
 flowchart LR
-  changes[changes] --> build[build + lint]
+  diff[git diff] --> affected[dotnet-affected]
+  affected -->|затронутые проекты| build[build + lint]
   build --> test[test]
   test --> docker[docker-build]
-  changes -.->|изменённые сервисы| docker
 ```
 
-| Job | Что делает | Область |
-|---|---|---|
-| `changes` | какие сервисы затронуты | |
-| `build + lint` | `dotnet build`, `dotnet format --verify-no-changes`, анализаторы | всё решение |
-| `test` | unit + integration | всё решение |
-| `docker-build` | сборка образа без push | изменённые сервисы |
+| Job | Что делает |
+|---|---|
+| `affected` | список затронутых проектов |
+| `build + lint` | `dotnet build`, `dotnet format --verify-no-changes`, анализаторы |
+| `test` | unit + integration |
+| `docker-build` | сборка образа без push |
 
-Выборочный прогон только для Docker.
+Каждый job запускается matrix по списку из `affected`, проекты идут параллельно. `test` берёт из списка только тестовые проекты, `docker-build` только сервисы.
 
-Сервис считается изменённым, если менялись `src/<Сервис>/`, `src/Shared/` или `Directory.*.props`.
+### Как определяется затронутое
+
+1. `git diff` с базовой веткой PR даёт изменённые файлы.
+2. Файл относится к проекту, в папке которого лежит.
+3. Добавляются все проекты, которые зависят от изменённых через `ProjectReference`, в том числе тестовые.
+
+Граф зависимостей читается из `.csproj` утилитой `dotnet-affected`, руками его не поддерживаем.
+
+| Изменилось | Затронуто |
+|---|---|
+| `src/Api/` | `Api`, `Api.Tests` |
+| `src/Shared/` | все сервисы и их тесты |
+| `Directory.*.props` | всё |
+| `global.json`, `.github/workflows/` | всё, отдельной проверкой: `dotnet-affected` про них не знает |
+
+Сервисы общаются через RabbitMQ, а не через `ProjectReference`. Связь видна только через контракты событий, поэтому **контракты событий лежат только в `Shared`**.
 
 ## CD
 
@@ -66,10 +81,24 @@ flowchart LR
   apply --> check[rollout status]
 ```
 
-- Образы: `ghcr.io/barmingeorge/shubcord-<сервис>:<sha>`.
-- Собираются все три образа с одним `<sha>`: в кластере всегда согласованный набор версий. Слои кешируются, поэтому это дёшево.
+- Образы: `ghcr.io/barmingeorge/shubcord-<сервис>`, теги `<sha>` и git-тег (`stage-12`, `v1.3.0`).
+- Собираются все три образа с одним `<sha>`: в кластере всегда согласованный набор версий. Слои кешируются в кеше GitHub Actions, поэтому это дёшево.
 - `kubectl rollout status` ждёт, пока поды пройдут readiness. Не прошли, значит job падает.
 - Откат: перезапустить CD предыдущего тега.
+
+## Чистка образов
+
+Workflow по расписанию на `snok/container-retention-policy`, по всем трём образам.
+
+| Образы | Храним |
+|---|---|
+| prod (`v*`) | последние 5 |
+| stage (`stage-*`, без `v*`) | последние 10 |
+| без тегов | удаляем |
+
+Лимиты раздельные: частые деплои на stage не вытесняют образ, который крутится в prod. Образ с тегами `stage-*` и `v*` одновременно считается prod.
+
+Кеш образов на нодах кластера чистит kubelet сам.
 
 ## Окружения
 
@@ -89,7 +118,7 @@ flowchart LR
 
 | Где | Что |
 |---|---|
-| GitHub Secrets | `KUBECONFIG` |
+| GitHub Secrets | `KUBECONFIG`, PAT для чистки образов: фильтр по тегам не работает со встроенным `GITHUB_TOKEN` |
 | K8s Secrets | строки подключения к БД и RabbitMQ, ключ JWT, `imagePullSecret` для ghcr |
 
 Для push в ghcr используется встроенный `GITHUB_TOKEN`. В репозитории секретов нет.
