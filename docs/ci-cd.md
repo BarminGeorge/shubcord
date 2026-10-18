@@ -1,15 +1,16 @@
 # CI/CD
 
-GitHub Actions. Один репозиторий, три сервиса, три образа.
+GitHub Actions. Один репозиторий, четыре своих образа: `app`, `worker`, `realtime`, `web` (nginx + статика фронта). IdP берём готовым образом, не собираем.
 
 ## Примерный репозиторий
 
 ```
 src/
-  Api/
+  App/
   Worker/
   Realtime/
   Shared/      # контракты событий, общий код
+frontend/      # React + Vite, образ web
 deploy/
   base/        # k8s-манифесты
   stage/       # kustomize overlay
@@ -34,38 +35,48 @@ flowchart LR
 
 ## CI
 
-На каждый PR в `dev` и `main`. Всё гоняем только по затронутым проектам.
+На каждый PR в `dev` и `main`. Всё гоняем только по затронутому.
 
 ```mermaid
 flowchart LR
-  diff[git diff] --> affected[dotnet-affected]
-  affected -->|затронутые проекты| build[build + lint]
-  build --> test[test]
-  test --> docker[docker-build]
+  diff[git diff] --> affected[affected]
+  affected -->|.NET проекты| build[build + lint]
+  build --> unit[unit]
+  build --> integration[integration]
+  unit --> docker[docker-build]
+  integration --> docker
+  affected -->|web| web[lint + typecheck + build]
+  web --> docker
 ```
 
 | Job | Что делает |
 |---|---|
 | `affected` | список затронутых проектов |
 | `build + lint` | `dotnet build`, `dotnet format --verify-no-changes`, анализаторы |
-| `test` | unit + integration |
+| `unit` | unit-тесты |
+| `integration` | интеграционные тесты на Testcontainers: Postgres и RabbitMQ в Docker |
+| `web` | lint, typecheck, build |
 | `docker-build` | сборка образа без push |
 
-Каждый job запускается matrix по списку из `affected`, проекты идут параллельно. `test` берёт из списка только тестовые проекты, `docker-build` только сервисы.
+Каждый job запускается matrix по списку из `affected`, проекты идут параллельно. Тестовые job берут из списка только тестовые проекты, `docker-build` только сервисы и `web`.
+
+`integration` отдельно от `unit`: он медленный и падает по другим причинам, unit даёт быстрый ответ.
 
 ### Как определяется затронутое
 
 1. `git diff` с базовой веткой PR даёт изменённые файлы.
 2. Файл относится к проекту, в папке которого лежит.
 3. Добавляются все проекты, которые зависят от изменённых через `ProjectReference`, в том числе тестовые.
+4. Если затронут `App`, затронут и `web`: типы фронта генерируются из OpenAPI.
 
-Граф зависимостей читается из `.csproj` утилитой `dotnet-affected`, руками его не поддерживаем.
+Шаг 3 делает `dotnet-affected` по `.csproj`, руками граф не поддерживаем. Шаг 4 отдельное правило: фронт не .NET проект, `dotnet-affected` его не видит.
 
 | Изменилось | Затронуто |
 |---|---|
-| `src/Api/` | `Api`, `Api.Tests` |
-| `src/Shared/` | все сервисы и их тесты |
-| `Directory.*.props` | всё |
+| `src/App/` | `App`, `App.Tests`, `web` |
+| `src/Shared/` | все сервисы, их тесты и `web` |
+| `frontend/` | `web` |
+| `Directory.*.props` | все .NET проекты |
 | `global.json`, `.github/workflows/` | всё, отдельной проверкой: `dotnet-affected` про них не знает |
 
 Сервисы общаются через RabbitMQ, а не через `ProjectReference`. Связь видна только через контракты событий, поэтому **контракты событий лежат только в `Shared`**.
@@ -77,18 +88,22 @@ flowchart LR
 ```mermaid
 flowchart LR
   tag[tag] --> push[docker build + push]
-  push --> apply[kubectl apply -k]
+  push --> migrate[Job миграций]
+  migrate --> apply[kubectl apply -k]
   apply --> check[rollout status]
 ```
 
 - Образы: `ghcr.io/barmingeorge/shubcord-<сервис>`, теги `<sha>` и git-тег (`stage-12`, `v1.3.0`).
-- Собираются все три образа с одним `<sha>`: в кластере всегда согласованный набор версий. Слои кешируются в кеше GitHub Actions, поэтому это дёшево.
+- Собираются все четыре образа с одним `<sha>`: в кластере всегда согласованный набор версий. Слои кешируются в кеше GitHub Actions, поэтому это дёшево.
+- Job миграций запускается из образа `app` и применяет EF Core миграции основной БД. Схему своей БД IdP ведёт сам.
+- CD ждёт завершения Job. Миграция упала, значит выкатка останавливается до `apply`.
+- Миграции обратно совместимые: пока идёт выкатка, старый код работает с новой схемой. Колонку сначала добавляем, удаляем следующим релизом.
 - `kubectl rollout status` ждёт, пока поды пройдут readiness. Не прошли, значит job падает.
 - Откат: перезапустить CD предыдущего тега.
 
 ## Чистка образов
 
-Workflow по расписанию на `snok/container-retention-policy`, по всем трём образам.
+Workflow по расписанию на `snok/container-retention-policy`, по всем четырём образам.
 
 | Образы | Храним |
 |---|---|
@@ -114,15 +129,24 @@ flowchart LR
 
 Один кластер, окружения разделены namespace. Отличия задаются в overlay: реплики, ресурсы, домен.
 
+В каждом namespace свой IdP со своей БД. Настройки IdP (клиенты, redirect URI) должны храниться в репозитории, а не в админке. Способ применения зависит от выбранного IdP.
+
+Конфиг `web` (адрес IdP, client id) не вшивается при сборке: образ один на stage и prod. Nginx отдаёт его файлом `config.js` из ConfigMap overlay.
+
 ## Секреты
 
 | Где | Что |
 |---|---|
 | GitHub Secrets | `KUBECONFIG`, PAT для чистки образов: фильтр по тегам не работает со встроенным `GITHUB_TOKEN` |
-| K8s Secrets | строки подключения к БД и RabbitMQ, ключ JWT, `imagePullSecret` для ghcr |
+| K8s Secrets | строки подключения к БД и RabbitMQ, пароль БД IdP, учётка админа IdP, `imagePullSecret` для ghcr |
 
-Для push в ghcr используется встроенный `GITHUB_TOKEN`. В репозитории секретов нет.
+Общего ключа JWT нет: сервисы проверяют токен по публичным ключам IdP (JWKS). В env сервисов только `Authority` и `Audience`, это ConfigMap overlay, не секреты.
+
+У фронта нет client secret: вход через Authorization Code + PKCE, это публичный клиент.
+
+Для push в ghcr используется встроенный `GITHUB_TOKEN`. В git секретов нет.
 
 ## Открытые вопросы
 
 - Куда деплоим?
+- Как применять настройки IdP из репозитория: зависит от выбора IdP (ADR-003).
