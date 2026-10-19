@@ -1,22 +1,11 @@
-# Сборка и скомпилированные файлы
-[Bb]in/
-[Oo]bj/
-publish/
+.vscode
+.idea
 
-# Кэш и пользовательские настройки Visual Studio
-.vs/
-*.user
-*.suo
+.env
+.env.prod
 
-# Настройки JetBrains Rider
-.idea/
+tmp/
 
-# Настройки VS Code (кроме полезных файлов конфигурации запуска, если они нужны)
-.vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-
-# Логи и отчеты
-*.log
-TestResults/
+*node_modules/
+# macOS
+.DS_Store
