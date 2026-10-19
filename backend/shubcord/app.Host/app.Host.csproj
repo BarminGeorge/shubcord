@@ -8,14 +8,13 @@
 
     <ItemGroup>
         <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="8.0.8"/>
-        <PackageReference Include="Swashbuckle.AspNetCore" Version="6.4.0"/>
     </ItemGroup>
 
     <ItemGroup>
       <ProjectReference Include="..\app.Application\app.Application.csproj" />
       <ProjectReference Include="..\app.Domain\app.Domain.csproj" />
       <ProjectReference Include="..\app.Infrastructure\app.Infrastructure.csproj" />
-      <ProjectReference Include="..\app.WebApi\app.WebApi.csproj" />
+      <ProjectReference Include="..\app.WebAPI\app.WebAPI.csproj" />
     </ItemGroup>
 
 </Project>
