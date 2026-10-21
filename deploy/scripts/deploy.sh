@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Выкатывает окружение по фазам: infra -> migrate -> app (docs/ci-cd.md).
-# Упала миграция, значит новые версии сервисов не выкатываются.
-# Usage: deploy/scripts/deploy.sh stage|prod
 set -euo pipefail
 
 env="${1:?usage: $0 stage|prod}"

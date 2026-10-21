@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Ставит на кластер то, что общее для всех окружений: CRD Gateway API и Traefik.
-# Запускается один раз на кластер и при обновлении версий, не в каждом деплое (ADR-004).
 set -euo pipefail
 
 GATEWAY_API_VERSION=v1.6.1

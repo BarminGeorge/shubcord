@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Создаёт Secret окружения со случайными паролями. Для локального запуска.
-# Существующие Secret не трогает: Postgres и RabbitMQ запоминают пароль при первом старте,
-# и новый пароль в Secret отрезал бы сервисы от уже созданной базы.
-# Usage: deploy/scripts/secrets.sh stage|prod
 set -euo pipefail
 
 env="${1:?usage: $0 stage|prod}"
