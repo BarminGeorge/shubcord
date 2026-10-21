@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shubcord
+  labels:
+    shubcord.io/phase: infra
+    shubcord.io/gateway: "true"
+    pod-security.kubernetes.io/enforce: restricted
