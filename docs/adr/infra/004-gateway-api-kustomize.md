@@ -33,6 +33,6 @@ Gateway API как единая входная дверь (терминация 
 
 - **Теряем «ноль установки» minikube-addon:** контроллер ставится отдельно (`helm install traefik`), зато не EOL.
 - **Манифесты периметра — `Gateway`/`HTTPRoute`, а не `Ingress`;** Kustomize-оверлеи и структура `base → stage/prod` не меняются.
-- **Требуются CRD Gateway API** (ставятся вместе с чартом Traefik).
+- **Требуются CRD Gateway API.** Чарт Traefik их больше не поставляет, ставим из релиза `kubernetes-sigs/gateway-api` перед чартом (`deploy/scripts/cluster.sh`).
 - Держим `deploy/base` чистым, различия — только в оверлеях.
 - **Кандидат на будущее:** смена реализации Gateway API (например, на Envoy Gateway) без переписывания `HTTPRoute`.

@@ -15,6 +15,8 @@ deploy/
   base/        # k8s-манифесты
   stage/       # kustomize overlay
   prod/        # kustomize overlay
+  cluster/     # values Traefik
+  scripts/     # установка кластера, деплой
 ```
 
 Монорепо: сервисы делят контракты из `Shared`, изменение контракта проходит одним PR.
@@ -131,7 +133,7 @@ flowchart LR
 
 `realtime` всегда `replicas: 1` в обоих overlay: ticket хранится в памяти пода (ADR-006). При выкатке новый под поднимается до остановки старого, и ticket старого не найдётся. Поэтому для `realtime` стратегия `Recreate`, а клиент при ошибке подключения запрашивает ticket заново.
 
-Traefik и CRD Gateway API ставятся Helm-чартом один раз на кластер (ADR-004), не в CD. Для этого отдельный workflow с ручным запуском. Без них CD упадёт на `HTTPRoute`.
+CRD Gateway API и Traefik ставятся один раз на кластер (ADR-004), не в CD: CRD из релиза `kubernetes-sigs/gateway-api`, Traefik Helm-чартом. Скрипт `deploy/scripts/cluster.sh`. Для этого отдельный workflow с ручным запуском. Без них CD упадёт на `HTTPRoute`.
 
 В каждом namespace свой IdP со своей БД. Настройки IdP (клиенты, redirect URI) должны храниться в репозитории, а не в админке. Способ применения зависит от выбранного IdP.
 
