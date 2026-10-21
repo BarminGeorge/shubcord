@@ -52,6 +52,8 @@ spec:
             - configMapRef:
                 name: auth
           env:
+            - name: ASPNETCORE_HTTP_PORTS
+              value: "80"
             - name: RabbitMq__Host
               value: rabbitmq
             - name: RabbitMq__Username

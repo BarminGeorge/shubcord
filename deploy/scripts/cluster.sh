@@ -16,7 +16,8 @@ helm repo update traefik >/dev/null
 helm upgrade --install traefik traefik/traefik \
   --version "$TRAEFIK_CHART_VERSION" \
   --namespace traefik --create-namespace \
-  --values deploy/cluster/traefik-values.yaml \
-  --wait --timeout 5m
+  --values deploy/cluster/traefik-values.yaml
+
+kubectl -n traefik rollout status deployment/traefik --timeout=5m
 
 kubectl wait --for=condition=Programmed gateway/shubcord -n traefik --timeout=60s

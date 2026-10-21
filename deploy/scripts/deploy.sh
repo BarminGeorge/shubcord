@@ -12,9 +12,13 @@ apply_phase() {
   kubectl apply --server-side -k "$overlay" -l "shubcord.io/phase=$1"
 }
 
-for name in postgres idp-postgres rabbitmq; do
+required=(postgres idp-postgres rabbitmq)
+if kubectl kustomize "$overlay" | grep -q 'image: ghcr.io/'; then
+  required+=(ghcr)
+fi
+for name in "${required[@]}"; do
   if ! kubectl -n "$ns" get secret "$name" >/dev/null 2>&1; then
-    echo "secret/$name not found in $ns, create it first (locally: deploy/scripts/secrets.sh $env)" >&2
+    echo "secret/$name not found in $ns, create it first (see docs/deploy.md)" >&2
     exit 1
   fi
 done

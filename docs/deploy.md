@@ -69,20 +69,22 @@ flowchart LR
 
 | | |
 |---|---|
-| порт | 80, не от root |
+| порт | 80, не от root (UID 10001), для .NET задан `ASPNETCORE_HTTP_PORTS=80` |
 | пробы | `GET /health`, `GET /ready` |
 | запись на диск | только `/tmp` |
 | env | `ConnectionStrings__Postgres`, `RabbitMq__Host/Username/Password`, `Auth__Authority/Audience` |
 | пути | API `/api`, SignalR `/hub` |
 | миграции | `/app/efbundle` в образе `app` |
-| фронт | конфиг из `/config.js` |
+| фронт | конфиг из `/config.js`, nginx пишет pid и temp только в `/tmp` (как nginx-unprivileged) |
+
+На `idp` контракт не распространяется: `idp.yaml` переписывается под выбранный IdP (ADR-003).
 
 ## Локальный запуск
 
 ```bash
 minikube start --cpus=4 --memory=6g
 deploy/scripts/cluster.sh
-deploy/scripts/secrets.sh stage
+deploy/scripts/secrets.sh stage   # пароли БД и RabbitMQ
 deploy/scripts/deploy.sh stage
 kubectl -n traefik port-forward svc/traefik 8080:80
 curl stage.shubcord.localhost:8080/api/test
@@ -91,3 +93,10 @@ curl stage.shubcord.localhost:8080/api/test
 ## Заглушки
 
 Пока нет образов, вместо сервисов и IdP `traefik/whoami`. Когда появятся, удалить `images` в `base/app/kustomization.yaml`, `images` и `patches` в `base/migrate/kustomization.yaml`.
+
+Образы из ghcr приватные, нужен Secret `ghcr` (без него `deploy.sh` не стартует):
+
+```bash
+kubectl -n shubcord-stage create secret docker-registry ghcr \
+  --docker-server=ghcr.io --docker-username=<github-user> --docker-password=<PAT с read:packages>
+```

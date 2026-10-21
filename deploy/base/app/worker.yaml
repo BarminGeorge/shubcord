@@ -33,6 +33,8 @@ spec:
             - name: http
               containerPort: 80
           env:
+            - name: ASPNETCORE_HTTP_PORTS
+              value: "80"
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
