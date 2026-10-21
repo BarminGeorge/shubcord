@@ -11,6 +11,16 @@ resources:
   - realtime.yaml
   - web.yaml
   - idp.yaml
+  - routes.yaml
+
+configMapGenerator:
+  - name: auth
+    literals:
+      - Auth__Authority=http://auth.shubcord.localhost
+      - Auth__Audience=shubcord
+  - name: web-config
+    files:
+      - config.js
 
 images:
   - name: ghcr.io/barmingeorge/shubcord-app

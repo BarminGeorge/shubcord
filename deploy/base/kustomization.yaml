@@ -10,4 +10,5 @@ labels:
 resources:
   - namespace.yaml
   - infra
+  - migrate
   - app

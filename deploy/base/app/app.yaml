@@ -46,6 +46,9 @@ spec:
           ports:
             - name: http
               containerPort: 80
+          envFrom:
+            - configMapRef:
+                name: auth
           env:
             - name: POSTGRES_PASSWORD
               valueFrom:
