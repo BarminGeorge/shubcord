@@ -1,0 +1,11 @@
+.vscode
+.idea
+
+.env
+.env.prod
+
+tmp/
+
+*node_modules/
+# macOS
+.DS_Store
