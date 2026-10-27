@@ -72,8 +72,9 @@ flowchart LR
 | порт | 80, не от root (UID 10001), для .NET задан `ASPNETCORE_HTTP_PORTS=80` |
 | пробы | `GET /health`, `GET /ready` |
 | запись на диск | только `/tmp` |
-| env | `ConnectionStrings__Postgres`, `RabbitMq__Host/Username/Password`, `Auth__Authority/Audience` |
-| пути | API `/api`, SignalR `/hub` |
+| env | `ConnectionStrings__Postgres`, `RabbitMq__Host/Username/Password`, `Auth__Authority/Audience/MetadataAddress/RequireHttpsMetadata`, `InternalApi__Key`, `InternalApi__AppUrl` (realtime) |
+| очереди | `shubcord-worker`, `shubcord-realtime`, без окружения в имени: у каждого окружения свой RabbitMQ |
+| пути | API `/api`, SignalR `/hub`, внутренний API не под `/api`: наружу не маршрутизируется |
 | миграции | `/app/efbundle` в образе `app` |
 | фронт | конфиг из `/config.js`, nginx пишет pid и temp только в `/tmp` (как nginx-unprivileged) |
 
@@ -84,7 +85,7 @@ flowchart LR
 ```bash
 minikube start --cpus=4 --memory=6g
 deploy/scripts/cluster.sh
-deploy/scripts/secrets.sh stage   # пароли БД и RabbitMQ
+deploy/scripts/secrets.sh stage   # пароли БД, RabbitMQ, ключ внутреннего API
 deploy/scripts/deploy.sh stage
 kubectl -n traefik port-forward svc/traefik 8080:80
 curl stage.shubcord.localhost:8080/api/test

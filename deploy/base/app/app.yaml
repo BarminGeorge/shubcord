@@ -68,6 +68,11 @@ spec:
                 secretKeyRef:
                   name: rabbitmq
                   key: password
+            - name: InternalApi__Key
+              valueFrom:
+                secretKeyRef:
+                  name: internal-api
+                  key: password
           readinessProbe:
             httpGet:
               path: /ready

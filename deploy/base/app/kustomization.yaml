@@ -18,6 +18,8 @@ configMapGenerator:
     literals:
       - Auth__Authority=http://auth.shubcord.localhost
       - Auth__Audience=shubcord
+      - Auth__MetadataAddress=http://idp/.well-known/openid-configuration
+      - Auth__RequireHttpsMetadata=false
   - name: web-config
     files:
       - config.js

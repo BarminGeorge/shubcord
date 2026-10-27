@@ -6,7 +6,7 @@ ns="shubcord-$env"
 
 kubectl get namespace "$ns" >/dev/null 2>&1 || kubectl create namespace "$ns"
 
-for name in postgres idp-postgres rabbitmq; do
+for name in postgres idp-postgres rabbitmq internal-api; do
   if kubectl -n "$ns" get secret "$name" >/dev/null 2>&1; then
     echo "secret/$name exists, skipped"
   else

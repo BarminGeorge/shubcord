@@ -9,7 +9,7 @@ apply_phase() {
   kubectl apply --server-side -k "$overlay" -l "shubcord.io/phase=$1"
 }
 
-required=(postgres idp-postgres rabbitmq)
+required=(postgres idp-postgres rabbitmq internal-api)
 if kubectl kustomize "$overlay" | grep -q 'image: ghcr.io/'; then
   required+=(ghcr)
 fi
