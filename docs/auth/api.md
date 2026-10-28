@@ -2,7 +2,7 @@
 
 `auth` — готовый провайдер входа. Своего API мы не пишем.
 
-Конкретный продукт (Zitadel, Keycloak или Logto) ещё не выбран.
+IdP — **ZITADEL**, разворачивается Helm-чартом. Настройки ниже привязаны к его OIDC discovery.
 
 ## Термины
 
@@ -49,7 +49,7 @@ sequenceDiagram
 | `SPA → auth: /token + code_verifier` | SPA меняет код на токены и предъявляет исходный PKCE-секрет. | Доказать, что токены запрашивает тот же клиент, который начал вход. |
 | `auth → SPA: access, refresh, id` | IdP выдаёт три токена. | `access` — для API, `refresh` — для продления, `id` — для профиля. |
 | `SPA → app: Bearer access` | SPA вызывает API, передавая access token в заголовке. | `app` понимает, кто пользователь и что ему разрешено. |
-| `app → auth: JWKS (редко)` | `app` забирает публичные ключи IdP и кэширует их. | Проверять подпись JWT локально, не ходя в IdP на каждый запрос. Обычно бывает при старте и смене ключей. |
+| `app → auth: JWKS (редко)` | `app` забирает discovery-документ и публичные ключи IdP, кэширует их. | Проверять подпись JWT локально, не ходя в IdP на каждый запрос. Обычно бывает при старте и смене ключей. |
 | `app → SPA: данные` | `app` возвращает ответ API. | Пользователь получает запрошенные данные. |
 
 Сплошная стрелка — запрос, пунктирная — ответ. `app` не отправляет access token в `auth` на проверку: он проверяет подпись сам по JWKS.
@@ -85,18 +85,40 @@ GET {AUTH_ISSUER}/.well-known/openid-configuration
 
 | Поле | Что это |
 |---|---|
-| `issuer` | URL IdP; должен совпасть с `iss` в JWT |
+| `issuer` | Публичный URL IdP; должен совпасть с `iss` в JWT |
 | `authorization_endpoint` | Экран входа |
 | `token_endpoint` | Обмен кода на токены |
 | `jwks_uri` | Адрес JWKS |
+
+### Конфигурация JwtBearer
+
+Секция `Auth` привязывается к `JwtBearerOptions`:
+
+| Переменная | Свойство | Значение |
+|---|---|---|
+| `Auth__Authority` | `Authority` | `{AUTH_ISSUER}` — публичный issuer |
+| `Auth__Audience` | `Audience` | `shubcord` — плейсхолдер; для ZITADEL финальное значение — ID проекта |
+| `Auth__MetadataAddress` | `MetadataAddress` | `http://idp/.well-known/openid-configuration` |
+| `Auth__RequireHttpsMetadata` | `RequireHttpsMetadata` | `false` — discovery по HTTP внутри кластера |
+
+`MetadataAddress` — это discovery, а не сам JWKS: `jwks_uri` берётся из документа. `Authority` остаётся публичным issuer'ом, `iss` в токене должен ему соответствовать.
+
+Внешний `auth.*.localhost` из подов недоступен, поэтому discovery идёт на внутренний Service `idp`. ZITADEL выбирает инстанс по `Host` и строит `jwks_uri` из `ExternalDomain`; чтобы JWKS тоже был доступен из подов, запросы к `idp` должны идти с `Host` внешнего домена, а `jwks_uri` — указывать на `http://idp/oauth/v2/keys` (через Backchannel или прокси). В prod внешний домен резолвится из подов, поэтому можно оставить внешний `MetadataAddress` и `RequireHttpsMetadata=true`.
+
+#### ZITADEL в Helm
+
+- `fullnameOverride: idp` даёт Service `idp`.
+- `service.port: 80` (targetPort 8080) — чтобы работал `http://idp/...`.
+- `ExternalDomain`, `ExternalPort`, `ExternalSecure` задают публичный `{AUTH_ISSUER}` и `issuer` в discovery.
+- `Auth__Audience` для ZITADEL — ID проекта; SPA запрашивает scope `urn:zitadel:iam:org:project:id:{projectId}:aud`, чтобы он попал в `aud`.
 
 ## Claims
 
 | Claim | Что значит | Пример | Проверка |
 |---|---|---|---|
-| `iss` | Issuer — кто выдал токен | `https://auth.example.com` | Совпадает с `Auth__Authority` |
+| `iss` | Issuer — кто выдал токен | `https://auth.example.com` | Совпадает с `issuer` из discovery (= `Auth__Authority`) |
 | `sub` | Subject — стабильный ID пользователя в IdP | `8f14e45f...` | Не наш ID |
-| `aud` | Audience — для кого токен | `shubcord-api` | Совпадает с `Auth__Audience` |
+| `aud` | Audience — для кого токен | `shubcord` | Совпадает с `Auth__Audience`; в ZITADEL это массив, проверяем вхождение |
 | `exp` | Expiration — когда истекает, Unix time | `1760000000` | Сейчас меньше `exp` |
 | `nbf` | Not Before — когда начинает действовать | `1760000000` | Сейчас больше или равно `nbf` |
 | `iat` | Issued At — когда выдан | `1760000000` | Справочно |

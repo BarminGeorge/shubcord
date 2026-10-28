@@ -15,24 +15,26 @@ JWT — подписанный токен; `Bearer` — схема переда�
 
 ## Эндпоинты
 
+Все публичные REST-пути `app` — с префиксом `/api/v1`. Gateway маршрутизирует `/api` в `app` и **не обрезает** префикс, поэтому сервис принимает полный путь (`/api/v1/me`), а не `/me`.
+
 | Метод | Путь | Кто | Что |
 |---|---|---|---|
-| GET | `/me` | вошедший | Мой профиль |
-| GET | `/servers` | вошедший | Мои серверы |
-| POST | `/servers` | вошедший | Создать сервер |
-| GET | `/servers/{id}` | участник | Сервер |
-| GET | `/servers/{id}/members` | участник | Участники |
-| DELETE | `/servers/{id}/members/me` | участник | Выйти |
-| GET | `/servers/{id}/audit` | участник | Журнал |
-| POST | `/servers/{id}/channels` | владелец | Создать канал |
-| GET | `/servers/{id}/channels` | участник | Каналы |
-| POST | `/servers/{id}/invites` | владелец | Создать приглашение |
-| GET | `/servers/{id}/invites` | владелец | Приглашения без кодов |
-| POST | `/invites/join` | вошедший | Вступить по коду |
-| GET | `/servers/{id}/channels/{cid}/messages` | участник | История |
-| POST | `/servers/{id}/channels/{cid}/messages` | участник | Отправить |
-| PATCH | `/servers/{id}/channels/{cid}/messages/{mid}` | автор | Изменить |
-| DELETE | `/servers/{id}/channels/{cid}/messages/{mid}` | автор | Удалить |
+| GET | `/api/v1/me` | вошедший | Мой профиль |
+| GET | `/api/v1/servers` | вошедший | Мои серверы |
+| POST | `/api/v1/servers` | вошедший | Создать сервер |
+| GET | `/api/v1/servers/{id}` | участник | Сервер |
+| GET | `/api/v1/servers/{id}/members` | участник | Участники |
+| DELETE | `/api/v1/servers/{id}/members/me` | участник | Выйти |
+| GET | `/api/v1/servers/{id}/audit` | участник | Журнал |
+| POST | `/api/v1/servers/{id}/channels` | владелец | Создать канал |
+| GET | `/api/v1/servers/{id}/channels` | участник | Каналы |
+| POST | `/api/v1/servers/{id}/invites` | владелец | Создать приглашение |
+| GET | `/api/v1/servers/{id}/invites` | владелец | Приглашения без кодов |
+| POST | `/api/v1/invites/join` | вошедший | Вступить по коду |
+| GET | `/api/v1/servers/{id}/channels/{cid}/messages` | участник | История |
+| POST | `/api/v1/servers/{id}/channels/{cid}/messages` | участник | Отправить |
+| PATCH | `/api/v1/servers/{id}/channels/{cid}/messages/{mid}` | автор | Изменить |
+| DELETE | `/api/v1/servers/{id}/channels/{cid}/messages/{mid}` | автор | Удалить |
 
 ## Ошибки
 
@@ -59,7 +61,7 @@ JWT — подписанный токен; `Bearer` — схема переда�
 
 ## Внутренний API
 
-Внутренний API — HTTP-контракт только для других сервисов, не для браузера.
+Внутренний API — HTTP-контракт только для других сервисов, не для браузера. Он живёт под `/internal/v1` — это отдельный префикс, не `/api/v1`; через Gateway не публикуется.
 
 Зачем он нужен:
 
@@ -80,4 +82,4 @@ sequenceDiagram
     A-->>R: isMember, isOwner
 ```
 
-Защита: `X-Internal-Api-Key` — общий секрет для внутренних вызовов; снаружи API не публикуется.
+Защита: `X-Internal-Api-Key` — общий секрет для внутренних вызовов. `app` читает его из `InternalApi__Key` (в deploy переменная уже есть у `app` и `realtime`); снаружи API не публикуется. `realtime` ходит в `app` по `InternalApi__AppUrl` (`http://app`) — переменная тоже уже есть в deploy.

@@ -31,7 +31,7 @@ sequenceDiagram
 - В логи не пишется.
 - Если `app` недоступен — `503`.
 
-Внутренний контракт `app` — в [app/api.md](../app/api.md).
+Внутренний контракт `app` — в [app/api.md](../app/api.md). Адрес `app` берётся из `InternalApi__AppUrl` (`http://app`), ключ — из `InternalApi__Key`; обе переменные уже есть в deploy.
 
 Ответ:
 

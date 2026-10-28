@@ -142,9 +142,9 @@ Traefik и CRD Gateway API ставятся Helm-чартом один раз н
 | Где | Что |
 |---|---|
 | GitHub Secrets | `KUBECONFIG`, PAT для чистки образов: фильтр по тегам не работает со встроенным `GITHUB_TOKEN` |
-| K8s Secrets | строки подключения к БД и RabbitMQ, пароль БД IdP, учётка админа IdP, `imagePullSecret` для ghcr |
+| K8s Secrets | строки подключения к БД и RabbitMQ, пароль БД IdP, учётка админа IdP, `InternalApi__Key`, `imagePullSecret` для ghcr |
 
-Общего ключа JWT нет: сервисы проверяют токен по публичным ключам IdP (JWKS). В env сервисов только `Authority` и `Audience`, это ConfigMap overlay, не секреты.
+Общего ключа JWT нет: сервисы проверяют токен по публичным ключам IdP (JWKS). В env сервисов `Authority`, `Audience`, `MetadataAddress`, `RequireHttpsMetadata` — это ConfigMap overlay, не секреты.
 
 У фронта нет client secret: вход через Authorization Code + PKCE, это публичный клиент.
 
