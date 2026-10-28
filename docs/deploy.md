@@ -1,39 +1,53 @@
 # Deploy
 
 Манифесты k8s: plain YAML + Kustomize, `base` и overlay на окружение (ADR-004). Выкатка в CD: [ci-cd.md](ci-cd.md).
-
-```
-deploy/
-  cluster/   # values Traefik
-  base/      # infra/, migrate/, app/
-  stage/     # overlay
-  prod/      # overlay
-  scripts/   # cluster.sh, secrets.sh, deploy.sh
-```
-
 ## Что в кластере
 
 ```mermaid
 flowchart LR
-  user([браузер]) --> gw
+  user([браузер]) -->|:80| tsvc
 
   subgraph traefik[ns traefik]
-    gw[Gateway shubcord]
+    tsvc[Service traefik] --> gw[Gateway shubcord]
   end
 
   subgraph env[ns shubcord-stage / shubcord-prod]
-    gw -->|"/api"| app
-    gw -->|"/hub"| realtime
-    gw -->|"/"| web
-    gw -->|"auth.*"| idp
-    app --> pg[(postgres)]
-    app --> mq[(rabbitmq)]
-    worker --> pg
-    worker --> mq
-    realtime --> mq
-    idp --> idppg[(idp-postgres)]
+    gw --> route[HTTPRoute shubcord]
+    gw --> iroute[HTTPRoute idp]
+
+    route -->|/api| sapp[Service app]
+    route -->|/hub| srt[Service realtime]
+    route -->|/| sweb[Service web]
+    iroute -->|auth.*| sidp[Service idp]
+
+    sapp --> dapp[Deployment app]
+    srt --> drt[Deployment realtime]
+    sweb --> dweb[Deployment web]
+    sidp --> didp[Deployment idp]
+    dworker[Deployment worker]
+
+    dapp & dworker & job[Job migrate] --> spg[Service postgres]
+    dapp & dworker & drt --> smq[Service rabbitmq]
+    drt -->|internal API| sapp
+    didp --> sidppg[Service idp-postgres]
+
+    spg --> stpg[StatefulSet postgres] --> pvcpg[(PVC)]
+    smq --> stmq[StatefulSet rabbitmq] --> pvcmq[(PVC)]
+    sidppg --> stidppg[StatefulSet idp-postgres] --> pvcidppg[(PVC)]
   end
 ```
+
+Конфиг и пароли подключаются к подам через env:
+
+| Объект | Кто читает |
+|---|---|
+| ConfigMap `auth` | app, realtime |
+| ConfigMap `web-config` | web (`/config.js`) |
+| Secret `postgres` | postgres, app, worker, migrate |
+| Secret `rabbitmq` | rabbitmq, app, worker, realtime |
+| Secret `internal-api` | app, realtime |
+| Secret `idp-postgres` | idp-postgres |
+| Secret `ghcr` | все наши поды (скачать образ) |
 
 | Что | Объект | Почему |
 |---|---|---|
@@ -83,13 +97,12 @@ flowchart LR
 ## Локальный запуск
 
 ```bash
-minikube start --cpus=4 --memory=6g
-deploy/scripts/cluster.sh
-deploy/scripts/secrets.sh stage   # пароли БД, RabbitMQ, ключ внутреннего API
-deploy/scripts/deploy.sh stage
-kubectl -n traefik port-forward svc/traefik 8080:80
+make up                # minikube, Traefik, секреты, выкатка stage
+make open              # localhost:8080, держит терминал
 curl stage.shubcord.localhost:8080/api/test
 ```
+
+`make deploy` перевыкатывает после правок манифестов, `make deploy ENV=prod` выкатывает prod.
 
 ## Заглушки
 
