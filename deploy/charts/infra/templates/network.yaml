@@ -2,6 +2,8 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: default-deny
+  labels:
+    app.kubernetes.io/part-of: shubcord
 spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
@@ -10,6 +12,8 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: egress-namespace-and-dns
+  labels:
+    app.kubernetes.io/part-of: shubcord
 spec:
   podSelector: {}
   policyTypes: [Egress]
@@ -33,6 +37,8 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: from-gateway
+  labels:
+    app.kubernetes.io/part-of: shubcord
 spec:
   podSelector:
     matchExpressions:
@@ -52,6 +58,8 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: app-from-realtime
+  labels:
+    app.kubernetes.io/part-of: shubcord
 spec:
   podSelector:
     matchLabels:
@@ -69,6 +77,8 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: idp-from-services
+  labels:
+    app.kubernetes.io/part-of: shubcord
 spec:
   podSelector:
     matchLabels:
@@ -88,6 +98,8 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: postgres
+  labels:
+    app.kubernetes.io/part-of: shubcord
 spec:
   podSelector:
     matchLabels:
@@ -107,6 +119,8 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: idp-postgres
+  labels:
+    app.kubernetes.io/part-of: shubcord
 spec:
   podSelector:
     matchLabels:
@@ -124,6 +138,8 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: rabbitmq
+  labels:
+    app.kubernetes.io/part-of: shubcord
 spec:
   podSelector:
     matchLabels:

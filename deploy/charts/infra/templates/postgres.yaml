@@ -1,12 +1,15 @@
+{{- range $name, $db := .Values.databases }}
+---
 apiVersion: v1
 kind: Service
 metadata:
-  name: idp-postgres
+  name: {{ $name }}
   labels:
-    app.kubernetes.io/name: idp-postgres
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/part-of: shubcord
 spec:
   selector:
-    app.kubernetes.io/name: idp-postgres
+    app.kubernetes.io/name: {{ $name }}
   ports:
     - name: postgres
       port: 5432
@@ -15,21 +18,22 @@ spec:
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: idp-postgres
+  name: {{ $name }}
   labels:
-    app.kubernetes.io/name: idp-postgres
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/part-of: shubcord
 spec:
-  serviceName: idp-postgres
+  serviceName: {{ $name }}
   replicas: 1
   updateStrategy:
     type: RollingUpdate
   selector:
     matchLabels:
-      app.kubernetes.io/name: idp-postgres
+      app.kubernetes.io/name: {{ $name }}
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: idp-postgres
+        app.kubernetes.io/name: {{ $name }}
     spec:
       securityContext:
         runAsNonRoot: true
@@ -39,33 +43,33 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-        - name: idp-postgres
+        - name: postgres
           image: postgres:18.6-alpine
           ports:
             - name: postgres
               containerPort: 5432
           env:
             - name: POSTGRES_DB
-              value: idp
+              value: {{ $db.name }}
             - name: POSTGRES_USER
-              value: idp
+              value: {{ $db.user }}
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: idp-postgres
+                  name: {{ $name }}
                   key: password
           startupProbe:
             exec:
-              command: ["pg_isready", "-h", "127.0.0.1", "-U", "idp", "-d", "idp"]
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "{{ $db.user }}", "-d", "{{ $db.name }}"]
             periodSeconds: 5
             failureThreshold: 60
           readinessProbe:
             exec:
-              command: ["pg_isready", "-h", "127.0.0.1", "-U", "idp", "-d", "idp"]
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "{{ $db.user }}", "-d", "{{ $db.name }}"]
             periodSeconds: 5
           livenessProbe:
             exec:
-              command: ["pg_isready", "-h", "127.0.0.1", "-U", "idp", "-d", "idp"]
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "{{ $db.user }}", "-d", "{{ $db.name }}"]
             periodSeconds: 10
             failureThreshold: 6
           resources:
@@ -90,4 +94,5 @@ spec:
         accessModes: ["ReadWriteOnce"]
         resources:
           requests:
-            storage: 1Gi
+            storage: {{ $.Values.storage }}
+{{- end }}

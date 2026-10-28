@@ -4,6 +4,7 @@ metadata:
   name: rabbitmq
   labels:
     app.kubernetes.io/name: rabbitmq
+    app.kubernetes.io/part-of: shubcord
 spec:
   selector:
     app.kubernetes.io/name: rabbitmq
@@ -21,6 +22,7 @@ metadata:
   name: rabbitmq
   labels:
     app.kubernetes.io/name: rabbitmq
+    app.kubernetes.io/part-of: shubcord
 spec:
   serviceName: rabbitmq
   replicas: 1
@@ -95,4 +97,4 @@ spec:
         accessModes: ["ReadWriteOnce"]
         resources:
           requests:
-            storage: 1Gi
+            storage: {{ .Values.storage }}

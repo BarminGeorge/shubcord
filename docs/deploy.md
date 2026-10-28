@@ -1,6 +1,7 @@
 # Deploy
 
-Манифесты k8s: plain YAML + Kustomize, `base` и overlay на окружение (ADR-004). Выкатка в CD: [ci-cd.md](ci-cd.md).
+Манифесты k8s: Helm-чарты `deploy/charts/infra` и `deploy/charts/app`, окружения в `deploy/values/<env>.yaml` (ADR-004). Выкатка в CD: [ci-cd.md](ci-cd.md).
+
 ## Что в кластере
 
 ```mermaid
@@ -54,23 +55,27 @@ flowchart LR
 | `app`, `worker`, `web`, `idp` | Deployment | нет своих данных, обновление без простоя |
 | `realtime` | Deployment, 1 реплика, `Recreate` | ticket в памяти пода (ADR-006) |
 | БД и очередь | StatefulSet + PVC | постоянное имя и свой диск |
-| конфиг IdP, фронта | ConfigMap-генератор | изменился конфиг, поды перезапустились |
+| конфиг auth, фронта | ConfigMap + `checksum/config` на подах | изменился конфиг, поды перезапустились |
 | пароли | Secret | не в git |
 
-Gateway принимает маршруты только из namespace с меткой `shubcord.io/gateway: "true"`. В namespace включён `pod-security: restricted`: поды только не от root.
+Gateway принимает маршруты только из namespace с меткой `shubcord.io/gateway: "true"`. В namespace включён `pod-security: restricted`: поды только не от root. Namespace и метки создаёт `secrets.sh`: Helm ставит релиз в уже существующий namespace.
 
-Сеть закрыта по умолчанию, разрешённые связи в `base/infra/network.yaml`. Политики работают только с CNI, который их поддерживает: в minikube это Calico (`--cni=calico`).
+Сеть закрыта по умолчанию, разрешённые связи в `charts/infra/templates/network.yaml`. Политики работают только с CNI, который их поддерживает: в minikube это Calico (`--cni=calico`).
 
 ## Выкатка
 
-`deploy.sh` применяет объекты по метке `shubcord.io/phase`:
+`deploy.sh` ставит два Helm-релиза в namespace окружения:
 
 ```mermaid
 flowchart LR
-  infra[infra<br/>БД, очередь] --> migrate[migrate<br/>Job миграций]
-  migrate -->|успех| app[app<br/>сервисы, маршруты]
-  migrate -->|ошибка| stop([стоп])
+  infra[релиз infra<br/>БД, очередь, сеть<br/>--wait] --> migrate[hook pre-upgrade<br/>Job migrate]
+  migrate -->|успех| app[релиз app<br/>сервисы, маршруты]
+  migrate -->|ошибка| stop([релиз failed,<br/>сервисы не тронуты])
 ```
+
+Сервисы описаны одним шаблоном `charts/app/templates/services.yaml`, отличия в `services` в `charts/app/values.yaml`. Новый сервис добавляется записью там.
+
+Откат: `helm -n shubcord-<env> rollback app`.
 
 ## Окружения
 
@@ -94,7 +99,7 @@ flowchart LR
 | миграции | `/app/efbundle` в образе `app` |
 | фронт | конфиг из `/config.js`, nginx пишет pid и temp только в `/tmp` (как nginx-unprivileged) |
 
-На `idp` контракт не распространяется: `idp.yaml` переписывается под выбранный IdP (ADR-003).
+На `idp` контракт не распространяется: заглушка в `services`, заменяется чартом выбранного IdP (ADR-003).
 
 ## Локальный запуск
 
@@ -104,11 +109,11 @@ make open              # localhost:8080, держит терминал
 curl stage.shubcord.localhost:8080/api/test
 ```
 
-`make deploy` перевыкатывает после правок манифестов, `make deploy ENV=prod` выкатывает prod.
+`make deploy` перевыкатывает после правок чартов, `make deploy ENV=prod` выкатывает prod. Посмотреть, что получится, без выкатки: `helm template app deploy/charts/app -f deploy/values/stage.yaml`.
 
 ## Заглушки
 
-Пока нет образов, вместо сервисов и IdP `traefik/whoami`. Когда появятся, в `images` в `base/app/kustomization.yaml` и `base/migrate/kustomization.yaml` убрать `newName` и `newTag` (тег `<sha>` ставит CD), `patches` в `base/migrate/kustomization.yaml` удалить. Без `images` образ уйдёт как `latest`.
+Пока нет образов, вместо сервисов `traefik/whoami`, миграции пропускаются (`placeholders: true` в `charts/app/values.yaml`). Когда образы появятся, поставить `false`. Тег передаёт CD: `IMAGE_TAG=<sha> deploy.sh <env>`, без тега чарт не соберётся, `latest` не уйдёт.
 
 Образы из ghcr приватные, нужен Secret `ghcr` (без него `deploy.sh` не стартует):
 

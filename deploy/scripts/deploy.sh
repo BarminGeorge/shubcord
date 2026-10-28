@@ -3,14 +3,12 @@ set -euo pipefail
 
 env="${1:?usage: $0 stage|prod}"
 ns="shubcord-$env"
-overlay="$(dirname "$0")/../$env"
-
-apply_phase() {
-  kubectl apply --server-side -k "$overlay" -l "shubcord.io/phase=$1"
-}
+root="$(dirname "$0")/.."
+values="$root/values/$env.yaml"
+tag="image.tag=${IMAGE_TAG:-}"
 
 required=(postgres idp-postgres rabbitmq internal-api)
-if kubectl kustomize "$overlay" | grep -q 'image: ghcr.io/'; then
+if helm template app "$root/charts/app" -f "$values" --set "$tag" | grep 'image: ghcr.io/' >/dev/null; then
   required+=(ghcr)
 fi
 for name in "${required[@]}"; do
@@ -21,24 +19,11 @@ for name in "${required[@]}"; do
 done
 
 echo "--- infra"
-apply_phase infra
-kubectl -n "$ns" rollout status statefulset --timeout=5m
-
-echo "--- migrate"
-kubectl -n "$ns" delete job migrate --ignore-not-found
-apply_phase migrate
-for _ in $(seq 150); do
-  status="$(kubectl -n "$ns" get job migrate \
-    -o jsonpath='{.status.conditions[?(@.status=="True")].type}')"
-  [[ "$status" == *Complete* || "$status" == *Failed* ]] && break
-  sleep 2
-done
-kubectl -n "$ns" logs job/migrate --all-containers --tail=50 || true
-if [[ "$status" != *Complete* ]]; then
-  echo "migration failed, services were not updated" >&2
-  exit 1
-fi
+helm upgrade --install infra "$root/charts/infra" -n "$ns" -f "$values" --wait --timeout 5m
 
 echo "--- app"
-apply_phase app
-kubectl -n "$ns" rollout status deployment --timeout=5m
+if ! helm upgrade --install app "$root/charts/app" -n "$ns" -f "$values" --set "$tag" --wait --timeout 10m; then
+  kubectl -n "$ns" logs job/migrate --all-containers --tail=50 || true
+  echo "deploy failed, see migrate logs above" >&2
+  exit 1
+fi
