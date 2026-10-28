@@ -1,6 +1,6 @@
 # Deploy
 
-Манифесты k8s: Helm-чарты `deploy/charts/infra` и `deploy/charts/app`, окружения в `deploy/values/<env>.yaml` (ADR-004). Выкатка в CD: [ci-cd.md](ci-cd.md).
+Манифесты k8s: Helm-чарты `deploy/charts/infra` и `deploy/charts/app`, окружения в `deploy/values/<env>.yaml` (ADR-004). Выкатка в CD: [ci-cd.md](ci-cd.md). Логи: [logging.md](logging.md).
 
 ## Что в кластере
 
@@ -104,8 +104,9 @@ flowchart LR
 ## Локальный запуск
 
 ```bash
-make up                # minikube с Calico, Traefik, секреты, выкатка stage
+make up                # minikube с Calico, Traefik, логи, секреты, выкатка stage
 make open              # localhost:8080, держит терминал
+make logs              # UI логов localhost:9428/select/vmui
 curl stage.shubcord.localhost:8080/api/test
 ```
 
