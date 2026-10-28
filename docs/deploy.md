@@ -108,7 +108,7 @@ curl stage.shubcord.localhost:8080/api/test
 
 ## Заглушки
 
-Пока нет образов, вместо сервисов и IdP `traefik/whoami`. Когда появятся, удалить `images` в `base/app/kustomization.yaml`, `images` и `patches` в `base/migrate/kustomization.yaml`.
+Пока нет образов, вместо сервисов и IdP `traefik/whoami`. Когда появятся, в `images` в `base/app/kustomization.yaml` и `base/migrate/kustomization.yaml` убрать `newName` и `newTag` (тег `<sha>` ставит CD), `patches` в `base/migrate/kustomization.yaml` удалить. Без `images` образ уйдёт как `latest`.
 
 Образы из ghcr приватные, нужен Secret `ghcr` (без него `deploy.sh` не стартует):
 
