@@ -73,6 +73,12 @@ spec:
                 secretKeyRef:
                   name: internal-api
                   key: password
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
           readinessProbe:
             httpGet:
               path: /ready
@@ -84,6 +90,10 @@ spec:
               port: http
             periodSeconds: 10
             failureThreshold: 3
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           resources:
             requests:
               cpu: 50m

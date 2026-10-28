@@ -5,7 +5,7 @@ ENV ?= stage
 up: cluster deploy
 
 cluster:
-	minikube start --cpus=4 --memory=6g
+	minikube start --cpus=4 --memory=6g --cni=calico
 	deploy/scripts/cluster.sh
 
 deploy:

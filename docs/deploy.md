@@ -59,6 +59,8 @@ flowchart LR
 
 Gateway принимает маршруты только из namespace с меткой `shubcord.io/gateway: "true"`. В namespace включён `pod-security: restricted`: поды только не от root.
 
+Сеть закрыта по умолчанию, разрешённые связи в `base/infra/network.yaml`. Политики работают только с CNI, который их поддерживает: в minikube это Calico (`--cni=calico`).
+
 ## Выкатка
 
 `deploy.sh` применяет объекты по метке `shubcord.io/phase`:
@@ -97,7 +99,7 @@ flowchart LR
 ## Локальный запуск
 
 ```bash
-make up                # minikube, Traefik, секреты, выкатка stage
+make up                # minikube с Calico, Traefik, секреты, выкатка stage
 make open              # localhost:8080, держит терминал
 curl stage.shubcord.localhost:8080/api/test
 ```

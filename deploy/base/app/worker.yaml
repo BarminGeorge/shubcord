@@ -51,6 +51,12 @@ spec:
                 secretKeyRef:
                   name: rabbitmq
                   key: password
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
           readinessProbe:
             httpGet:
               path: /ready
