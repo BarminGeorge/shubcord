@@ -30,6 +30,8 @@ spec:
           args: ["--connection", "$(ConnectionStrings__Postgres)"]
           {{- end }}
           env:
+            - name: DOTNET_BUNDLE_EXTRACT_BASE_DIR
+              value: /tmp
             {{- include "app.env.postgres" . | trim | nindent 12 }}
           {{- include "app.containerSecurity" . | trim | nindent 10 }}
           volumeMounts:

@@ -8,7 +8,7 @@ values="$root/values/$env.yaml"
 tag="image.tag=${IMAGE_TAG:-}"
 
 required=(postgres idp-postgres rabbitmq internal-api)
-if helm template app "$root/charts/app" -f "$values" --set "$tag" | grep 'image: ghcr.io/' >/dev/null; then
+if helm template app "$root/charts/app" -f "$values" --set-string "$tag" | grep 'image: ghcr.io/' >/dev/null; then
   required+=(ghcr)
 fi
 for name in "${required[@]}"; do
@@ -22,7 +22,7 @@ echo "--- infra"
 helm upgrade --install infra "$root/charts/infra" -n "$ns" -f "$values" --wait --timeout 5m
 
 echo "--- app"
-if ! helm upgrade --install app "$root/charts/app" -n "$ns" -f "$values" --set "$tag" --wait --timeout 10m; then
+if ! helm upgrade --install app "$root/charts/app" -n "$ns" -f "$values" --set-string "$tag" --wait --timeout 10m; then
   kubectl -n "$ns" logs job/migrate --all-containers --tail=50 || true
   echo "deploy failed, see migrate logs above" >&2
   exit 1
