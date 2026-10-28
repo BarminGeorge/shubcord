@@ -63,13 +63,15 @@ spec:
             periodSeconds: 5
             failureThreshold: 36
           readinessProbe:
-            tcpSocket:
-              port: amqp
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "check_port_connectivity"]
             periodSeconds: 10
+            timeoutSeconds: 10
           livenessProbe:
-            tcpSocket:
-              port: amqp
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "ping"]
             periodSeconds: 20
+            timeoutSeconds: 10
             failureThreshold: 6
           resources:
             requests:
