@@ -24,6 +24,8 @@ metadata:
 spec:
   serviceName: rabbitmq
   replicas: 1
+  updateStrategy:
+    type: RollingUpdate
   selector:
     matchLabels:
       app.kubernetes.io/name: rabbitmq
@@ -55,6 +57,11 @@ spec:
                 secretKeyRef:
                   name: rabbitmq
                   key: password
+          startupProbe:
+            tcpSocket:
+              port: amqp
+            periodSeconds: 5
+            failureThreshold: 36
           readinessProbe:
             tcpSocket:
               port: amqp
@@ -62,7 +69,6 @@ spec:
           livenessProbe:
             tcpSocket:
               port: amqp
-            initialDelaySeconds: 60
             periodSeconds: 20
             failureThreshold: 6
           resources:

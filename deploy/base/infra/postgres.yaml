@@ -21,6 +21,8 @@ metadata:
 spec:
   serviceName: postgres
   replicas: 1
+  updateStrategy:
+    type: RollingUpdate
   selector:
     matchLabels:
       app.kubernetes.io/name: postgres
@@ -52,13 +54,18 @@ spec:
                 secretKeyRef:
                   name: postgres
                   key: password
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "shubcord", "-d", "shubcord"]
+            periodSeconds: 5
+            failureThreshold: 60
           readinessProbe:
             exec:
-              command: ["pg_isready", "-U", "shubcord", "-d", "shubcord"]
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "shubcord", "-d", "shubcord"]
             periodSeconds: 5
           livenessProbe:
             exec:
-              command: ["pg_isready", "-U", "shubcord", "-d", "shubcord"]
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "shubcord", "-d", "shubcord"]
             periodSeconds: 10
             failureThreshold: 6
           resources:

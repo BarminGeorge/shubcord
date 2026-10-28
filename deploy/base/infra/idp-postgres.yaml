@@ -21,6 +21,8 @@ metadata:
 spec:
   serviceName: idp-postgres
   replicas: 1
+  updateStrategy:
+    type: RollingUpdate
   selector:
     matchLabels:
       app.kubernetes.io/name: idp-postgres
@@ -52,13 +54,18 @@ spec:
                 secretKeyRef:
                   name: idp-postgres
                   key: password
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "idp", "-d", "idp"]
+            periodSeconds: 5
+            failureThreshold: 60
           readinessProbe:
             exec:
-              command: ["pg_isready", "-U", "idp", "-d", "idp"]
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "idp", "-d", "idp"]
             periodSeconds: 5
           livenessProbe:
             exec:
-              command: ["pg_isready", "-U", "idp", "-d", "idp"]
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "idp", "-d", "idp"]
             periodSeconds: 10
             failureThreshold: 6
           resources:
