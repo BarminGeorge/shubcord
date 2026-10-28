@@ -143,9 +143,9 @@ CRD Gateway API и Traefik ставятся один раз на кластер 
 | Где | Что |
 |---|---|
 | GitHub Secrets | `KUBECONFIG`, PAT для чистки образов: фильтр по тегам не работает со встроенным `GITHUB_TOKEN` |
-| K8s Secrets | строки подключения к БД и RabbitMQ, пароль БД IdP, учётка админа IdP, `imagePullSecret` для ghcr |
+| K8s Secrets | пароли БД, БД IdP и RabbitMQ, `InternalApi__Key`, учётка админа IdP, `imagePullSecret` для ghcr |
 
-Общего ключа JWT нет: сервисы проверяют токен по публичным ключам IdP (JWKS). В env сервисов только `Authority` и `Audience`, это ConfigMap, не секреты.
+Общего ключа JWT нет: сервисы проверяют токен по публичным ключам IdP (JWKS). `Auth__Authority`, `Auth__Audience`, `Auth__MetadataAddress`, `Auth__RequireHttpsMetadata` в env сервисов из ConfigMap `auth`, не секреты.
 
 У фронта нет client secret: вход через Authorization Code + PKCE, это публичный клиент.
 
