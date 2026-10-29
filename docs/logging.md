@@ -27,7 +27,7 @@ flowchart LR
 
 ## Контракт для сервисов
 
-Serilog пишет в stdout JSON (CLEF), по строке на событие. Vector превращает `@m` в `message`, `@l` в `level`, остальные поля поднимает как есть.
+Serilog пишет в stdout JSON через `RenderedCompactJsonFormatter`, по строке на событие: у обычного `CompactJsonFormatter` нет готового текста `@m`. Vector превращает `@m` в `message`, `@l` в `level` (Serilog не пишет `@l` для Information, тогда `level: Information`), остальные поля поднимает как есть.
 
 `traceId` и `correlationId` пишем отдельными полями JSON, не внутри текста сообщения: иначе по ним не найти.
 

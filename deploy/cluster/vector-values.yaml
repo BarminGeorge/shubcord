@@ -37,7 +37,7 @@ customConfig:
         if err == null && is_object(parsed) {
           . = merge!(., parsed)
           if exists(."@m") { .message = del(."@m") }
-          if exists(."@l") { .level = del(."@l") }
+          if exists(."@l") { .level = del(."@l") } else if exists(."@t") { .level = "Information" }
         }
         del(.file)
         del(.source_type)
