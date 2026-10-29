@@ -1,0 +1,32 @@
+domain: shubcord.localhost
+
+image:
+  repository: ghcr.io/barmingeorge/shubcord
+  tag: ""
+
+# пока нет образов: whoami вместо сервисов, миграции пропускаются
+placeholders: true
+
+services:
+  app:
+    replicas: 1
+    service: true
+    auth: true
+    env: [aspnet, postgres, rabbitmq, internalApi]
+  worker:
+    replicas: 1
+    env: [aspnet, postgres, rabbitmq]
+  realtime:
+    replicas: 1
+    service: true
+    auth: true
+    strategy: Recreate
+    env: [aspnet, rabbitmq, appUrl, internalApi]
+  web:
+    replicas: 1
+    service: true
+    webConfig: true
+  idp:
+    replicas: 1
+    service: true
+    image: traefik/whoami:v1.12.0

@@ -1,0 +1,10 @@
+domain: shubcord.localhost
+storage: 5Gi
+
+services:
+  app:
+    replicas: 2
+  worker:
+    replicas: 2
+  web:
+    replicas: 2
