@@ -1,0 +1,43 @@
+repositories:
+  - name: traefik
+    url: https://traefik.github.io/charts
+  - name: vm
+    url: https://victoriametrics.github.io/helm-charts
+  - name: vector
+    url: https://helm.vector.dev
+
+releases:
+  - name: traefik
+    namespace: traefik
+    chart: traefik/traefik
+    version: 42.1.1
+    labels:
+      tier: cluster
+    values:
+      - cluster/traefik-values.yaml
+    wait: true
+    timeout: 300
+
+  - name: victoria-logs
+    namespace: logging
+    chart: vm/victoria-logs-single
+    version: 0.13.10
+    labels:
+      tier: cluster
+    values:
+      - cluster/victoria-logs-values.yaml
+    wait: true
+    timeout: 300
+
+  - name: vector
+    namespace: logging
+    chart: vector/vector
+    version: 0.60.0
+    labels:
+      tier: cluster
+    needs:
+      - logging/victoria-logs
+    values:
+      - cluster/vector-values.yaml
+    wait: true
+    timeout: 300
