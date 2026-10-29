@@ -8,6 +8,6 @@ cd "$(dirname "$0")/../.."
 kubectl apply --server-side \
   -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/standard-install.yaml"
 
-helmfile -f deploy/helmfile.yaml.gotmpl -l tier=cluster apply
+helmfile -f deploy/helmfile.yaml.gotmpl -l tier=cluster sync
 
 kubectl wait --for=condition=Programmed gateway/shubcord -n traefik --timeout=60s

@@ -103,7 +103,7 @@ flowchart LR
 
 ## Локальный запуск
 
-Нужны `helmfile` и плагин `helm-diff`:
+Нужны `helmfile` v1 и плагин `helm-diff` (для `helmfile diff`):
 
 ```bash
 brew install helmfile

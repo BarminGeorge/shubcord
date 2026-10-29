@@ -5,8 +5,10 @@ env="${1:?usage: $0 stage|prod}"
 ns="shubcord-$env"
 helmfile="$(dirname "$0")/../helmfile.yaml.gotmpl"
 
+rendered="$(helmfile -f "$helmfile" -e "$env" -l name=app template)"
+
 required=(postgres idp-postgres rabbitmq internal-api)
-if helmfile -f "$helmfile" -e "$env" -l name=app template 2>/dev/null | grep 'image: ghcr.io/' >/dev/null; then
+if grep 'image: ghcr.io/' >/dev/null <<<"$rendered"; then
   required+=(ghcr)
 fi
 for name in "${required[@]}"; do
@@ -16,7 +18,7 @@ for name in "${required[@]}"; do
   fi
 done
 
-if ! helmfile -f "$helmfile" -e "$env" -l tier=app apply; then
+if ! helmfile -f "$helmfile" -e "$env" -l tier=app sync; then
   kubectl -n "$ns" logs job/migrate --all-containers --tail=50 || true
   echo "deploy failed, see migrate logs above" >&2
   exit 1
