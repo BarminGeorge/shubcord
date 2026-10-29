@@ -80,7 +80,7 @@ sequenceDiagram
 Адреса берутся из discovery-документа — JSON с эндпоинтами IdP:
 
 ```http
-GET {AUTH_ISSUER}/.well-known/openid-configuration
+GET {Auth__Authority}/.well-known/openid-configuration
 ```
 
 | Поле | Что это |
@@ -96,20 +96,20 @@ GET {AUTH_ISSUER}/.well-known/openid-configuration
 
 | Переменная | Свойство | Значение |
 |---|---|---|
-| `Auth__Authority` | `Authority` | `{AUTH_ISSUER}` — публичный issuer |
+| `Auth__Authority` | `Authority` | публичный issuer |
 | `Auth__Audience` | `Audience` | `shubcord` — плейсхолдер; для ZITADEL финальное значение — ID проекта |
 | `Auth__MetadataAddress` | `MetadataAddress` | `http://idp/.well-known/openid-configuration` |
 | `Auth__RequireHttpsMetadata` | `RequireHttpsMetadata` | `false` — discovery по HTTP внутри кластера |
 
 `MetadataAddress` — это discovery, а не сам JWKS: `jwks_uri` берётся из документа. `Authority` остаётся публичным issuer'ом, `iss` в токене должен ему соответствовать.
 
-Внешний `auth.*.localhost` из подов недоступен, поэтому discovery идёт на внутренний Service `idp`. ZITADEL выбирает инстанс по `Host` и строит `jwks_uri` из `ExternalDomain`; чтобы JWKS тоже был доступен из подов, запросы к `idp` должны идти с `Host` внешнего домена, а `jwks_uri` — указывать на `http://idp/oauth/v2/keys` (через Backchannel или прокси). В prod внешний домен резолвится из подов, поэтому можно оставить внешний `MetadataAddress` и `RequireHttpsMetadata=true`.
+В prod *.localhost из пода так же резолвится в loopback пода, как и в stage, поэтому внешний MetadataAddress не сработает ни в одном окружении. Во всех окружениях используется MetadataAddress = http://idp/.well-known/openid-configuration и RequireHttpsMetadata=false; запросы к idp — и за discovery, и за JWKS — идут с Host внешнего домена, чтобы ZITADEL выбрал нужный инстанс. По умолчанию ZITADEL строит jwks_uri из ExternalDomain, и этот внешний адрес из пода недоступен; поэтому через Backchannel или прокси jwks_uri в discovery переписывается на http://idp/oauth/v2/keys. Между окружениями различаются только значения ExternalDomain, Auth__Authority и Auth__Audience (и производный от ExternalDomain заголовок Host).
 
 #### ZITADEL в Helm
 
 - `fullnameOverride: idp` даёт Service `idp`.
 - `service.port: 80` (targetPort 8080) — чтобы работал `http://idp/...`.
-- `ExternalDomain`, `ExternalPort`, `ExternalSecure` задают публичный `{AUTH_ISSUER}` и `issuer` в discovery.
+- `ExternalDomain`, `ExternalPort`, `ExternalSecure` задают публичный `Auth__Authority` и `issuer` в discovery.
 - `Auth__Audience` для ZITADEL — ID проекта; SPA запрашивает scope `urn:zitadel:iam:org:project:id:{projectId}:aud`, чтобы он попал в `aud`.
 
 ## Claims
