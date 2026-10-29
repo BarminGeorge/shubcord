@@ -1,3 +1,9 @@
+environments:
+  stage: {}
+  prod: {}
+
+---
+
 repositories:
   - name: traefik
     url: https://traefik.github.io/charts
@@ -41,3 +47,28 @@ releases:
       - cluster/vector-values.yaml
     wait: true
     timeout: 300
+
+  - name: infra
+    namespace: shubcord-{{ .Environment.Name }}
+    chart: ./charts/infra
+    labels:
+      tier: app
+    values:
+      - values/{{ .Environment.Name }}.yaml
+    wait: true
+    timeout: 300
+
+  - name: app
+    namespace: shubcord-{{ .Environment.Name }}
+    chart: ./charts/app
+    labels:
+      tier: app
+    needs:
+      - shubcord-{{ .Environment.Name }}/infra
+    values:
+      - values/{{ .Environment.Name }}.yaml
+    setString:
+      - name: image.tag
+        value: {{ env "IMAGE_TAG" | quote }}
+    wait: true
+    timeout: 600
