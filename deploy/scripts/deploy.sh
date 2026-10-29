@@ -3,12 +3,10 @@ set -euo pipefail
 
 env="${1:?usage: $0 stage|prod}"
 ns="shubcord-$env"
-root="$(dirname "$0")/.."
-values="$root/values/$env.yaml"
-tag="image.tag=${IMAGE_TAG:-}"
+helmfile="$(dirname "$0")/../helmfile.yaml.gotmpl"
 
 required=(postgres idp-postgres rabbitmq internal-api)
-if helm template app "$root/charts/app" -f "$values" --set-string "$tag" | grep 'image: ghcr.io/' >/dev/null; then
+if helmfile -f "$helmfile" -e "$env" -l name=app template 2>/dev/null | grep 'image: ghcr.io/' >/dev/null; then
   required+=(ghcr)
 fi
 for name in "${required[@]}"; do
@@ -18,11 +16,7 @@ for name in "${required[@]}"; do
   fi
 done
 
-echo "--- infra"
-helm upgrade --install infra "$root/charts/infra" -n "$ns" -f "$values" --wait --timeout 5m
-
-echo "--- app"
-if ! helm upgrade --install app "$root/charts/app" -n "$ns" -f "$values" --set-string "$tag" --wait --timeout 10m; then
+if ! helmfile -f "$helmfile" -e "$env" -l tier=app apply; then
   kubectl -n "$ns" logs job/migrate --all-containers --tail=50 || true
   echo "deploy failed, see migrate logs above" >&2
   exit 1
