@@ -19,6 +19,8 @@
 | ELK / OpenSearch | Elasticsearch просит от 1-2 ГБ heap, не помещается в minikube |
 | Loki + Grafana | Вдвое тяжелее, `traceId` нельзя сделать меткой, поиск перебором |
 | Fluent Bit | Равноценен, у Vector конфиг проще читать |
+| OTel Collector | Выигрыш только при одном агенте на логи и трейсы, а трейсы сервисы шлют по OTLP напрямую в хранилище |
+| victoria-logs-collector (vlagent) | Нечем подставить `level: Information`: Serilog не пишет `@l` для Information, у Vector это VRL |
 
 ## Решение
 
