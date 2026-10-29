@@ -89,8 +89,8 @@ flowchart LR
 ```mermaid
 flowchart LR
   tag[tag] --> push[docker build + push]
-  push --> infra[helm upgrade infra]
-  infra --> app[helm upgrade app<br/>hook: Job миграций]
+  push --> infra[helmfile apply: infra]
+  infra --> app[helmfile apply: app<br/>hook: Job миграций]
   app --> check[--wait: поды Ready]
 ```
 
@@ -99,7 +99,8 @@ flowchart LR
 - Job миграций запускается из образа `app` и применяет EF Core миграции основной БД. Схему своей БД IdP ведёт сам.
 - Job миграций это hook релиза `app`: Helm ждёт его завершения. Миграция упала, значит релиз `failed`, сервисы не обновляются.
 - Миграции обратно совместимые: пока идёт выкатка, старый код работает с новой схемой. Колонку сначала добавляем, удаляем следующим релизом.
-- `helm --wait` ждёт, пока поды пройдут readiness. Не прошли, значит job падает.
+- Релизы ставит `deploy.sh` через helmfile (ADR-008), на раннере нужны `helmfile` и `helm-diff`.
+- `wait` у релизов ждёт, пока поды пройдут readiness. Не прошли, значит job падает.
 - Откат: `helm rollback app` или перезапустить CD предыдущего тега.
 
 ## Чистка образов
@@ -132,7 +133,7 @@ flowchart LR
 
 `realtime` всегда `replicas: 1` в обоих окружениях: ticket хранится в памяти пода (ADR-006). При выкатке новый под поднимается до остановки старого, и ticket старого не найдётся. Поэтому для `realtime` стратегия `Recreate`, а клиент при ошибке подключения запрашивает ticket заново.
 
-CRD Gateway API и Traefik ставятся один раз на кластер (ADR-004), не в CD: CRD из релиза `kubernetes-sigs/gateway-api`, Traefik Helm-чартом. Скрипт `deploy/scripts/cluster.sh`, он же ставит сбор логов ([logging.md](logging.md)). Для этого отдельный workflow с ручным запуском. Без них CD упадёт на `HTTPRoute`.
+CRD Gateway API и Traefik ставятся один раз на кластер (ADR-004), не в CD: CRD из релиза `kubernetes-sigs/gateway-api`, Traefik Helm-чартом. Скрипт `deploy/scripts/cluster.sh`: CRD и релизы helmfile с меткой `tier: cluster`, среди них сбор логов ([logging.md](logging.md)). Для этого отдельный workflow с ручным запуском. Без них CD упадёт на `HTTPRoute`.
 
 В каждом namespace свой IdP со своей БД. Настройки IdP (клиенты, redirect URI) должны храниться в репозитории, а не в админке. Способ применения зависит от выбранного IdP.
 

@@ -1,6 +1,6 @@
 # Deploy
 
-Манифесты k8s: Helm-чарты `deploy/charts/infra` и `deploy/charts/app`, окружения в `deploy/values/<env>.yaml` (ADR-004). Выкатка в CD: [ci-cd.md](ci-cd.md). Логи: [logging.md](logging.md).
+Манифесты k8s: Helm-чарты `deploy/charts/infra` и `deploy/charts/app`, окружения в `deploy/values/<env>.yaml` (ADR-004). Все релизы описаны в `deploy/helmfile.yaml.gotmpl` (ADR-008). Выкатка в CD: [ci-cd.md](ci-cd.md). Логи: [logging.md](logging.md).
 
 ## Что в кластере
 
@@ -64,7 +64,7 @@ Gateway принимает маршруты только из namespace с ме�
 
 ## Выкатка
 
-`deploy.sh` ставит два Helm-релиза в namespace окружения:
+`deploy.sh` проверяет секреты и ставит через helmfile два релиза (метка `tier: app`) в namespace окружения:
 
 ```mermaid
 flowchart LR
@@ -103,6 +103,13 @@ flowchart LR
 
 ## Локальный запуск
 
+Нужны `helmfile` и плагин `helm-diff`:
+
+```bash
+brew install helmfile
+helm plugin install https://github.com/databus23/helm-diff --verify=false
+```
+
 ```bash
 make up                # minikube с Calico, Traefik, логи, секреты, выкатка stage
 make open              # localhost:8080, держит терминал
@@ -110,7 +117,7 @@ make logs              # UI логов localhost:9428/select/vmui
 curl stage.shubcord.localhost:8080/api/test
 ```
 
-`make deploy` перевыкатывает после правок чартов, `make deploy ENV=prod` выкатывает prod. Посмотреть, что получится, без выкатки: `helm template app deploy/charts/app -f deploy/values/stage.yaml`.
+`make deploy` перевыкатывает после правок чартов, `make deploy ENV=prod` выкатывает prod. Посмотреть, что изменится в кластере, без выкатки: `helmfile -f deploy/helmfile.yaml.gotmpl -e stage -l tier=app diff`.
 
 ## Заглушки
 
