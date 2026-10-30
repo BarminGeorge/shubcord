@@ -1,0 +1,9 @@
+storage: 1Gi
+
+databases:
+  postgres:
+    name: shubcord
+    user: shubcord
+  idp-postgres:
+    name: idp
+    user: idp

@@ -12,9 +12,10 @@ src/
   Shared/      # контракты событий, общий код
 frontend/      # React + Vite, образ web
 deploy/
-  base/        # k8s-манифесты
-  stage/       # kustomize overlay
-  prod/        # kustomize overlay
+  charts/      # Helm-чарты infra и app
+  values/      # stage.yaml, prod.yaml
+  cluster/     # values Traefik
+  scripts/     # установка кластера, деплой
 ```
 
 Монорепо: сервисы делят контракты из `Shared`, изменение контракта проходит одним PR.
@@ -88,18 +89,18 @@ flowchart LR
 ```mermaid
 flowchart LR
   tag[tag] --> push[docker build + push]
-  push --> migrate[Job миграций]
-  migrate --> apply[kubectl apply -k]
-  apply --> check[rollout status]
+  push --> infra[helm upgrade infra]
+  infra --> app[helm upgrade app<br/>hook: Job миграций]
+  app --> check[--wait: поды Ready]
 ```
 
 - Образы: `ghcr.io/barmingeorge/shubcord-<сервис>`, теги `<sha>` и git-тег (`stage-12`, `v1.3.0`).
 - Собираются все четыре образа с одним `<sha>`: в кластере всегда согласованный набор версий. Слои кешируются в кеше GitHub Actions, поэтому это дёшево.
 - Job миграций запускается из образа `app` и применяет EF Core миграции основной БД. Схему своей БД IdP ведёт сам.
-- CD ждёт завершения Job. Миграция упала, значит выкатка останавливается до `apply`.
+- Job миграций это hook релиза `app`: Helm ждёт его завершения. Миграция упала, значит релиз `failed`, сервисы не обновляются.
 - Миграции обратно совместимые: пока идёт выкатка, старый код работает с новой схемой. Колонку сначала добавляем, удаляем следующим релизом.
-- `kubectl rollout status` ждёт, пока поды пройдут readiness. Не прошли, значит job падает.
-- Откат: перезапустить CD предыдущего тега.
+- `helm --wait` ждёт, пока поды пройдут readiness. Не прошли, значит job падает.
+- Откат: `helm rollback app` или перезапустить CD предыдущего тега.
 
 ## Чистка образов
 
@@ -127,24 +128,24 @@ flowchart LR
   ghcr[(ghcr.io)] --> k8s
 ```
 
-Один кластер, окружения разделены namespace. Отличия задаются в overlay: реплики, ресурсы, домен.
+Один кластер, окружения разделены namespace. Отличия задаются в `deploy/values/<env>.yaml`: реплики, диски, домен.
 
-`realtime` всегда `replicas: 1` в обоих overlay: ticket хранится в памяти пода (ADR-006). При выкатке новый под поднимается до остановки старого, и ticket старого не найдётся. Поэтому для `realtime` стратегия `Recreate`, а клиент при ошибке подключения запрашивает ticket заново.
+`realtime` всегда `replicas: 1` в обоих окружениях: ticket хранится в памяти пода (ADR-006). При выкатке новый под поднимается до остановки старого, и ticket старого не найдётся. Поэтому для `realtime` стратегия `Recreate`, а клиент при ошибке подключения запрашивает ticket заново.
 
-Traefik и CRD Gateway API ставятся Helm-чартом один раз на кластер (ADR-004), не в CD. Для этого отдельный workflow с ручным запуском. Без них CD упадёт на `HTTPRoute`.
+CRD Gateway API и Traefik ставятся один раз на кластер (ADR-004), не в CD: CRD из релиза `kubernetes-sigs/gateway-api`, Traefik Helm-чартом. Скрипт `deploy/scripts/cluster.sh`, он же ставит сбор логов ([logging.md](logging.md)). Для этого отдельный workflow с ручным запуском. Без них CD упадёт на `HTTPRoute`.
 
 В каждом namespace свой IdP со своей БД. Настройки IdP (клиенты, redirect URI) должны храниться в репозитории, а не в админке. Способ применения зависит от выбранного IdP.
 
-Конфиг `web` (адрес IdP, client id) не вшивается при сборке: образ один на stage и prod. Nginx отдаёт его файлом `config.js` из ConfigMap overlay.
+Конфиг `web` (адрес IdP, client id) не вшивается при сборке: образ один на stage и prod. Nginx отдаёт его файлом `config.js` из ConfigMap, адрес IdP собирается из домена окружения.
 
 ## Секреты
 
 | Где | Что |
 |---|---|
 | GitHub Secrets | `KUBECONFIG`, PAT для чистки образов: фильтр по тегам не работает со встроенным `GITHUB_TOKEN` |
-| K8s Secrets | строки подключения к БД и RabbitMQ, пароль БД IdP, учётка админа IdP, `InternalApi__Key`, `imagePullSecret` для ghcr |
+| K8s Secrets | пароли БД, БД IdP и RabbitMQ, `InternalApi__Key`, учётка админа IdP, `imagePullSecret` для ghcr |
 
-Общего ключа JWT нет: сервисы проверяют токен по публичным ключам IdP (JWKS). В env сервисов `Authority`, `Audience`, `MetadataAddress`, `RequireHttpsMetadata` — это ConfigMap overlay, не секреты.
+Общего ключа JWT нет: сервисы проверяют токен по публичным ключам IdP (JWKS). `Auth__Authority`, `Auth__Audience`, `Auth__MetadataAddress`, `Auth__RequireHttpsMetadata` в env сервисов из ConfigMap `auth`, не секреты.
 
 У фронта нет client secret: вход через Authorization Code + PKCE, это публичный клиент.
 

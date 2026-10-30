@@ -11,7 +11,7 @@
 | Деплой | minikube (локально) или Яндекс Облако (опционально) |
 | Очереди | RabbitMQ + MassTransit |
 | Конфигурация | env-переменные, секреты вне репозитория |
-| Логи | Serilog → stdout (JSON) → ELK |
+| Логи | Serilog → stdout (JSON) → Vector → VictoriaLogs ([ADR-007](adr/infra/007-logging.md), вместо ELK по согласованию с курсом) |
 | Метрики | Prometheus (`/metrics`) |
 | Трассировки | OpenTelemetry → Jaeger |
 | CI/CD | GitHub Actions / GitLab CI (`build, test, lint, docker, deploy`) |
@@ -55,7 +55,7 @@
 | Канал | Требование |
 |---|---|
 | Метрики | HTTP duration, success / error, queue lengths, job durations, кастомные (`tasks_pending_total`) |
-| Логи | Уровни, `correlationId`, `traceId`; ELK-конфигурация в отчёте |
+| Логи | Уровни, `correlationId`, `traceId`; конфигурация сбора логов в отчёте |
 | Трассировки | Propagation через HTTP, RabbitMQ, SignalR; пример трассы `WebAPI → Worker → DB` |
 
 ## 7. CI/CD
