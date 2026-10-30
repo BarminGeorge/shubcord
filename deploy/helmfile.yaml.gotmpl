@@ -12,6 +12,10 @@ repositories:
   - name: vector
     url: https://helm.vector.dev
 
+helmDefaults:
+  wait: true
+  timeout: 300
+
 releases:
   - name: traefik
     namespace: traefik
@@ -21,8 +25,6 @@ releases:
       tier: cluster
     values:
       - cluster/traefik-values.yaml
-    wait: true
-    timeout: 300
 
   - name: victoria-logs
     namespace: logging
@@ -32,8 +34,6 @@ releases:
       tier: cluster
     values:
       - cluster/victoria-logs-values.yaml
-    wait: true
-    timeout: 300
 
   - name: vector
     namespace: logging
@@ -45,8 +45,6 @@ releases:
       - logging/victoria-logs
     values:
       - cluster/vector-values.yaml
-    wait: true
-    timeout: 300
 
   - name: infra
     namespace: shubcord-{{ .Environment.Name }}
@@ -55,8 +53,6 @@ releases:
       tier: app
     values:
       - values/{{ .Environment.Name }}.yaml
-    wait: true
-    timeout: 300
 
   - name: app
     namespace: shubcord-{{ .Environment.Name }}
@@ -70,5 +66,4 @@ releases:
     setString:
       - name: image.tag
         value: {{ env "IMAGE_TAG" | quote }}
-    wait: true
     timeout: 600
