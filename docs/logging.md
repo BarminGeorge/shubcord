@@ -1,6 +1,6 @@
 # Логи
 
-Vector собирает stdout подов и отправляет в VictoriaLogs (ADR-007). Ставится в `deploy/scripts/cluster.sh`, общий на кластер, namespace `logging`.
+Vector собирает stdout подов и отправляет в VictoriaLogs (ADR-007). Ставится helmfile из `deploy/scripts/cluster.sh`, общий на кластер, namespace `logging`.
 
 ```mermaid
 flowchart LR
@@ -21,7 +21,7 @@ flowchart LR
 |---|---|
 | сборщик, разбор Serilog | `deploy/cluster/vector-values.yaml` |
 | хранение 7 дней, до 80% диска | `deploy/cluster/victoria-logs-values.yaml` |
-| версии чартов | `deploy/scripts/cluster.sh` |
+| версии чартов | `deploy/helmfile.yaml.gotmpl` |
 
 Не собираются `logging` (иначе петля из логов самого хранилища) и `kube-system` (шум).
 

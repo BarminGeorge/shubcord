@@ -1,0 +1,69 @@
+environments:
+  stage: {}
+  prod: {}
+
+---
+
+repositories:
+  - name: traefik
+    url: https://traefik.github.io/charts
+  - name: vm
+    url: https://victoriametrics.github.io/helm-charts
+  - name: vector
+    url: https://helm.vector.dev
+
+helmDefaults:
+  wait: true
+  timeout: 300
+
+releases:
+  - name: traefik
+    namespace: traefik
+    chart: traefik/traefik
+    version: 42.1.1
+    labels:
+      tier: cluster
+    values:
+      - cluster/traefik-values.yaml
+
+  - name: victoria-logs
+    namespace: logging
+    chart: vm/victoria-logs-single
+    version: 0.13.10
+    labels:
+      tier: cluster
+    values:
+      - cluster/victoria-logs-values.yaml
+
+  - name: vector
+    namespace: logging
+    chart: vector/vector
+    version: 0.60.0
+    labels:
+      tier: cluster
+    needs:
+      - logging/victoria-logs
+    values:
+      - cluster/vector-values.yaml
+
+  - name: infra
+    namespace: shubcord-{{ .Environment.Name }}
+    chart: ./charts/infra
+    labels:
+      tier: app
+    values:
+      - values/{{ .Environment.Name }}.yaml
+
+  - name: app
+    namespace: shubcord-{{ .Environment.Name }}
+    chart: ./charts/app
+    labels:
+      tier: app
+    needs:
+      - shubcord-{{ .Environment.Name }}/infra
+    values:
+      - values/{{ .Environment.Name }}.yaml
+    setString:
+      - name: image.tag
+        value: {{ env "IMAGE_TAG" | quote }}
+    timeout: 600
