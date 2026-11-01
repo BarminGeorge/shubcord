@@ -91,24 +91,30 @@ flowchart LR
 
 ## Настройка IdP
 
-Логин у пользователей появляется после создания в ZITADEL проекта и OIDC-приложения. Их заводит `idp-setup.sh` через Management API, используя PAT из Secret `iam-admin-pat` (его создаёт чарт):
+`deploy.sh` настраивает IdP сам, руками ничего заводить не нужно:
 
-```bash
-./deploy/scripts/idp-setup.sh stage
-```
+1. ставит `infra` и `idp`;
+2. `idp-setup.sh` находит или создаёт проект `shubcord` и OIDC-приложение `shubcord-web` через Management API (PAT из Secret `iam-admin-pat` создаёт чарт);
+3. если заданы `GITHUB_IDP_CLIENT_ID`/`GITHUB_IDP_CLIENT_SECRET`, `idp-github.sh` добавляет или обновляет GitHub-провайдера и включает вход через него;
+4. передаёт id проекта (`Auth__Audience`) и `clientId` в релиз `app` через переменные окружения.
 
-Скрипт идемпотентен: ищет проект `shubcord` и приложение `shubcord-web` по имени, создаёт недостающее и обновляет настройки. Приложение — публичный SPA-клиент: Authorization Code + PKCE (`authMethodType` NONE), refresh token, JWT access token, `devMode` для HTTP-редиректов. Redirect URI: `<auth-адрес окружения>/`, `<auth-адрес окружения>/auth/callback`, `http://localhost:5173/` и `http://localhost:5173/auth/callback`.
+Приложение — публичный SPA-клиент: Authorization Code + PKCE (`authMethodType` NONE), refresh token, JWT access token, `devMode` для HTTP-редиректов. Redirect URI: `<auth-адрес окружения>/`, `<auth-адрес окружения>/auth/callback`, `http://localhost:5173/` и `http://localhost:5173/auth/callback`.
 
-Скрипт печатает id проекта и `clientId` — их надо записать в `deploy/values/<env>.yaml` и перевыкатить `app`:
+Один шаг остаётся вне кластера: GitHub OAuth App создаётся в настройках GitHub на каждое окружение, callback URL — `<auth-адрес окружения>/idps/callback` (`idp-github.sh` печатает точный адрес). Client ID/secret кладутся в `deploy/.env` или в secrets CI.
 
-```yaml
-auth:
-  audience: "<id проекта>"   # Auth__Audience и aud JWT
-  clientId: "<clientId SPA>" # web-config, /config.js
-```
+Скрипты идемпотентны: находят существующие объекты и обновляют настройки, поэтому повторный `make deploy` безопасен. Посмотреть id без выкатки: `./deploy/scripts/idp-setup.sh stage` (без `--export` печатает готовый блок values).
 
-В ZITADEL `aud` не содержит проект по умолчанию: SPA запрашивает scope `urn:zitadel:iam:org:project:id:{projectId}:aud` (см. `docs/auth/api.md`). Id ZITADEL-объектов уникальны для каждого инстанса, поэтому dev/stage/prod их хранят в своих values.
+В ZITADEL `aud` не содержит проект по умолчанию: SPA запрашивает scope `urn:zitadel:iam:org:project:id:{projectId}:aud` (см. `docs/auth/api.md`). Id ZITADEL-объектов уникальны для каждого инстанса, поэтому в git их не храним: `deploy.sh` получает их из живого IdP.
 
+## Секреты
+
+| Что | Локально | CI/CD |
+|---|---|---|
+| пароли БД, RabbitMQ, `InternalApi__Key`, masterkey и пароль админа ZITADEL | генерирует `secrets.sh` при первом запуске и хранит в кластере | те же скрипты; значения бэкапятся в менеджер секретов |
+| GitHub OAuth App (`GITHUB_IDP_CLIENT_ID`, `GITHUB_IDP_CLIENT_SECRET`) | `deploy/.env` (в `.gitignore`, шаблон — `deploy/.env.example`) | GitHub Environment secrets, они же env-переменные джобы |
+| `ghcr` (приватные образы) | `kubectl create secret docker-registry` с PAT | `GITHUB_TOKEN` с `read:packages` |
+
+`deploy.sh` и `idp-github.sh` подхватывают `deploy/.env` автоматически; в CI файла нет — переменные приходят из secrets. Случайно сгенерированные пароли не перегенерируются: `secrets.sh` пропускает существующие Secret, а ZITADEL masterkey менять нельзя.
 
 ## Окружения
 
@@ -144,10 +150,11 @@ helm plugin install https://github.com/databus23/helm-diff --verify=false
 ```
 
 ```bash
+cp deploy/.env.example deploy/.env   # GitHub OAuth App, см. «Секреты»
 make up                # minikube с Calico, Traefik, логи, секреты, выкатка stage
-make open              # localhost:8080, держит терминал
+make open              # localhost:8000, держит терминал
 make logs              # UI логов localhost:9428/select/vmui
-curl stage.shubcord.localhost:8080/api/test
+curl stage.shubcord.localhost:8000/api/test
 ```
 
 `make deploy` перевыкатывает после правок чартов, `make deploy ENV=prod` выкатывает prod. Посмотреть, что изменится в кластере, без выкатки: `helmfile -f deploy/helmfile.yaml.gotmpl -e stage -l tier=app diff`.

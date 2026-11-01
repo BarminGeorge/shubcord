@@ -13,7 +13,7 @@ deploy:
 	deploy/scripts/deploy.sh $(ENV)
 
 open:
-	kubectl -n traefik port-forward svc/traefik 8080:80
+	kubectl -n traefik port-forward svc/traefik 8000:80
 
 logs:
 	@echo "http://localhost:9428/select/vmui"
