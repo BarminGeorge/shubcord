@@ -1,5 +1,14 @@
 domain: shubcord.localhost
 
+# порт гейтвея, на котором доступен auth.<domain>
+idpPort: 8000
+
+# ZITADEL: id проекта (аудитория JWT) и OIDC-приложения SPA
+# заполняет idp-setup.sh, см. docs/deploy.md
+auth:
+  audience: ""
+  clientId: ""
+
 image:
   repository: ghcr.io/barmingeorge/shubcord
   tag: ""
@@ -26,7 +35,3 @@ services:
     replicas: 1
     service: true
     webConfig: true
-  idp:
-    replicas: 1
-    service: true
-    image: traefik/whoami:v1.12.0

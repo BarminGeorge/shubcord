@@ -1,0 +1,83 @@
+replicaCount: 1
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 768Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  readOnlyRootFilesystem: true
+  privileged: false
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+
+zitadel:
+  masterkeySecretName: zitadel
+  configmapConfig:
+    ExternalSecure: false
+    ExternalPort: 8000
+    TLS:
+      Enabled: false
+    FirstInstance:
+      Org:
+        Human:
+          UserName: admin
+          PasswordChangeRequired: false
+
+gateway:
+  httpRoute:
+    enabled: true
+    parentRefs:
+      - name: shubcord
+        namespace: traefik
+        sectionName: web
+
+env:
+  - name: IDP_DB_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: idp-postgres
+        key: password
+  - name: ZITADEL_DATABASE_POSTGRES_DSN
+    value: postgresql://idp:$(IDP_DB_PASSWORD)@idp-postgres:5432/idp?sslmode=disable
+  - name: ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: zitadel
+        key: admin-password
+
+login:
+  service:
+    appProtocol: ""
+  resources:
+    requests:
+      cpu: 25m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+  extraVolumes:
+    - name: tmp
+      emptyDir:
+        sizeLimit: 128Mi
+  extraVolumeMounts:
+    - name: tmp
+      mountPath: /tmp
+  gateway:
+    httpRoute:
+      enabled: true
+      parentRefs:
+        - name: shubcord
+          namespace: traefik
+          sectionName: web

@@ -16,3 +16,11 @@ for name in postgres idp-postgres rabbitmq internal-api; do
     kubectl -n "$ns" create secret generic "$name" --from-literal=password="$(openssl rand -hex 16)"
   fi
 done
+
+if kubectl -n "$ns" get secret zitadel >/dev/null 2>&1; then
+  echo "secret/zitadel exists, skipped"
+else
+  kubectl -n "$ns" create secret generic zitadel \
+    --from-literal=masterkey="$(openssl rand -hex 16)" \
+    --from-literal=admin-password="$(openssl rand -base64 16)"
+fi

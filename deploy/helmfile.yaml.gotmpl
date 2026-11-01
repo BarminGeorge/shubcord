@@ -11,6 +11,8 @@ repositories:
     url: https://victoriametrics.github.io/helm-charts
   - name: vector
     url: https://helm.vector.dev
+  - name: zitadel
+    url: https://charts.zitadel.com
 
 helmDefaults:
   wait: true
@@ -54,6 +56,18 @@ releases:
     values:
       - values/{{ .Environment.Name }}.yaml
 
+  - name: idp
+    namespace: shubcord-{{ .Environment.Name }}
+    chart: zitadel/zitadel
+    version: 10.4.0
+    labels:
+      tier: app
+    needs:
+      - shubcord-{{ .Environment.Name }}/infra
+    values:
+      - zitadel/values.yaml
+      - values/{{ .Environment.Name }}.yaml
+
   - name: app
     namespace: shubcord-{{ .Environment.Name }}
     chart: ./charts/app
@@ -61,6 +75,7 @@ releases:
       tier: app
     needs:
       - shubcord-{{ .Environment.Name }}/infra
+      - shubcord-{{ .Environment.Name }}/idp
     values:
       - values/{{ .Environment.Name }}.yaml
     setString:

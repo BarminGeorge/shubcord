@@ -7,7 +7,7 @@ helmfile="$(dirname "$0")/../helmfile.yaml.gotmpl"
 
 rendered="$(helmfile -f "$helmfile" -e "$env" -l name=app template)"
 
-required=(postgres idp-postgres rabbitmq internal-api)
+required=(postgres idp-postgres rabbitmq internal-api zitadel)
 if grep 'image: ghcr.io/' >/dev/null <<<"$rendered"; then
   required+=(ghcr)
 fi

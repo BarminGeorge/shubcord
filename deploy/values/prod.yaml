@@ -1,6 +1,15 @@
 domain: shubcord.localhost
 storage: 5Gi
 
+# заполняет idp-setup.sh, см. docs/deploy.md
+auth:
+  audience: ""
+  clientId: ""
+
+zitadel:
+  configmapConfig:
+    ExternalDomain: auth.shubcord.localhost
+
 services:
   app:
     replicas: 2

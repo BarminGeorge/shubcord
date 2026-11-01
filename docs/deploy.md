@@ -1,6 +1,6 @@
 # Deploy
 
-Манифесты k8s: Helm-чарты `deploy/charts/infra` и `deploy/charts/app`, окружения в `deploy/values/<env>.yaml` (ADR-004). Все релизы описаны в `deploy/helmfile.yaml.gotmpl` (ADR-008). Выкатка в CD: [ci-cd.md](ci-cd.md). Логи: [logging.md](logging.md).
+Манифесты k8s: Helm-чарты `deploy/charts/infra` и `deploy/charts/app`, IdP — официальный чарт отдельным релизом (ADR-007). Окружения в `deploy/values/<env>.yaml` (ADR-004). Все релизы описаны в `deploy/helmfile.yaml.gotmpl` (ADR-008). Выкатка в CD: [ci-cd.md](ci-cd.md). Логи: [logging.md](logging.md).
 
 ## Что в кластере
 
@@ -14,23 +14,25 @@ flowchart LR
 
   subgraph env[ns shubcord-stage / shubcord-prod]
     gw --> route[HTTPRoute shubcord]
-    gw --> iroute[HTTPRoute idp]
+    gw --> iroute[HTTPRoute idp-zitadel]
+    gw --> lroute[HTTPRoute idp-zitadel-login]
 
     route -->|/api| sapp[Service app]
     route -->|/hub| srt[Service realtime]
     route -->|/| sweb[Service web]
-    iroute -->|auth.*| sidp[Service idp]
+    iroute -->|auth.* /| szt[Service idp-zitadel]
+    lroute -->|auth.* /ui/v2/login| slt[Service idp-zitadel-login]
 
     sapp --> dapp[Deployment app]
     srt --> drt[Deployment realtime]
     sweb --> dweb[Deployment web]
-    sidp --> didp[Deployment idp]
     dworker[Deployment worker]
+    jinit[Jobs init/setup]
 
     dapp & dworker & job[Job migrate] --> spg[Service postgres]
     dapp & dworker & drt --> smq[Service rabbitmq]
     drt -->|internal API| sapp
-    didp --> sidppg[Service idp-postgres]
+    szt & dlt[Deployment idp-zitadel-login] & jinit --> sidppg[Service idp-postgres]
 
     spg --> stpg[StatefulSet postgres] --> pvcpg[(PVC)]
     smq --> stmq[StatefulSet rabbitmq] --> pvcmq[(PVC)]
@@ -47,16 +49,25 @@ flowchart LR
 | Secret `postgres` | postgres, app, worker, migrate |
 | Secret `rabbitmq` | rabbitmq, app, worker, realtime |
 | Secret `internal-api` | app, realtime |
-| Secret `idp-postgres` | idp-postgres |
+| Secret `idp-postgres` | idp (ZITADEL) |
+| Secret `zitadel` | idp: masterkey шифрования, пароль админа `admin@zitadel.localhost` |
 | Secret `ghcr` | все наши поды (скачать образ) |
+
+Masterkey ZITADEL шифрует данные в его БД. Он генерируется один раз
+(`secrets.sh`), создаёт секрет и **должен оставаться прежним навсегда**:
+смена — потеря пользователей и сессий. Значения секрета сразу после
+создания переносятся в менеджер секретов.
 
 | Что | Объект | Почему |
 |---|---|---|
-| `app`, `worker`, `web`, `idp` | Deployment | нет своих данных, обновление без простоя |
+| `app`, `worker`, `web` | Deployment | нет своих данных, обновление без простоя |
 | `realtime` | Deployment, 1 реплика, `Recreate` | ticket в памяти пода (ADR-006) |
 | БД и очередь | StatefulSet + PVC | постоянное имя и свой диск |
 | конфиг auth, фронта | ConfigMap + `checksum/config` на подах | изменился конфиг, поды перезапустились |
 | пароли | Secret | не в git |
+
+Zitadel и login — поды официального чарта (`app.kubernetes.io/name: zitadel`
+и `zitadel-login`): NetworkPolicies и маршруты видят их по этим лейблам.
 
 Gateway принимает маршруты только из namespace с меткой `shubcord.io/gateway: "true"`. В namespace включён `pod-security: restricted`: поды только не от root. Namespace и метки создаёт `secrets.sh`: Helm ставит релиз в уже существующий namespace.
 
@@ -64,18 +75,40 @@ Gateway принимает маршруты только из namespace с ме�
 
 ## Выкатка
 
-`deploy.sh` проверяет секреты и ставит через helmfile два релиза (метка `tier: app`) в namespace окружения:
+`deploy.sh` проверяет секреты и ставит через helmfile три релиза (метка `tier: app`) в namespace окружения:
 
 ```mermaid
 flowchart LR
-  infra[релиз infra<br/>БД, очередь, сеть<br/>--wait] --> migrate[hook pre-upgrade<br/>Job migrate]
+  infra[релиз infra<br/>БД, очередь, сеть<br/>--wait<br/>needs: infra] --> idp[релиз idp<br/>официальный чарт zitadel<br/>init/setup джобы]
+  idp --> migrate[hook pre-upgrade<br/>Job migrate]
   migrate -->|успех| app[релиз app<br/>сервисы, маршруты]
   migrate -->|ошибка| stop([релиз failed,<br/>сервисы не тронуты])
 ```
 
-Сервисы описаны одним шаблоном `charts/app/templates/services.yaml`, отличия в `services` в `charts/app/values.yaml`. Новый сервис добавляется записью там.
+Сервисы описаны одним шаблоном `charts/app/templates/services.yaml`, отличия в `services` в `charts/app/values.yaml`. Новый сервис добавляется записью там. Значения релиза idp: общие в `deploy/zitadel/values.yaml`, окружение в `deploy/values/<env>.yaml` (`zitadel.configmapConfig.ExternalDomain`). Версия чарта pinned в `helmfile.yaml.gotmpl`.
 
-Откат: `helm -n shubcord-<env> rollback app`.
+Откат: `helm -n shubcord-<env> rollback <релиз>`.
+
+## Настройка IdP
+
+Логин у пользователей появляется после создания в ZITADEL проекта и OIDC-приложения. Их заводит `idp-setup.sh` через Management API, используя PAT из Secret `iam-admin-pat` (его создаёт чарт):
+
+```bash
+./deploy/scripts/idp-setup.sh stage
+```
+
+Скрипт идемпотентен: ищет проект `shubcord` и приложение `shubcord-web` по имени, создаёт недостающее и обновляет настройки. Приложение — публичный SPA-клиент: Authorization Code + PKCE (`authMethodType` NONE), refresh token, JWT access token, `devMode` для HTTP-редиректов. Redirect URI: `<auth-адрес окружения>/`, `<auth-адрес окружения>/auth/callback`, `http://localhost:5173/` и `http://localhost:5173/auth/callback`.
+
+Скрипт печатает id проекта и `clientId` — их надо записать в `deploy/values/<env>.yaml` и перевыкатить `app`:
+
+```yaml
+auth:
+  audience: "<id проекта>"   # Auth__Audience и aud JWT
+  clientId: "<clientId SPA>" # web-config, /config.js
+```
+
+В ZITADEL `aud` не содержит проект по умолчанию: SPA запрашивает scope `urn:zitadel:iam:org:project:id:{projectId}:aud` (см. `docs/auth/api.md`). Id ZITADEL-объектов уникальны для каждого инстанса, поэтому dev/stage/prod их хранят в своих values.
+
 
 ## Окружения
 
@@ -99,7 +132,7 @@ flowchart LR
 | миграции | `/app/efbundle` в образе `app` |
 | фронт | конфиг из `/config.js`, nginx пишет pid и temp только в `/tmp` (как nginx-unprivileged) |
 
-На `idp` контракт не распространяется: заглушка в `services`, заменяется чартом выбранного IdP (ADR-003).
+На Zitadel контракт не распространяется: его ставит официальный чарт, вход — `admin@zitadel.localhost`, Routes `auth.*` создаёт релиз idp.
 
 ## Локальный запуск
 

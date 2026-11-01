@@ -1,1 +1,9 @@
 domain: stage.shubcord.localhost
+
+auth:
+  audience: "397665377175207986"
+  clientId: "397665377594703922"
+
+zitadel:
+  configmapConfig:
+    ExternalDomain: auth.stage.shubcord.localhost
