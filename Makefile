@@ -1,6 +1,9 @@
 ENV ?= stage
+IDP_HOST = $(if $(filter stage,$(ENV)),auth.stage.shubcord.localhost,auth.shubcord.localhost)
 
-.PHONY: up cluster deploy open logs
+include deploy/scripts/windows-bash.sh
+
+.PHONY: up cluster deploy open logs idp down destroy
 
 up: cluster deploy
 
@@ -18,3 +21,16 @@ open:
 logs:
 	@echo "http://localhost:9428/select/vmui"
 	kubectl -n logging port-forward svc/victoria-logs 9428:9428
+
+idp:
+	@echo "ZITADEL console: http://$(IDP_HOST):8000/ui/console"
+	@echo "login admin@zitadel.localhost, password: kubectl -n shubcord-$(ENV) get secret zitadel -o jsonpath='{.data.admin-password}' | base64 -d"
+	kubectl -n traefik port-forward svc/traefik 8000:80
+
+down:
+	@echo "stopping minikube cluster, data and image cache are kept"
+	minikube stop
+
+destroy:
+	@echo "deleting minikube cluster with all secrets and data"
+	minikube delete

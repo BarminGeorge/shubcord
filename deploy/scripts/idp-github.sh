@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Подключает GitHub как внешний identity provider ZITADEL и разрешает вход
-# через него. Нужны GITHUB_IDP_CLIENT_ID и GITHUB_IDP_CLIENT_SECRET.
+# через него. Нужны GITHUB_IDP_CLIENT_ID_<ENV> и GITHUB_IDP_CLIENT_SECRET_<ENV>
+# (отдельный GitHub OAuth App на каждое окружение).
 set -euo pipefail
 
 env="${1:?usage: $0 <stage|prod>}"
@@ -15,13 +16,17 @@ if [ -f "$root/deploy/.env" ]; then
     set +a
 fi
 
-: "${GITHUB_IDP_CLIENT_ID:?set GITHUB_IDP_CLIENT_ID (GitHub OAuth App client id)}"
-: "${GITHUB_IDP_CLIENT_SECRET:?set GITHUB_IDP_CLIENT_SECRET (GitHub OAuth App secret)}"
+idp_github_creds "$env"
+GITHUB_IDP_CLIENT_ID="$IDP_GH_CLIENT_ID"
+GITHUB_IDP_CLIENT_SECRET="$IDP_GH_CLIENT_SECRET"
+
+: "${GITHUB_IDP_CLIENT_ID:?set $IDP_GH_ID_VAR (GitHub OAuth App client id)}"
+: "${GITHUB_IDP_CLIENT_SECRET:?set $IDP_GH_SECRET_VAR (GitHub OAuth App secret)}"
 
 idp_init "$env"
 
 callback="$IDP_AUTHORITY/idps/callback"
-body="$(python3 - "$GITHUB_IDP_CLIENT_ID" "$GITHUB_IDP_CLIENT_SECRET" <<'PY'
+body="$(idp_python - "$GITHUB_IDP_CLIENT_ID" "$GITHUB_IDP_CLIENT_SECRET" <<'PY'
 import json, sys
 print(json.dumps({
     "name": "GitHub",
@@ -33,20 +38,20 @@ PY
 )"
 
 idp_id="$(idp_api POST /admin/v1/idps/templates/_search '{}' \
-    | python3 -c 'import json,sys
+    | idp_python -c 'import json,sys
 r=[p for p in json.load(sys.stdin).get("result",[]) if p.get("type")=="PROVIDER_TYPE_GITHUB"]
 print(r[0]["id"] if r else "")')"
 
 if [ -z "$idp_id" ]; then
     idp_id="$(idp_api POST /admin/v1/idps/github "$body" \
-        | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+        | idp_python -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
     echo "created GitHub provider: $idp_id" >&2
 else
     idp_api PUT "/admin/v1/idps/github/$idp_id" "$body" >/dev/null
     echo "updated GitHub provider: $idp_id" >&2
 fi
 
-policy_body="$(idp_api GET /admin/v1/policies/login | python3 -c '
+policy_body="$(idp_api GET /admin/v1/policies/login | idp_python -c '
 import json, sys
 p = json.load(sys.stdin)["policy"]
 p.pop("details", None)
@@ -60,7 +65,7 @@ idp_api PUT /admin/v1/policies/login "$policy_body" >/dev/null
 echo "login policy: only external IdP for users, registration off" >&2
 
 linked="$(idp_api POST /admin/v1/policies/login/idps/_search '{"queries":[]}' \
-    | python3 -c 'import json,sys
+    | idp_python -c 'import json,sys
 r=[l for l in json.load(sys.stdin).get("result",[]) if l.get("idpId")==sys.argv[1]]
 print("yes" if r else "")' "$idp_id")"
 

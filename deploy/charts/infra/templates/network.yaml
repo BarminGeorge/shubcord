@@ -167,12 +167,16 @@ spec:
       app.kubernetes.io/name: zitadel
   policyTypes: [Egress]
   egress:
-    # внешние identity providers (GitHub) и Kubernetes API для setup-джобы
+    # внешние identity providers (GitHub) и Kubernetes API для setup-джобы.
+    # Политика видит порт после DNAT: у minikube apiserver отвечает на 8443,
+    # у k3s — 6443, у облачных — 443.
     - ports:
         - protocol: TCP
           port: 443
         - protocol: TCP
           port: 6443
+        - protocol: TCP
+          port: 8443
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

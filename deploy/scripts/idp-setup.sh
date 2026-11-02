@@ -36,21 +36,21 @@ JSON
 
 project_id="$(idp_api POST /management/v1/projects/_search \
     '{"queries":[{"nameQuery":{"name":"shubcord","method":"TEXT_QUERY_METHOD_EQUALS"}}]}' \
-    | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r[0]["id"] if r else "")')"
+    | idp_python -c 'import json,sys; r=json.load(sys.stdin).get("result",[]); print(r[0]["id"] if r else "")')"
 
 if [ -z "$project_id" ]; then
     project_id="$(idp_api POST /management/v1/projects '{"name":"shubcord"}' \
-        | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+        | idp_python -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
     echo "created project shubcord: $project_id" >&2
 fi
 
 app_id="$(idp_api POST "/management/v1/projects/$project_id/apps/_search" \
     '{"queries":[{"nameQuery":{"name":"shubcord-web","method":"TEXT_QUERY_METHOD_EQUALS"}}]}' \
-    | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r[0]["id"] if r else "")')"
+    | idp_python -c 'import json,sys; r=json.load(sys.stdin).get("result",[]); print(r[0]["id"] if r else "")')"
 
 if [ -z "$app_id" ]; then
     app_id="$(idp_api POST "/management/v1/projects/$project_id/apps/oidc" "$app_body" \
-        | python3 -c 'import json,sys; print(json.load(sys.stdin)["appId"])')"
+        | idp_python -c 'import json,sys; print(json.load(sys.stdin)["appId"])')"
     echo "created app shubcord-web: $app_id" >&2
 else
     idp_api PUT "/management/v1/projects/$project_id/apps/oidc/$app_id" "$app_body" >/dev/null
@@ -58,7 +58,7 @@ else
 fi
 
 client_id="$(idp_api GET "/management/v1/projects/$project_id/apps/$app_id" \
-    | python3 -c 'import json,sys; print(json.load(sys.stdin)["app"]["oidcConfig"]["clientId"])')"
+    | idp_python -c 'import json,sys; print(json.load(sys.stdin)["app"]["oidcConfig"]["clientId"])')"
 
 if [ "$mode" = "--export" ]; then
     printf 'IDP_AUDIENCE=%q\nIDP_CLIENT_ID=%q\n' "$project_id" "$client_id"

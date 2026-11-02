@@ -91,16 +91,16 @@ flowchart LR
 
 ## Настройка IdP
 
-`deploy.sh` настраивает IdP сам, руками ничего заводить не нужно:
+Устройство ZITADEL, консоль, секреты и типовые задачи — [auth/zitadel.md](auth/zitadel.md). `deploy.sh` настраивает IdP сам, руками ничего заводить не нужно:
 
 1. ставит `infra` и `idp`;
 2. `idp-setup.sh` находит или создаёт проект `shubcord` и OIDC-приложение `shubcord-web` через Management API (PAT из Secret `iam-admin-pat` создаёт чарт);
-3. если заданы `GITHUB_IDP_CLIENT_ID`/`GITHUB_IDP_CLIENT_SECRET`, `idp-github.sh` добавляет или обновляет GitHub-провайдера и включает вход через него;
+3. если заданы `GITHUB_IDP_CLIENT_ID_<ENV>`/`GITHUB_IDP_CLIENT_SECRET_<ENV>` (`STAGE`/`PROD`), `idp-github.sh` добавляет или обновляет GitHub-провайдера и включает вход через него;
 4. передаёт id проекта (`Auth__Audience`) и `clientId` в релиз `app` через переменные окружения.
 
 Приложение — публичный SPA-клиент: Authorization Code + PKCE (`authMethodType` NONE), refresh token, JWT access token, `devMode` для HTTP-редиректов. Redirect URI: `<auth-адрес окружения>/`, `<auth-адрес окружения>/auth/callback`, `http://localhost:5173/` и `http://localhost:5173/auth/callback`.
 
-Один шаг остаётся вне кластера: GitHub OAuth App создаётся в настройках GitHub на каждое окружение, callback URL — `<auth-адрес окружения>/idps/callback` (`idp-github.sh` печатает точный адрес). Client ID/secret кладутся в `deploy/.env` или в secrets CI.
+Один шаг остаётся вне кластера: на каждое окружение создаётся свой GitHub OAuth App в настройках GitHub, callback URL — `<auth-адрес окружения>/idps/callback` (`idp-github.sh` печатает точный адрес). Client ID/secret кладутся в `deploy/.env` или в secrets CI с суффиксом окружения (`..._STAGE`, `..._PROD`).
 
 Скрипты идемпотентны: находят существующие объекты и обновляют настройки, поэтому повторный `make deploy` безопасен. Посмотреть id без выкатки: `./deploy/scripts/idp-setup.sh stage` (без `--export` печатает готовый блок values).
 
@@ -111,7 +111,7 @@ flowchart LR
 | Что | Локально | CI/CD |
 |---|---|---|
 | пароли БД, RabbitMQ, `InternalApi__Key`, masterkey и пароль админа ZITADEL | генерирует `secrets.sh` при первом запуске и хранит в кластере | те же скрипты; значения бэкапятся в менеджер секретов |
-| GitHub OAuth App (`GITHUB_IDP_CLIENT_ID`, `GITHUB_IDP_CLIENT_SECRET`) | `deploy/.env` (в `.gitignore`, шаблон — `deploy/.env.example`) | GitHub Environment secrets, они же env-переменные джобы |
+| GitHub OAuth App (`GITHUB_IDP_CLIENT_ID_STAGE`/`..._SECRET_STAGE`, `..._PROD`) | `deploy/.env` (в `.gitignore`, шаблон — `deploy/.env.example`) | GitHub Environment secrets: в окружении stage — `..._STAGE`, в prod — `..._PROD` |
 | `ghcr` (приватные образы) | `kubectl create secret docker-registry` с PAT | `GITHUB_TOKEN` с `read:packages` |
 
 `deploy.sh` и `idp-github.sh` подхватывают `deploy/.env` автоматически; в CI файла нет — переменные приходят из secrets. Случайно сгенерированные пароли не перегенерируются: `secrets.sh` пропускает существующие Secret, а ZITADEL masterkey менять нельзя.
@@ -153,7 +153,10 @@ helm plugin install https://github.com/databus23/helm-diff --verify=false
 cp deploy/.env.example deploy/.env   # GitHub OAuth App, см. «Секреты»
 make up                # minikube с Calico, Traefik, логи, секреты, выкатка stage
 make open              # localhost:8000, держит терминал
+make idp               # консоль ZITADEL: localhost:8000/ui/console
 make logs              # UI логов localhost:9428/select/vmui
+make down              # остановить кластер: данные, секреты и кэш образов сохраняются
+make destroy           # удалить кластер вместе с секретами и данными
 curl stage.shubcord.localhost:8000/api/test
 ```
 

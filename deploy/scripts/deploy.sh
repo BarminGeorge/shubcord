@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Выкатывает окружение: infra, IdP, настройки IdP, app.
-# GITHUB_IDP_CLIENT_ID/GITHUB_IDP_CLIENT_SECRET можно задать в .env или CI.
+# GITHUB_IDP_CLIENT_ID_<ENV>/GITHUB_IDP_CLIENT_SECRET_<ENV> можно задать в .env или CI.
 set -euo pipefail
 
 env="${1:?usage: $0 stage|prod}"
@@ -8,6 +8,9 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 helmfile_file="$root/deploy/helmfile.yaml.gotmpl"
 scripts="$root/deploy/scripts"
 ns="shubcord-$env"
+
+# shellcheck source=idp-lib.sh
+. "$scripts/idp-lib.sh"
 
 if [ -f "$root/deploy/.env" ]; then
     set -a
@@ -32,13 +35,15 @@ done
 helmfile -f "$helmfile_file" -e "$env" -l name=infra sync
 helmfile -f "$helmfile_file" -e "$env" -l name=idp sync
 
-eval "$("$scripts/idp-setup.sh" "$env" --export)"
+setup_out="$("$scripts/idp-setup.sh" "$env" --export)"
+eval "$setup_out"
 export IDP_AUDIENCE IDP_CLIENT_ID
 
-if [ -n "${GITHUB_IDP_CLIENT_ID:-}" ] && [ -n "${GITHUB_IDP_CLIENT_SECRET:-}" ]; then
+idp_github_creds "$env"
+if [ -n "$IDP_GH_CLIENT_ID" ] && [ -n "$IDP_GH_CLIENT_SECRET" ]; then
     "$scripts/idp-github.sh" "$env"
 else
-    echo "skip GitHub IdP: GITHUB_IDP_CLIENT_ID/GITHUB_IDP_CLIENT_SECRET not set (see docs/deploy.md)" >&2
+    echo "skip GitHub IdP: $IDP_GH_ID_VAR/$IDP_GH_SECRET_VAR not set (see docs/deploy.md)" >&2
 fi
 
 if ! helmfile -f "$helmfile_file" -e "$env" -l name=app sync; then
