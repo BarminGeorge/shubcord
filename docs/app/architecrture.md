@@ -7,7 +7,7 @@
 | **app.Domain** | - | Бизнес-сущности, их правила, права доступа, ошибки и доменные события. |
 | **app.Application** | `app.Domain` | Пользовательские сценарии |
 | **app.Infrastructure** | `app.Application`, `app.Domain` | Реализация репозиториев для PostgreSQL, маппинги таблиц, миграции, хранение событий в transactional outbox и публикация в RabbitMQ. |
-| **app.WebAPI** | `app.Application`, `app.Infrastructure` | Публичный REST API (`/api/v1`) и внутренний API (`/internal/v1`). |
+| **app.WebAPI** | `app.Application`, `app.Domain` | Публичный REST API (`/api/v1`) и внутренний API (`/internal/v1`). |
 
 
 ## 2. Обобщенная схема запроса
@@ -158,3 +158,20 @@ sequenceDiagram
 | `IUnitOfWork` | `Application` | Транзакция для Outbox в БД | `SaveChangesAsync(ct)` | `AppDbContext` в `Infrastructure` |
 | `ICurrentUser` | `Application` | Предоставление идентификатора и контекста текущего пользователя прикладным сценариям | <ul><li>`UserId { get; }`</li><li>`Issuer { get; }`</li><li>`Subject { get; }`</li><li>`IsAuthenticated { get; }`</li></ul> | `HttpCurrentUser` в `WebAPI` через доступ к `IHttpContextAccessor` |
 | `IInternalUserService` | `Application` | Выполнение служебных сценариев для внутренних вызовов от realtime | <ul><li>`ResolveUserAsync(issuer, subject, ct)`</li><li>`GetMemberStatusAsync(serverId, userId, ct)`</li></ul> | `InternalUserService` в `Application` (запросы через `AppDbContext`) |
+
+## 4. Обработка ошибок
+Обработка ошибок происходит на 3-х уровнях:
+
+1. **Валидация запросов:**
+* **Что делает:** Проверяет корректность типов, форматов, обязательных полей и граничных значений DTO. В случае ошибки возвращает **400 Bad Request** клиенту, не вызывая бизнес-логику.
+* **Реализация:** FluentValidation (adr-009)
+
+
+2. **Ожидаемые бизнес-ошибки через паттерн `Result`:**
+* **Что делает:** Результат операции передается в объекте `Result`. В случае возникновении ошибки сохраняет информацию о ней в этом объекте, не выбрасывая исключение. `Result` маппится в HTTP ответ.
+* **Реализация:** Ardalis.Result (adr-010)
+
+
+3. **Глобальный перехват исключение:**
+* **Что делает:** Перехватывает все необработанные исключения и возвращает клиенту **500 Internal Server Error**
+* **Реализация:** IExceptionHandler
