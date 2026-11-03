@@ -31,7 +31,7 @@ flowchart LR
 | PAT | Personal Access Token — токен service account для Management/Admin API. |
 | Console | Веб-админка ZITADEL (`/ui/console`). |
 | Masterkey | Ключ шифрования данных в БД ZITADEL. Менять нельзя: потеря = потеря пользователей и сессий. |
-| ExternalDomain / ExternalPort | Публичный адрес и порт, из них складываются issuer и `redirect_uri`. У нас `auth.<домен>:8000`. |
+| ExternalDomain / ExternalPort | Публичный адрес и порт issuer'а. У нас `auth.<домен>:8000`; `redirect_uri` — адрес SPA `<домен>:8000`. |
 
 ## Что создаётся и как
 

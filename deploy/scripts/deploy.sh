@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Выкатывает окружение: infra, IdP, настройки IdP, app.
-# GITHUB_IDP_CLIENT_ID_<ENV>/GITHUB_IDP_CLIENT_SECRET_<ENV> можно задать в .env или CI.
 set -euo pipefail
 
 env="${1:?usage: $0 stage|prod}"

@@ -84,7 +84,6 @@ releases:
     setString:
       - name: image.tag
         value: {{ env "IMAGE_TAG" | quote }}
-      # id ZITADEL узнаёт deploy.sh после idp-setup.sh
       - name: auth.audience
         value: {{ env "IDP_AUDIENCE" | quote }}
       - name: auth.clientId

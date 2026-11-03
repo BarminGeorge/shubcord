@@ -4,6 +4,10 @@ providers:
   kubernetesIngress:
     enabled: false
 
+ports:
+  web:
+    exposedPort: 8000
+
 gateway:
   name: shubcord
   listeners:

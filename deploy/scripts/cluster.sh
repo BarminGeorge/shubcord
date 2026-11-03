@@ -10,4 +10,34 @@ kubectl apply --server-side \
 
 helmfile -f deploy/helmfile.yaml.gotmpl -l tier=cluster sync
 
+. deploy/scripts/idp-lib.sh
+
+rules=()
+for file in deploy/values/*.yaml; do
+    domain="$(sed -n 's/^domain: *//p' "$file" | tr -d '\r' | head -1)"
+    [ -n "$domain" ] && rules+=("    rewrite name auth.$domain traefik.traefik.svc.cluster.local")
+done
+
+corefile="$(kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}' | tr -d '\r')"
+missing=()
+for rule in "${rules[@]}"; do
+    grep -Fq "${rule#    }" <<<"$corefile" || missing+=("$rule")
+done
+
+if [ ${#missing[@]} -gt 0 ]; then
+    patched="$(printf '%s' "$corefile" | idp_python -c '
+import sys
+lines = sys.stdin.read().splitlines()
+anchor = next((i for i, line in enumerate(lines) if line.strip().startswith("kubernetes ")), None)
+if anchor is None:
+    anchor = next((i for i, line in enumerate(lines) if line.strip() == "}"), len(lines))
+lines[anchor:anchor] = sys.argv[1:]
+print("\n".join(lines))
+' "${missing[@]}")"
+    patch="$(idp_python -c 'import json,sys; print(json.dumps({"data":{"Corefile":sys.argv[1]}}))' "$patched")"
+    kubectl -n kube-system patch configmap coredns --type merge -p "$patch"
+    kubectl -n kube-system rollout restart deployment/coredns
+    kubectl -n kube-system rollout status deployment/coredns --timeout=120s
+fi
+
 kubectl wait --for=condition=Programmed gateway/shubcord -n traefik --timeout=60s

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Подключает GitHub как внешний identity provider ZITADEL и разрешает вход
-# через него. Нужны GITHUB_IDP_CLIENT_ID_<ENV> и GITHUB_IDP_CLIENT_SECRET_<ENV>
-# (отдельный GitHub OAuth App на каждое окружение).
 set -euo pipefail
 
 env="${1:?usage: $0 <stage|prod>}"
@@ -56,7 +53,6 @@ import json, sys
 p = json.load(sys.stdin)["policy"]
 p.pop("details", None)
 p.pop("isDefault", None)
-# служебный админ входит по паролю, регистрация и локальные пароли для пользователей не нужны
 p["allowUsernamePassword"] = True
 p["allowRegister"] = False
 p["allowExternalIdp"] = True

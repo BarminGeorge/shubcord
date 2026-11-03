@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Создаёт в ZITADEL проект и OIDC-приложение SPA (redirect URI, PKCE), если их
-# ещё нет. Печатает id для deploy.sh (--export) или подсказку для values.
 set -euo pipefail
 
 env="${1:?usage: $0 <stage|prod> [--export]}"
@@ -14,13 +12,13 @@ app_body="$(cat <<JSON
 {
   "name": "shubcord-web",
   "redirectUris": [
-    "$IDP_AUTHORITY/",
-    "$IDP_AUTHORITY/auth/callback",
+    "$IDP_WEB/",
+    "$IDP_WEB/auth/callback",
     "http://localhost:5173/",
     "http://localhost:5173/auth/callback"
   ],
   "postLogoutRedirectUris": [
-    "$IDP_AUTHORITY/",
+    "$IDP_WEB/",
     "http://localhost:5173/"
   ],
   "responseTypes": ["OIDC_RESPONSE_TYPE_CODE"],
@@ -68,7 +66,7 @@ auth:
   audience: "$project_id"
   clientId: "$client_id"
 
-# redirect URIs: $IDP_AUTHORITY/, $IDP_AUTHORITY/auth/callback,
+# redirect URIs: $IDP_WEB/, $IDP_WEB/auth/callback,
 #                http://localhost:5173/, http://localhost:5173/auth/callback
 EOF
 fi

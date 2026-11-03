@@ -1,5 +1,3 @@
-# Windows bootstrap: найти Git Bash/MSYS2 и включить его
-# как SHELL для рецептов, плюс дотянуть его утилиты в PATH.
 ifeq ($(OS),Windows_NT)
   BASH := $(wildcard C:/PROGRA~1/Git/bin/bash.exe)
   ifeq ($(BASH),)

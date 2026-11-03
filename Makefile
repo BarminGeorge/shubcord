@@ -16,7 +16,7 @@ deploy:
 	deploy/scripts/deploy.sh $(ENV)
 
 open:
-	kubectl -n traefik port-forward svc/traefik 8000:80
+	kubectl -n traefik port-forward svc/traefik 8000:8000
 
 logs:
 	@echo "http://localhost:9428/select/vmui"
@@ -25,7 +25,7 @@ logs:
 idp:
 	@echo "ZITADEL console: http://$(IDP_HOST):8000/ui/console"
 	@echo "login admin@zitadel.localhost, password: kubectl -n shubcord-$(ENV) get secret zitadel -o jsonpath='{.data.admin-password}' | base64 -d"
-	kubectl -n traefik port-forward svc/traefik 8000:80
+	kubectl -n traefik port-forward svc/traefik 8000:8000
 
 down:
 	@echo "stopping minikube cluster, data and image cache are kept"

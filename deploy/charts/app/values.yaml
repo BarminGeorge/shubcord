@@ -1,10 +1,6 @@
 domain: shubcord.localhost
-
-# порт гейтвея, на котором доступен auth.<domain>
 idpPort: 8000
 
-# ZITADEL: id проекта (аудитория JWT) и OIDC-приложения SPA.
-# deploy.sh переопределяет их значениями из idp-setup.sh.
 auth:
   audience: ""
   clientId: ""

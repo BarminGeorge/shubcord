@@ -107,7 +107,6 @@ spec:
       app.kubernetes.io/name: zitadel
   policyTypes: [Ingress]
   ingress:
-    # login UI проверяет готовность Zitadel перед стартом
     - from:
         - podSelector:
             matchLabels:

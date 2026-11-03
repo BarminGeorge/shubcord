@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Общая часть скриптов настройки ZITADEL: окружение, port-forward, API.
 
 # python3 на Linux, python/py на Windows. tr убирает CR из вывода Windows-python.
 idp_python() {
@@ -17,7 +16,6 @@ idp_python() {
     "${py[@]}" "$@" | tr -d '\r'
 }
 
-# GitHub OAuth App свой на каждое окружение: GITHUB_IDP_CLIENT_ID_<ENV>.
 idp_github_creds() {
     local suffix
     suffix="$(printf '%s' "${1:?usage: idp_github_creds <stage|prod>}" | tr '[:lower:]' '[:upper:]')"
@@ -37,6 +35,7 @@ idp_init() {
     : "${IDP_DOMAIN:?domain not found in deploy/values/$IDP_ENV.yaml}"
     : "${IDP_PORT:?idpPort not found in deploy/charts/app/values.yaml}"
     IDP_AUTHORITY="http://auth.$IDP_DOMAIN:$IDP_PORT"
+    IDP_WEB="http://$IDP_DOMAIN:$IDP_PORT"
     IDP_BASE="http://localhost:${IDP_LOCAL_PORT:-18080}"
 
     kubectl -n "$IDP_NS" port-forward svc/idp-zitadel "${IDP_LOCAL_PORT:-18080}":8080 >/dev/null 2>&1 &

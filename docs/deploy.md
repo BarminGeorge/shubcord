@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart LR
-  user([браузер]) -->|:80| tsvc
+  user([браузер]) -->|:8000| tsvc
 
   subgraph traefik[ns traefik]
     tsvc[Service traefik] --> gw[Gateway shubcord]
@@ -71,7 +71,7 @@ Zitadel и login — поды официального чарта (`app.kubernet
 
 Gateway принимает маршруты только из namespace с меткой `shubcord.io/gateway: "true"`. В namespace включён `pod-security: restricted`: поды только не от root. Namespace и метки создаёт `secrets.sh`: Helm ставит релиз в уже существующий namespace.
 
-Сеть закрыта по умолчанию, разрешённые связи в `charts/infra/templates/network.yaml`. Политики работают только с CNI, который их поддерживает: в minikube это Calico (`--cni=calico`).
+Сеть закрыта по умолчанию, разрешённые связи в `charts/infra/templates/network.yaml`. Политики работают только с CNI, который их поддерживает: в minikube это Calico (`--cni=calico`). `auth.<домен>` из подов резолвится через CoreDNS rewrite на сервис `traefik:8000`: так `JwtBearer` скачивает discovery и JWKS по публичному issuer'у.
 
 ## Выкатка
 
@@ -98,7 +98,7 @@ flowchart LR
 3. если заданы `GITHUB_IDP_CLIENT_ID_<ENV>`/`GITHUB_IDP_CLIENT_SECRET_<ENV>` (`STAGE`/`PROD`), `idp-github.sh` добавляет или обновляет GitHub-провайдера и включает вход через него;
 4. передаёт id проекта (`Auth__Audience`) и `clientId` в релиз `app` через переменные окружения.
 
-Приложение — публичный SPA-клиент: Authorization Code + PKCE (`authMethodType` NONE), refresh token, JWT access token, `devMode` для HTTP-редиректов. Redirect URI: `<auth-адрес окружения>/`, `<auth-адрес окружения>/auth/callback`, `http://localhost:5173/` и `http://localhost:5173/auth/callback`.
+Приложение — публичный SPA-клиент: Authorization Code + PKCE (`authMethodType` NONE), refresh token, JWT access token, `devMode` для HTTP-редиректов. Redirect URI — адрес SPA (`http://<домен окружения>:8000`), а не IdP: `http://<домен окружения>:8000/`, `http://<домен окружения>:8000/auth/callback`, `http://localhost:5173/` и `http://localhost:5173/auth/callback`.
 
 Один шаг остаётся вне кластера: на каждое окружение создаётся свой GitHub OAuth App в настройках GitHub, callback URL — `<auth-адрес окружения>/idps/callback` (`idp-github.sh` печатает точный адрес). Client ID/secret кладутся в `deploy/.env` или в secrets CI с суффиксом окружения (`..._STAGE`, `..._PROD`).
 
