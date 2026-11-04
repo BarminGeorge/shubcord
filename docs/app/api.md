@@ -68,9 +68,29 @@ JWT — подписанный токен; `Bearer` — схема переда�
 - `realtime` не хранит бизнес-данных — только соединения и подписки в памяти. Узнать «кто это» и «можно ли ему» ему негде, кроме `app`.
 - `userId` по данным входа: в JWT лежит `sub` — ID у провайдера входа, а не наш. Соответствие знает только `app`.
 - Членство: событие в очереди говорит «что-то изменилось», а не «участник ли он прямо сейчас». События опаздывают, повторяются и приходят не по порядку, поэтому `realtime` перечитывает членство в `app`, а не верит событию.
-- Вызовов мало: при выдаче ticket и при изменении членства, а не на каждое сообщение.
+- Вызовы нужны при выдаче ticket, инициализации presence, подписках, изменении
+  членства и первой проверке канала для typing, а не на каждое сообщение.
 
-Ответ нужен сразу, поэтому вызов синхронный по HTTP: без него нельзя ни выдать ticket, ни открыть поток событий. Если `app` недоступен, `realtime` вернёт `503`.
+Ответ нужен сразу, поэтому вызов синхронный по HTTP. При недоступности app
+выдача ticket возвращает `503`, методы хаба — `service_unavailable`;
+затронутые подписки приостанавливаются до перепроверки.
+
+| Метод и путь | Запрос / ответ |
+|---|---|
+| `POST /internal/v1/users/resolve` | `{iss, sub}` из проверенного JWT → `{userId}` |
+| `GET /internal/v1/users/{userId}/servers` | `{serverIds: [...]}` — полный текущий набор серверов членства для presence |
+| `GET /internal/v1/servers/{serverId}/members/{userId}` | `{isMember, isOwner}`; отсутствие членства или сервера → `isMember:false, isOwner:false` |
+| `GET /internal/v1/servers/{serverId}/channels/{channelId}` | `{channelId, serverId}`; `404 resource.not_found`, если канал не найден или принадлежит другому серверу |
+
+Пустой `serverIds` — успешный ответ для существующего пользователя без членств;
+ошибка/timeout не заменяется пустым списком. Отсутствующий пользователь —
+`404 resource.not_found`. При разрешении `iss + sub` применяется существующее
+соответствие пользователя app; realtime не принимает userId от браузера.
+
+Начальная загрузка списка и изменения членства сериализуются в realtime
+одним async-lock по userId вместе с подписками/отзывом. Это предотвращает
+перезапись уже обработанного отзыва запоздавшим ответом инициализации.
+Проверка канала не заменяет проверку членства и активной подписки.
 
 ```mermaid
 sequenceDiagram
@@ -78,8 +98,16 @@ sequenceDiagram
     participant A as app
     R->>A: POST /internal/v1/users/resolve
     A-->>R: userId
-    R->>A: GET /internal/v1/servers/{id}/members/{userId}
+    R->>A: GET /internal/v1/users/{userId}/servers
+    A-->>R: serverIds
+    R->>A: GET /internal/v1/servers/{serverId}/members/{userId}
     A-->>R: isMember, isOwner
+    R->>A: GET /internal/v1/servers/{serverId}/channels/{channelId}
+    A-->>R: channelId, serverId или 404
 ```
 
 Защита: `X-Internal-Api-Key` — общий секрет для внутренних вызовов. `app` читает его из `InternalApi__Key` (в deploy переменная уже есть у `app` и `realtime`); снаружи API не публикуется. `realtime` ходит в `app` по `InternalApi__AppUrl` (`http://app`) — переменная тоже уже есть в deploy.
+
+Отсутствующий/неверный ключ — `401/403`, не результат проверки членства.
+Timeout realtime — 2 секунды; повторы и приостановка описаны в
+[API realtime](../realtime/api.md#доступ-и-приостановка).
