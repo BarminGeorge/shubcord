@@ -3,6 +3,32 @@
 Проект сервиса; реализация — отдельная задача. Контракты:
 [SignalR](api.md), [app](../app/api.md), [RabbitMQ](../messaging/api.md).
 
+## Технологии и где они используются
+
+Ниже — выбранные технологии проектируемого сервиса. Их наличие в схеме
+не означает, что интеграции уже реализованы.
+
+| Технология | Где используется | Для чего |
+| --- | --- | --- |
+| C# и ASP.NET Core (`net8.0`) | Процесс realtime | HTTP endpoint выдачи ticket, SignalR-хаб и фоновые проверки |
+| RabbitMQ | Между app, worker и realtime | Publisher app публикует события из outbox; realtime читает свою очередь `shubcord-realtime`, worker — отдельную. Браузер к брокеру не подключается |
+| MassTransit | Publisher app и consumer realtime | .NET-библиотека для работы с RabbitMQ: публикация, получение, подтверждение обработки и повторы при ошибках |
+| SignalR поверх WebSocket | Между браузером и `/hub` в realtime | Вызовы SubscribeServer, GetPresence, StartTyping и доставка бизнес-уведомлений, presence и typing. В MVP используется только WebSocket |
+| REST/HTTP | Браузер → app; realtime → внутренний API app; браузер → `/hub/ticket` | Браузер отправляет команды и читает историю через app. Realtime разрешает пользователя и проверяет членства/каналы через app. Отдельный HTTP-запрос выдаёт ticket |
+| JWT, JWKS и `JwtBearer` | `POST /hub/ticket` | Проверка подписи, issuer, audience и срока JWT перед выдачей ticket |
+| `IMemoryCache` | Внутри процесса realtime | Короткоживущие одноразовые tickets и проверенные claims. Подключение к `/hub` использует отдельную ticket-схему аутентификации |
+| Реестр в памяти процесса | Внутри realtime | Соединения, членства, подписки, онлайн и лимиты typing; собственной БД у realtime нет |
+| Serilog | Логи realtime | JSON в stdout с correlationId/traceId, без JWT, tickets и секретов |
+| Prometheus | Endpoint `/metrics` realtime | Сбор метрик соединений, подписок, ошибок и длительности обработки |
+| OpenTelemetry → Jaeger | HTTP-вызовы и обработка событий realtime | Трассировка пути запроса и события между сервисами |
+
+Kafka в выбранной схеме не используется: брокер проекта — RabbitMQ.
+Redis для MVP не используется: ticket и реестр хранятся в одной реплике realtime.
+Outbox — таблица в БД app и механизм надёжной публикации, а не отдельный брокер.
+Выборы и ограничения описаны в [ADR-006](../adr/backend/006-realtime-ticket-auth.md),
+[ADR-010](../adr/backend/010-realtime-presence-registry.md) и
+[контракте RabbitMQ](../messaging/api.md).
+
 ## Путь сообщения
 
 ```mermaid
