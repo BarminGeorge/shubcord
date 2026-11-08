@@ -150,14 +150,14 @@ sequenceDiagram
 | Сервис | Слой объявления | Описание | Набор методов контракта | Через что реализуется |
 | :--- | :--- | :--- | :--- | :--- |
 | `ServerAccessPolicy` | `Domain` | Проверка прав доступа пользователей | <ul><li>`CanAccessServer(...)`</li><li>`CanManageServer(...)`</li><li>`CanWriteMessages(...)`</li><li>`CanEditMessage(...)`</li><li>`CanDeleteMessage(...)`</li></ul> | C#-класс без внешних зависимостей (проверяет правила на основе переданных моделей сущностей) |
-| `IClock` | `Domain` | Абстракция системного времени | `UtcNow { get; }` | Класс `SystemClock` (`DateTimeOffset.UtcNow`) в слое `Infrastructure` |
 | `IUserProfileRepository` | `Domain` | Доступ к данным профилей пользователей, привязанных к внешнему IdP | <ul><li>`GetByIdentityAsync(issuer, subject, ct)`</li><li>`GetByIdAsync(userId, ct)`</li><li>`Add(profile)`</li></ul> | `UserProfileRepository` в `Infrastructure` через `AppDbContext` (PostgreSQL) |
 | `IServerRepository` | `Domain` | Управление серверами | <ul><li>`GetByIdAsync(serverId, ct)`</li><li>`Add(server)`</li><li>`Update(server)`</li></ul> | `ServerRepository` в `Infrastructure` через `AppDbContext` (PostgreSQL) |
 | `IServerMemberRepository` | `Domain` | Управление членством пользователей на сервере и их ролями | <ul><li>`GetAsync(serverId, userId, ct)`</li><li>`IsMemberAsync(serverId, userId, ct)`</li><li>`Add(member)`</li><li>`Remove(member)`</li></ul> | `ServerMemberRepository` в `Infrastructure` через `AppDbContext` (PostgreSQL) |
 | `IMessageRepository` | `Domain` | Чтение и сохранение сообщений | <ul><li>`GetByIdAsync(messageId, ct)`</li><li>`Add(message)`</li><li>`Update(message)`</li></ul> | `MessageRepository` в `Infrastructure` через `AppDbContext` (PostgreSQL) |
 | `IUnitOfWork` | `Application` | Транзакция для Outbox в БД | `SaveChangesAsync(ct)` | `AppDbContext` в `Infrastructure` |
 | `ICurrentUser` | `Application` | Предоставление идентификатора и контекста текущего пользователя прикладным сценариям | <ul><li>`UserId { get; }`</li><li>`Issuer { get; }`</li><li>`Subject { get; }`</li><li>`IsAuthenticated { get; }`</li></ul> | `HttpCurrentUser` в `WebAPI` через доступ к `IHttpContextAccessor` |
-| `IInternalUserService` | `Application` | Выполнение служебных сценариев для внутренних вызовов от realtime | <ul><li>`ResolveUserAsync(issuer, subject, ct)`</li><li>`GetMemberStatusAsync(serverId, userId, ct)`</li></ul> | `InternalUserService` в `Application` (запросы через `AppDbContext`) |
+| `IInternalUserService` | `Application` | Выполнение служебных сценариев для внутренних вызовов от realtime | <ul><li>`ResolveUserAsync(issuer, subject, ct)`</li><li>`GetMemberStatusAsync(serverId, userId, ct)`</li></ul> | `InternalUserService` в `Infrasrtructure` (запросы через `AppDbContext`) |
+| `IClock` | `Application` | Абстракция системного времени | `UtcNow { get; }` | Класс `SystemClock` (`DateTimeOffset.UtcNow`) в слое `Infrastructure` |
 
 ## 4. Обработка ошибок
 Обработка ошибок происходит на 3-х уровнях:
@@ -169,9 +169,13 @@ sequenceDiagram
 
 2. **Ожидаемые бизнес-ошибки через паттерн `Result`:**
 * **Что делает:** Результат операции передается в объекте `Result`. В случае возникновении ошибки сохраняет информацию о ней в этом объекте, не выбрасывая исключение. `Result` маппится в HTTP ответ.
-* **Реализация:** Ardalis.Result (adr-010)
+* **Реализация:** FluentResult (adr-010)
 
 
 3. **Глобальный перехват исключение:**
 * **Что делает:** Перехватывает все необработанные исключения и возвращает клиенту **500 Internal Server Error**
 * **Реализация:** IExceptionHandler
+
+## 5. Publisher
+
+Фоновый процесс, который берет события из Outbox таблицы и кладет в очередь. Используем реализацию из MassTransit.
