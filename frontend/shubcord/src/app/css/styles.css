@@ -1,1 +1,21 @@
-@import "tailwindcss" source("../../");
+@import './tokens.css';
+@import 'tailwindcss' source('../../');
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--gl-bg-deep);
+  color: var(--gl-ink);
+  font-family: var(--gl-font-mono);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}

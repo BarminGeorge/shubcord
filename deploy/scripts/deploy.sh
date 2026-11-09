@@ -37,12 +37,15 @@ setup_out="$("$scripts/idp-setup.sh" "$env" --export)"
 eval "$setup_out"
 export IDP_AUDIENCE IDP_CLIENT_ID
 
+IDP_GITHUB_ID=""
 idp_github_creds "$env"
 if [ -n "$IDP_GH_CLIENT_ID" ] && [ -n "$IDP_GH_CLIENT_SECRET" ]; then
-    "$scripts/idp-github.sh" "$env"
+    github_out="$("$scripts/idp-github.sh" "$env")"
+    eval "$github_out"
 else
     echo "skip GitHub IdP: $IDP_GH_ID_VAR/$IDP_GH_SECRET_VAR not set (see docs/deploy.md)" >&2
 fi
+export IDP_GITHUB_ID
 
 if ! helmfile -f "$helmfile_file" -e "$env" -l name=app sync; then
   kubectl -n "$ns" logs job/migrate --all-containers --tail=50 || true

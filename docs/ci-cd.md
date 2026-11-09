@@ -138,7 +138,7 @@ CRD Gateway API и Traefik ставятся один раз на кластер 
 
 В каждом namespace свой IdP со своей БД. Настройки IdP (клиенты, redirect URI) должны храниться в репозитории, а не в админке. Для ZITADEL (ADR-007) применяем их через Terraform-провайдер или Management API из CI.
 
-Конфиг `web` (адрес IdP, client id) не вшивается при сборке: образ один на stage и prod. Nginx отдаёт его файлом `config.js` из ConfigMap, адрес IdP собирается из домена окружения.
+Конфиг `web` (адрес IdP, client id, project id, id GitHub-провайдера) не вшивается при сборке: образ один на stage и prod. Nginx отдаёт его файлом `config.js` из ConfigMap, значения собираются из домена окружения и живого IdP.
 
 ## Секреты
 

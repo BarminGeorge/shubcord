@@ -98,10 +98,12 @@ flowchart LR
 1. ставит `infra` и `idp`;
 2. `idp-setup.sh` находит или создаёт проект `shubcord` и OIDC-приложение `shubcord-web` через Management API (PAT из Secret `iam-admin-pat` создаёт чарт);
 3. если заданы `GITHUB_IDP_CLIENT_ID_<ENV>`/`GITHUB_IDP_CLIENT_SECRET_<ENV>` (`STAGE`/`PROD`), `idp-github.sh` добавляет или обновляет GitHub-провайдера и включает вход через него;
-4. передаёт id проекта (`Auth__Audience`) и `clientId` в релиз `app` через переменные окружения;
+4. передаёт id проекта (`Auth__Audience`), `clientId` и id GitHub-провайдера (`auth.githubIdpId`) в релиз `app` через переменные окружения;
 5. `idp-actions.sh` заводит Actions V2 target `shubcord-github-profile` на сервис `idp-actions` и execution для `RetrieveIdentityProviderIntent`: имя, фамилия и почта из GitHub подставляются автоматически, экран «Complete your data» не появляется.
 
-Приложение — публичный SPA-клиент: Authorization Code + PKCE (`authMethodType` NONE), refresh token, JWT access token, `devMode` для HTTP-редиректов. Redirect URI — адрес SPA (`http://<домен окружения>:8000`), а не IdP: `http://<домен окружения>:8000/`, `http://<домен окружения>:8000/auth/callback`, `http://localhost:5173/` и `http://localhost:5173/auth/callback`.
+Приложение — публичный SPA-клиент: Authorization Code + PKCE (`authMethodType` NONE), refresh token, JWT access token, `devMode` для HTTP-редиректов. Redirect URI — адрес SPA (`http://<домен окружения>:8000`), а не IdP: `http://<домен окружения>:8000/`, `http://<домен окружения>:8000/auth/callback`, `http://localhost:5173/...` и `http://localhost:8080/...`.
+
+Свой экран входа SPA читает `authority`, `clientId`, `projectId` и `githubIdpId` из `/config.js`. Чтобы экран ZITADEL не появлялся, SPA добавляет в authorization request scope `urn:zitadel:iam:org:idp:id:{githubIdpId}`: ZITADEL сразу перенаправляет в GitHub, а `idp-actions` избавляет от формы «Complete your data». Если id провайдера не задан (GitHub не настроен), вход остаётся рабочим, но покажет hosted login ZITADEL.
 
 Один шаг остаётся вне кластера: на каждое окружение создаётся свой GitHub OAuth App в настройках GitHub, callback URL — `<auth-адрес окружения>/idps/callback` (`idp-github.sh` печатает точный адрес). Client ID/secret кладутся в `deploy/.env` или в secrets CI с суффиксом окружения (`..._STAGE`, `..._PROD`).
 

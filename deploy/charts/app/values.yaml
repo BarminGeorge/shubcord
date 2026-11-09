@@ -4,6 +4,7 @@ idpPort: 8000
 auth:
   audience: ""
   clientId: ""
+  githubIdpId: ""
 
 image:
   repository: ghcr.io/barmingeorge/shubcord
