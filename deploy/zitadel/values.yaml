@@ -30,6 +30,20 @@ zitadel:
     ExternalPort: 8000
     TLS:
       Enabled: false
+    HTTPClient:
+      DenyList:
+        - localhost
+        - "0.0.0.0/8"
+        - "100.64.0.0/10"
+        - "127.0.0.0/8"
+        - "169.254.0.0/16"
+        - "172.16.0.0/12"
+        - "192.168.0.0/16"
+        - "198.18.0.0/15"
+        - "::/128"
+        - "::1/128"
+        - "fc00::/7"
+        - "fe80::/10"
     FirstInstance:
       Org:
         Human:
@@ -61,6 +75,11 @@ env:
 login:
   service:
     appProtocol: ""
+  customConfigmapConfig: |
+    ZITADEL_LOGINCLIENT_KEYFILE="/login-service-key/tls.key"
+    AUDIENCE="http://${ZITADEL_EXTERNALDOMAIN}:8000"
+    ZITADEL_API_URL="http://idp-zitadel:8080"
+    CUSTOM_REQUEST_HEADERS="Host:${ZITADEL_EXTERNALDOMAIN}:8000,X-Zitadel-Public-Host:${ZITADEL_EXTERNALDOMAIN}:8000"
   resources:
     requests:
       cpu: 25m

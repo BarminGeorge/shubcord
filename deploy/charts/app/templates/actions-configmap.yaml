@@ -1,0 +1,220 @@
+{{- if .Values.actions.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: idp-actions
+  labels:
+    app.kubernetes.io/name: idp-actions
+    app.kubernetes.io/part-of: shubcord
+data:
+  action.py: |
+    import json
+    import logging
+    import os
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    PORT = int(os.environ.get("PORT", "8090"))
+    MAX_BODY = 5 * 1024 * 1024
+
+
+    def as_dict(value):
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                return {}
+        return value if isinstance(value, dict) else {}
+
+
+    def pick_name(info):
+        raw = as_dict(info.get("rawInformation"))
+        name = str(raw.get("name") or "").strip()
+        login = str(raw.get("login") or "").strip()
+        username = str(info.get("userName") or "").strip()
+        source = name or login or username
+        if not source:
+            return "GitHub", "User", "GitHub User", "user"
+        parts = source.split(None, 1)
+        given = parts[0][:200]
+        family = (parts[1] if len(parts) > 1 else parts[0])[:200]
+        display = name or login or username
+        nickname = login or username or given
+        return given, family, display[:200], nickname[:200]
+
+
+    def pick_email(info):
+        raw = as_dict(info.get("rawInformation"))
+        for key in ("email", "mail", "user_email", "primary_email"):
+            val = str(raw.get(key) or "").strip()
+            if val:
+                return val
+        emails = raw.get("emails")
+        if isinstance(emails, list):
+            primary_email = None
+            first_email = None
+            for item in emails:
+                if isinstance(item, dict) and item.get("email"):
+                    val = str(item["email"]).strip()
+                    if val:
+                        if item.get("primary", False):
+                            primary_email = val
+                            break
+                        if not first_email:
+                            first_email = val
+                elif isinstance(item, str) and item.strip() and not first_email:
+                    first_email = item.strip()
+            if primary_email:
+                return primary_email
+            if first_email:
+                return first_email
+        username = str(info.get("userName") or "").strip()
+        if "@" in username:
+            return username
+        login = str(raw.get("login") or "").strip()
+        if login:
+            return f"{login}@users.noreply.github.com"
+        user_id = str(info.get("userId") or "").strip()
+        if user_id:
+            return f"{user_id}@users.noreply.github.com"
+        return "user@users.noreply.github.com"
+
+
+    def fill_profile(profile, given, family, display, nickname):
+        if not isinstance(profile, dict):
+            return False
+        changed = False
+        if not str(profile.get("givenName") or "").strip():
+            profile["givenName"] = given
+            changed = True
+        if not str(profile.get("familyName") or "").strip():
+            profile["familyName"] = family
+            changed = True
+        if display and not str(profile.get("displayName") or "").strip():
+            profile["displayName"] = display
+            changed = True
+        if nickname and not str(profile.get("nickName") or "").strip():
+            profile["nickName"] = nickname
+            changed = True
+        return changed
+
+
+    def fill_email(target, email):
+        if not isinstance(target, dict):
+            return False
+        changed = False
+        em = target.get("email")
+        if not isinstance(em, dict):
+            em = {}
+            target["email"] = em
+            changed = True
+        if not str(em.get("email") or "").strip():
+            em["email"] = email
+            changed = True
+        if not em.get("isVerified"):
+            em["isVerified"] = True
+            changed = True
+        return changed
+
+
+    def fill_human(user, given, family, display, nickname, email):
+        human = user.get("human")
+        if not isinstance(human, dict):
+            return False
+        changed = False
+        profile = human.get("profile")
+        if not isinstance(profile, dict):
+            profile = {}
+            human["profile"] = profile
+            changed = True
+        if fill_profile(profile, given, family, display, nickname):
+            changed = True
+        if fill_email(human, email):
+            changed = True
+        return changed
+
+
+    def manipulate(payload):
+        response = payload.get("response")
+        if not isinstance(response, dict):
+            return payload, False
+        logging.info("idp intent response keys=%s", sorted(response.keys()))
+        info = as_dict(response.get("idpInformation"))
+        given, family, display, nickname = pick_name(info)
+        email = pick_email(info)
+        changed = False
+        for key in ("createUser", "updateUser"):
+            action = response.get(key)
+            if isinstance(action, dict):
+                changed = fill_human(action, given, family, display, nickname, email) or changed
+                changed = fill_email(action, email) or changed
+        for key in ("addHumanUser", "updateHumanUser"):
+            action = response.get(key)
+            if isinstance(action, dict):
+                profile = action.get("profile")
+                if not isinstance(profile, dict):
+                    profile = {}
+                    action["profile"] = profile
+                    changed = True
+                changed = fill_profile(profile, given, family, display, nickname) or changed
+                changed = fill_email(action, email) or changed
+                uname = nickname or (email.split("@")[0] if email else "")
+                if uname and not str(action.get("userName") or action.get("username") or "").strip():
+                    action["userName"] = uname
+                    changed = True
+        return response, changed
+
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "shubcord-idp-actions/1"
+
+        def send_json(self, code, body):
+            data = json.dumps(body).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            if self.path in ("/health", "/healthz", "/ready"):
+                self.send_json(200, {"status": "ok"})
+            else:
+                self.send_json(404, {"error": "not found"})
+
+        def do_POST(self):
+            if self.path != "/call":
+                self.send_json(404, {"error": "not found"})
+                return
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0 or length > MAX_BODY:
+                self.send_json(400, {"error": "invalid body"})
+                return
+            raw = self.rfile.read(length)
+            try:
+                payload = json.loads(raw.decode("utf-8"))
+            except ValueError:
+                self.send_json(400, {"error": "invalid json"})
+                return
+            if not isinstance(payload, dict):
+                self.send_json(400, {"error": "invalid payload"})
+                return
+            try:
+                result, changed = manipulate(payload)
+            except Exception:
+                logging.exception("failed to manipulate idp intent response")
+                self.send_json(500, {"error": "manipulation failed"})
+                return
+            logging.info("idp intent processed, profile filled=%s", changed)
+            self.send_json(200, result)
+
+
+    def main():
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+        server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+        logging.info("listening on :%s", PORT)
+        server.serve_forever()
+
+
+    if __name__ == "__main__":
+        main()
+{{- end }}

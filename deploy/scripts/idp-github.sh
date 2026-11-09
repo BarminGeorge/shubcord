@@ -29,7 +29,13 @@ print(json.dumps({
     "name": "GitHub",
     "clientId": sys.argv[1],
     "clientSecret": sys.argv[2],
-    "scopes": ["user:email"],
+    "scopes": ["read:user", "user:email"],
+    "providerOptions": {
+        "isLinkingAllowed": True,
+        "isCreationAllowed": True,
+        "isAutoCreation": True,
+        "isAutoUpdate": True,
+    },
 }))
 PY
 )"
@@ -44,7 +50,7 @@ if [ -z "$idp_id" ]; then
         | idp_python -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
     echo "created GitHub provider: $idp_id" >&2
 else
-    idp_api PUT "/admin/v1/idps/github/$idp_id" "$body" >/dev/null
+    idp_api_update PUT "/admin/v1/idps/github/$idp_id" "$body" >/dev/null
     echo "updated GitHub provider: $idp_id" >&2
 fi
 
@@ -53,12 +59,13 @@ import json, sys
 p = json.load(sys.stdin)["policy"]
 p.pop("details", None)
 p.pop("isDefault", None)
+p.pop("idps", None)
 p["allowUsernamePassword"] = True
-p["allowRegister"] = False
+p["allowRegister"] = True
 p["allowExternalIdp"] = True
 print(json.dumps(p))')"
-idp_api PUT /admin/v1/policies/login "$policy_body" >/dev/null
-echo "login policy: only external IdP for users, registration off" >&2
+idp_api_update PUT /admin/v1/policies/login "$policy_body" >/dev/null
+echo "login policy: external IdP and registration on" >&2
 
 linked="$(idp_api POST /admin/v1/policies/login/idps/_search '{"queries":[]}' \
     | idp_python -c 'import json,sys

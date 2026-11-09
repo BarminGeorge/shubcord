@@ -32,9 +32,13 @@ app_body="$(cat <<JSON
 JSON
 )"
 
-project_id="$(idp_api POST /management/v1/projects/_search \
-    '{"queries":[{"nameQuery":{"name":"shubcord","method":"TEXT_QUERY_METHOD_EQUALS"}}]}' \
-    | idp_python -c 'import json,sys; r=json.load(sys.stdin).get("result",[]); print(r[0]["id"] if r else "")')"
+project_id="$(idp_api POST /management/v1/projects/_search '{}' \
+    | idp_python -c 'import json,sys
+for p in json.load(sys.stdin).get("result", []):
+    if p.get("name") == "shubcord":
+        print(p.get("id", ""))
+        break
+')"
 
 if [ -z "$project_id" ]; then
     project_id="$(idp_api POST /management/v1/projects '{"name":"shubcord"}' \
@@ -42,16 +46,22 @@ if [ -z "$project_id" ]; then
     echo "created project shubcord: $project_id" >&2
 fi
 
-app_id="$(idp_api POST "/management/v1/projects/$project_id/apps/_search" \
-    '{"queries":[{"nameQuery":{"name":"shubcord-web","method":"TEXT_QUERY_METHOD_EQUALS"}}]}' \
-    | idp_python -c 'import json,sys; r=json.load(sys.stdin).get("result",[]); print(r[0]["id"] if r else "")')"
+app_id="$(idp_api POST "/management/v1/projects/$project_id/apps/_search" '{}' \
+    | idp_python -c 'import json,sys
+for a in json.load(sys.stdin).get("result", []):
+    if a.get("name") == "shubcord-web":
+        print(a.get("id", ""))
+        break
+')"
 
 if [ -z "$app_id" ]; then
     app_id="$(idp_api POST "/management/v1/projects/$project_id/apps/oidc" "$app_body" \
         | idp_python -c 'import json,sys; print(json.load(sys.stdin)["appId"])')"
     echo "created app shubcord-web: $app_id" >&2
 else
-    idp_api PUT "/management/v1/projects/$project_id/apps/oidc/$app_id" "$app_body" >/dev/null
+    app_config_body="$(printf '%s' "$app_body" \
+        | idp_python -c 'import json,sys; b=json.load(sys.stdin); b.pop("name", None); print(json.dumps(b))')"
+    idp_api_update PUT "/management/v1/projects/$project_id/apps/$app_id/oidc_config" "$app_config_body" >/dev/null
     echo "updated app shubcord-web: $app_id" >&2
 fi
 

@@ -13,7 +13,7 @@ idp_python() {
         echo "python3/py not found: needed to parse ZITADEL API responses" >&2
         return 1
     fi
-    "${py[@]}" "$@" | tr -d '\r'
+    MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "${py[@]}" "$@" | tr -d '\r'
 }
 
 idp_github_creds() {
@@ -28,7 +28,7 @@ idp_github_creds() {
 idp_init() {
     local caller_root
     IDP_ENV="${1:?usage: idp_init <stage|prod>}"
-    caller_root="$(cd "$(dirname "${BASH_SOURCE[1]}")/../.." && pwd)"
+    caller_root="$(cd "$(dirname "${BASH_SOURCE[1]:-${BASH_SOURCE[0]}}")/../.." && pwd)"
     IDP_NS="shubcord-$IDP_ENV"
     IDP_DOMAIN="$(sed -n 's/^domain: *//p' "$caller_root/deploy/values/$IDP_ENV.yaml" | tr -d '\r' | head -1)"
     IDP_PORT="$(sed -n 's/^idpPort: *//p' "$caller_root/deploy/charts/app/values.yaml" | tr -d '\r' | head -1)"
@@ -60,11 +60,23 @@ idp_init() {
 
 idp_api() {
     local method="$1" path="$2" body="${3:-}"
-    local args=(-sS -m 15 -X "$method"
+    local fail=(-f)
+    [ "${IDP_FAIL_WITH_BODY:-0}" = 1 ] && fail=(--fail-with-body)
+    local args=(-sS "${fail[@]}" -m 15 -X "$method"
         -H "host: auth.$IDP_DOMAIN:$IDP_PORT"
         -H "x-zitadel-public-host: auth.$IDP_DOMAIN:$IDP_PORT"
         -H "authorization: Bearer $IDP_PAT"
         -H "content-type: application/json")
     [ -n "$body" ] && args+=(-d "$body")
     curl "${args[@]}" "$IDP_BASE$path"
+}
+
+idp_api_update() {
+    local out
+    if out="$(IDP_FAIL_WITH_BODY=1 idp_api "$@" 2>&1)"; then
+        return 0
+    fi
+    grep -Eqi 'no changes|has not been changed|not been changed' <<<"$out" && return 0
+    printf '%s\n' "$out" >&2
+    return 1
 }

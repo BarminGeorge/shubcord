@@ -49,3 +49,9 @@ if ! helmfile -f "$helmfile_file" -e "$env" -l name=app sync; then
   echo "deploy failed, see migrate logs above" >&2
   exit 1
 fi
+
+if kubectl -n "$ns" get service idp-actions >/dev/null 2>&1; then
+    "$scripts/idp-actions.sh" "$env"
+else
+    echo "skip idp actions: service/idp-actions not found" >&2
+fi
