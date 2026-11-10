@@ -47,6 +47,10 @@ else
 fi
 export IDP_GITHUB_ID
 
+domain="$(sed -n 's/^domain: *//p' "$root/deploy/values/$env.yaml" | tr -d '\r' | head -1)"
+idp_port="$(sed -n 's/^idpPort: *//p' "$root/deploy/charts/app/values.yaml" | tr -d '\r' | head -1)"
+idp_sync_frontend_env "$root" "http://auth.$domain:$idp_port" "$IDP_CLIENT_ID" "$IDP_AUDIENCE" "$IDP_GITHUB_ID"
+
 if ! helmfile -f "$helmfile_file" -e "$env" -l name=app sync; then
   kubectl -n "$ns" logs job/migrate --all-containers --tail=50 || true
   echo "deploy failed, see migrate logs above" >&2
