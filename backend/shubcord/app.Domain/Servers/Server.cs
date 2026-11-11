@@ -8,13 +8,13 @@ public sealed class Server : Entity
 {
     public const string DefaultChannelName = "общее";
 
-    public Guid Id { get; init; }
+    public Guid Id { get; private init; }
 
-    public Guid OwnerId { get; init; }
+    public Guid OwnerId { get; private init; }
 
-    public string Name { get; init; }
+    public string Name { get; private init; }
 
-    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset CreatedAt { get; private init; }
 
     private Server(Guid id, Guid ownerId, string name, DateTimeOffset createdAt)
     {
@@ -33,7 +33,7 @@ public sealed class Server : Entity
     {
         var server = new Server(id, ownerId, name, now);
         var ownerMembership = ServerMember.Create(id, ownerId, now);
-        var defaultChannel = Channel.Create(defaultChannelId, id, DefaultChannelName, ownerId, now).Value!;
+        var defaultChannel = Channel.Create(defaultChannelId, id, DefaultChannelName, ownerId, now);
 
         server.Raise(new ServerCreated(id, ownerId, name, now));
 

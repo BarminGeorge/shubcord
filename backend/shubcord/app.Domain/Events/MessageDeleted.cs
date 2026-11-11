@@ -7,7 +7,6 @@ public sealed record MessageDeleted(
     Guid ServerId,
     Guid ChannelId,
     Guid AuthorId,
-    string IdempotencyKey,
     string? Body,
     DateTimeOffset CreatedAt,
     DateTimeOffset? EditedAt,

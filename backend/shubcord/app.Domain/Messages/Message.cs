@@ -8,19 +8,17 @@ namespace app.Domain.Messages;
 
 public sealed class Message : Entity
 {
-    public Guid Id { get; init; }
+    public Guid Id { get; private init; }
 
-    public Guid ServerId { get; init; }
+    public Guid ServerId { get; private init; }
 
-    public Guid ChannelId { get; init; }
+    public Guid ChannelId { get; private init; }
 
-    public Guid AuthorId { get; init; }
-
-    public string IdempotencyKey { get; init; }
+    public Guid AuthorId { get; private init; }
 
     public string? Body { get; private set; }
 
-    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset CreatedAt { get; private init; }
 
     public DateTimeOffset? EditedAt { get; private set; }
 
@@ -35,7 +33,6 @@ public sealed class Message : Entity
         Guid serverId,
         Guid channelId,
         Guid authorId,
-        string idempotencyKey,
         string body,
         DateTimeOffset createdAt)
     {
@@ -43,7 +40,6 @@ public sealed class Message : Entity
         ServerId = serverId;
         ChannelId = channelId;
         AuthorId = authorId;
-        IdempotencyKey = idempotencyKey;
         Body = body;
         CreatedAt = createdAt;
         Revision = 1;
@@ -54,17 +50,15 @@ public sealed class Message : Entity
         Guid serverId,
         Guid channelId,
         Guid authorId,
-        string idempotencyKey,
         string body,
         DateTimeOffset now)
     {
-        var message = new Message(id, serverId, channelId, authorId, idempotencyKey, body, now);
+        var message = new Message(id, serverId, channelId, authorId, body, now);
         message.Raise(new MessageCreated(
             id,
             serverId,
             channelId,
             authorId,
-            idempotencyKey,
             body,
             now,
             null,
@@ -73,11 +67,6 @@ public sealed class Message : Entity
 
         return message;
     }
-
-    public static Result<Message> EnsureIdempotent(Message existing, string body) =>
-        existing.Body == body
-            ? Result.Ok(existing)
-            : Result.Fail<Message>(DomainErrors.MessageIdempotencyConflict);
 
     public Result Edit(Guid actorId, bool isMember, int expectedRevision, string newBody, DateTimeOffset now)
     {
@@ -103,7 +92,6 @@ public sealed class Message : Entity
             ServerId,
             ChannelId,
             AuthorId,
-            IdempotencyKey,
             newBody,
             CreatedAt,
             now,
@@ -134,7 +122,6 @@ public sealed class Message : Entity
             ServerId,
             ChannelId,
             AuthorId,
-            IdempotencyKey,
             Body,
             CreatedAt,
             EditedAt,

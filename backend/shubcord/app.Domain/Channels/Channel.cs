@@ -1,21 +1,19 @@
 using app.Domain.Common;
-using app.Domain.Errors;
 using app.Domain.Events;
-using FluentResults;
 
 namespace app.Domain.Channels;
 
 public sealed class Channel : Entity
 {
-    public Guid Id { get; init; }
+    public Guid Id { get; private init; }
 
-    public Guid ServerId { get; init; }
+    public Guid ServerId { get; private init; }
 
-    public string Name { get; init; }
+    public string Name { get; private init; }
 
-    public Guid CreatedBy { get; init; }
+    public Guid CreatedBy { get; private init; }
 
-    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset CreatedAt { get; private init; }
 
     private Channel(Guid id, Guid serverId, string name, Guid createdBy, DateTimeOffset createdAt)
     {
@@ -26,20 +24,16 @@ public sealed class Channel : Entity
         CreatedAt = createdAt;
     }
 
-    public static Result<Channel> Create(
+    public static Channel Create(
         Guid id,
         Guid serverId,
         string name,
         Guid createdBy,
-        DateTimeOffset now,
-        bool isNameTaken = false)
+        DateTimeOffset now)
     {
-        if (isNameTaken)
-            return Result.Fail<Channel>(DomainErrors.ChannelNameTaken);
-
         var channel = new Channel(id, serverId, name, createdBy, now);
         channel.Raise(new ChannelCreated(id, serverId, name, createdBy, now));
 
-        return Result.Ok(channel);
+        return channel;
     }
 }

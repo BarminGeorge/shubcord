@@ -81,7 +81,7 @@ sequenceDiagram
 
 | Событие | Поля |
 |---|---|
-| `MessageCreated` | `messageId`, `serverId`, `channelId`, `authorId`, `clientMessageId`, `body`, `createdAt`, `editedAt`, `deletedAt`, `revision` |
+| `MessageCreated` | `messageId`, `serverId`, `channelId`, `authorId`, `body`, `createdAt`, `editedAt`, `deletedAt`, `revision` |
 | `MessageEdited` | то же, с новым текстом и `revision` |
 | `MessageDeleted` | то же, `body: null`, `deletedAt`, новая `revision` |
 | `MemberJoined` | `serverId`, `userId`, `joinedAt` |

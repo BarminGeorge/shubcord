@@ -6,15 +6,15 @@ public sealed class UserProfile : Entity
 {
     public const string DefaultDisplayName = "Пользователь";
 
-    public Guid Id { get; init; }
+    public Guid Id { get; private init; }
 
-    public string Issuer { get; init; }
+    public string Issuer { get; private init; }
 
-    public string Subject { get; init; }
+    public string Subject { get; private init; }
 
-    public string DisplayName { get; init; }
+    public string DisplayName { get; private init; }
 
-    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset CreatedAt { get; private init; }
 
     private UserProfile(Guid id, string issuer, string subject, string displayName, DateTimeOffset createdAt)
     {

@@ -14,5 +14,4 @@ public static class DomainErrors
     public static readonly DomainError InviteExpired = new("invite.expired");
 
     public static readonly DomainError MessageVersionConflict = new("message.version_conflict");
-    public static readonly DomainError MessageIdempotencyConflict = new("message.idempotency_conflict");
 }

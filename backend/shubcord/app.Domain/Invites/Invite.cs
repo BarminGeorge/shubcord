@@ -9,17 +9,17 @@ public sealed class Invite : Entity
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
 
-    public Guid Id { get; init; }
+    public Guid Id { get; private init; }
 
-    public Guid ServerId { get; init; }
+    public Guid ServerId { get; private init; }
 
-    public Guid CreatedBy { get; init; }
+    public Guid CreatedBy { get; private init; }
 
-    public string Code { get; init; }
+    public string Code { get; private init; }
 
-    public DateTimeOffset CreatedAt { get; init; }
+    public DateTimeOffset CreatedAt { get; private init; }
 
-    public DateTimeOffset ExpiresAt { get; init; }
+    public DateTimeOffset ExpiresAt { get; private init; }
 
     private Invite(Guid id, Guid serverId, Guid createdBy, string code, DateTimeOffset createdAt, DateTimeOffset expiresAt)
     {

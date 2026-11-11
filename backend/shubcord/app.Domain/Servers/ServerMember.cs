@@ -8,11 +8,11 @@ namespace app.Domain.Servers;
 
 public sealed class ServerMember : Entity
 {
-    public Guid ServerId { get; init; }
+    public Guid ServerId { get; private init; }
 
-    public Guid UserId { get; init; }
+    public Guid UserId { get; private init; }
 
-    public DateTimeOffset JoinedAt { get; init; }
+    public DateTimeOffset JoinedAt { get; private init; }
 
     private ServerMember(Guid serverId, Guid userId, DateTimeOffset joinedAt)
     {
