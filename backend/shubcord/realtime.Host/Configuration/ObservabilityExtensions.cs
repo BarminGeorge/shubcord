@@ -16,7 +16,7 @@ public static class ObservabilityExtensions
             .ReadFrom.Services(services)
             .Enrich.FromLogContext()
             .Enrich.With<TraceContextEnricher>()
-            .WriteTo.Console(new CompactJsonFormatter()));
+            .WriteTo.Console(new RenderedCompactJsonFormatter()));
 
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService("shubcord-realtime").AddEnvironmentVariableDetector())

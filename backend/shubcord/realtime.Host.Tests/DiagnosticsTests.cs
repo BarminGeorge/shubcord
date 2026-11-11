@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
@@ -11,6 +12,41 @@ namespace realtime.Host.Tests;
 
 public sealed class DiagnosticsTests
 {
+    [Test]
+    [NonParallelizable]
+    public async Task ConsoleRequestLogContainsRenderedMessageAndCorrelation()
+    {
+        const string traceId = "abcdef1234567890abcdef1234567890";
+        var originalOutput = Console.Out;
+        using var output = new StringWriter();
+        Console.SetOut(TextWriter.Synchronized(output));
+        try
+        {
+            await using var factory = new RealtimeWebApplicationFactory();
+            using var client = factory.CreateClient();
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/health");
+            request.Headers.Add("traceparent", $"00-{traceId}-1234567890abcdef-01");
+
+            using var response = await client.SendAsync(request);
+
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That((await factory.FirstActivity).TraceId.ToString(), Is.EqualTo(traceId));
+            var requestLog = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => JsonSerializer.Deserialize<JsonElement>(line))
+                .Single(log => log.TryGetProperty("RequestPath", out var path) && path.GetString() == "/health" &&
+                    log.TryGetProperty("StatusCode", out _));
+            Assert.That(requestLog.TryGetProperty("@m", out var message), Is.True,
+                "The host's console formatter must emit rendered text for Vector's message field.");
+            Assert.That(message.GetString(), Does.Match("^HTTP \"GET\" \"/health\" responded 200 in [0-9.,]+ ms$"));
+            Assert.That(requestLog.GetProperty("traceId").GetString(), Is.EqualTo(traceId));
+            Assert.That(requestLog.GetProperty("correlationId").GetString(), Is.EqualTo(traceId));
+        }
+        finally
+        {
+            Console.SetOut(originalOutput);
+        }
+    }
+
     [TestCase("/health", HttpStatusCode.OK)]
     [TestCase("/missing", HttpStatusCode.NotFound)]
     [TestCase("/ready", HttpStatusCode.ServiceUnavailable)]
@@ -45,7 +81,7 @@ public sealed class DiagnosticsTests
         Assert.That(factory.Logs, Is.Not.Empty);
 
         using var output = new StringWriter();
-        var formatter = new CompactJsonFormatter();
+        var formatter = new RenderedCompactJsonFormatter();
         foreach (var log in factory.Logs)
         {
             formatter.Format(log, output);
