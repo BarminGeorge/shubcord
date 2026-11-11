@@ -51,7 +51,7 @@ public sealed class ServerMember : Entity
 
     public Result Leave(Server server, DateTimeOffset now)
     {
-        var access = ServerAccessPolicy.EnsureCanLeave(server, UserId, true);
+        var access = ServerAccessPolicy.EnsureCanLeave(server, UserId);
         if (access.IsFailed)
             return access;
 

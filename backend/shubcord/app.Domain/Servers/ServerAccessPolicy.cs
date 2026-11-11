@@ -6,30 +6,20 @@ namespace app.Domain.Servers;
 
 public static class ServerAccessPolicy
 {
-    public static Result EnsureMember(bool isMember) =>
-        isMember ? Result.Ok() : Result.Fail(DomainErrors.MembershipRequired);
-
     public static Result EnsureOwner(Server server, Guid userId) =>
         server.IsOwner(userId) ? Result.Ok() : Result.Fail(DomainErrors.OwnerRequired);
 
-    public static Result EnsureCanLeave(Server server, Guid userId, bool isMember)
-    {
-        var member = EnsureMember(isMember);
-        if (member.IsFailed)
-            return member;
-
-        return server.IsOwner(userId)
+    public static Result EnsureCanLeave(Server server, Guid userId) =>
+        server.IsOwner(userId)
             ? Result.Fail(DomainErrors.OwnerCannotLeave)
             : Result.Ok();
-    }
 
-    public static Result EnsureCanModifyMessage(Message message, Guid userId, bool isMember)
+    public static Result EnsureCanModifyMessage(Message message, ServerMember? membership)
     {
-        var member = EnsureMember(isMember);
-        if (member.IsFailed)
-            return member;
+        if (membership is null || membership.ServerId != message.ServerId)
+            return Result.Fail(DomainErrors.MembershipRequired);
 
-        return message.AuthorId == userId
+        return message.AuthorId == membership.UserId
             ? Result.Ok()
             : Result.Fail(DomainErrors.MessageNotAuthor);
     }

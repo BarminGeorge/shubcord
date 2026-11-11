@@ -68,9 +68,9 @@ public sealed class Message : Entity
         return message;
     }
 
-    public Result Edit(Guid actorId, bool isMember, int expectedRevision, string newBody, DateTimeOffset now)
+    public Result Edit(ServerMember? actorMembership, int expectedRevision, string newBody, DateTimeOffset now)
     {
-        var access = ServerAccessPolicy.EnsureCanModifyMessage(this, actorId, isMember);
+        var access = ServerAccessPolicy.EnsureCanModifyMessage(this, actorMembership);
         if (access.IsFailed)
             return access;
 
@@ -101,9 +101,9 @@ public sealed class Message : Entity
         return Result.Ok();
     }
 
-    public Result Delete(Guid actorId, bool isMember, int expectedRevision, DateTimeOffset now)
+    public Result Delete(ServerMember? actorMembership, int expectedRevision, DateTimeOffset now)
     {
-        var access = ServerAccessPolicy.EnsureCanModifyMessage(this, actorId, isMember);
+        var access = ServerAccessPolicy.EnsureCanModifyMessage(this, actorMembership);
         if (access.IsFailed)
             return access;
 
