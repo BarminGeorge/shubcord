@@ -1,6 +1,5 @@
 namespace realtime.Host.Tests;
 
-// Tests changing process-wide environment must be NonParallelizable.
 internal sealed class TestEnvironment : IDisposable
 {
     private readonly Dictionary<string, string?> previous = new();

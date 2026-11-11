@@ -16,7 +16,6 @@ public static class WebApplicationExtensions
         });
         app.MapPrometheusScrapingEndpoint();
 
-        // Map /hub only together with ticket authentication (ADR-006).
         return app;
     }
 }

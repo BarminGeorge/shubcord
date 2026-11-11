@@ -50,7 +50,6 @@ public sealed class RealtimeWebApplicationFactory(bool exportOverNetwork = false
         }
     }
 
-    // Replace only the transport: keep the application's instrumentation and resource configuration.
     private sealed class InMemoryOtlpHandler(ConcurrentQueue<byte[]> exportedTraces) : HttpMessageHandler
     {
         protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)

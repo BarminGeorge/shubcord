@@ -26,7 +26,6 @@ public static class ObservabilityExtensions
             .WithTracing(tracing => tracing
                 .AddAspNetCoreInstrumentation(options =>
                 {
-                    // Ticket-bearing URLs must never be included in traces.
                     options.EnrichWithHttpResponse = (activity, _) => activity.SetTag("url.query", null);
                 })
                 .AddHttpClientInstrumentation()
