@@ -1,0 +1,127 @@
+using app.Application.Abstractions;
+using app.Domain.Errors;
+using app.Domain.Messages;
+using app.Domain.Repositories;
+using FluentResults;
+
+namespace app.Application.Services;
+
+public sealed class MessageService(
+    IServerRepository servers,
+    IServerMemberRepository members,
+    IChannelRepository channels,
+    IMessageRepository messages,
+    ICurrentUser currentUser,
+    IClock clock,
+    IUnitOfWork unitOfWork) : IMessageService
+{
+    public async Task<Result<IReadOnlyList<Message>>> GetHistoryAsync(
+        Guid serverId,
+        Guid channelId,
+        DateTimeOffset? before,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var access = await EnsureChannelAccessAsync(serverId, channelId, cancellationToken);
+        if (access.IsFailed)
+            return Result.Fail<IReadOnlyList<Message>>(access.Errors);
+
+        var result = await messages.GetHistoryAsync(serverId, channelId, before, limit, cancellationToken);
+
+        return Result.Ok(result);
+    }
+
+    public async Task<Result<Message>> SendAsync(
+        Guid serverId,
+        Guid channelId,
+        string body,
+        CancellationToken cancellationToken)
+    {
+        var access = await EnsureChannelAccessAsync(serverId, channelId, cancellationToken);
+        if (access.IsFailed)
+            return Result.Fail<Message>(access.Errors);
+
+        var message = Message.Create(
+            Guid.NewGuid(),
+            serverId,
+            channelId,
+            currentUser.UserId,
+            body.Trim(),
+            clock.UtcNow);
+
+        messages.Add(message);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return Result.Ok(message);
+    }
+
+    public async Task<Result<Message>> EditAsync(
+        Guid serverId,
+        Guid channelId,
+        Guid messageId,
+        int expectedRevision,
+        string body,
+        CancellationToken cancellationToken)
+    {
+        var message = await messages.GetByIdAsync(serverId, channelId, messageId, cancellationToken);
+        if (message is null)
+            return Result.Fail<Message>(DomainErrors.ResourceNotFound);
+
+        var membership = await members.GetAsync(serverId, currentUser.UserId, cancellationToken);
+        var revision = message.Revision;
+        var edit = message.Edit(membership, expectedRevision, body.Trim(), clock.UtcNow);
+        if (edit.IsFailed)
+            return Result.Fail<Message>(edit.Errors);
+
+        if (message.Revision == revision)
+            return Result.Ok(message);
+
+        messages.Update(message);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return Result.Ok(message);
+    }
+
+    public async Task<Result> DeleteAsync(
+        Guid serverId,
+        Guid channelId,
+        Guid messageId,
+        int expectedRevision,
+        CancellationToken cancellationToken)
+    {
+        var message = await messages.GetByIdAsync(serverId, channelId, messageId, cancellationToken);
+        if (message is null)
+            return Result.Fail(DomainErrors.ResourceNotFound);
+
+        var membership = await members.GetAsync(serverId, currentUser.UserId, cancellationToken);
+        var wasDeleted = message.IsDeleted;
+        var delete = message.Delete(membership, expectedRevision, clock.UtcNow);
+        if (delete.IsFailed)
+            return delete;
+
+        if (wasDeleted)
+            return Result.Ok();
+
+        messages.Update(message);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return Result.Ok();
+    }
+
+    private async Task<Result> EnsureChannelAccessAsync(
+        Guid serverId,
+        Guid channelId,
+        CancellationToken cancellationToken)
+    {
+        var server = await servers.GetByIdAsync(serverId, cancellationToken);
+        if (server is null)
+            return Result.Fail(DomainErrors.ResourceNotFound);
+
+        if (!await members.IsMemberAsync(serverId, currentUser.UserId, cancellationToken))
+            return Result.Fail(DomainErrors.MembershipRequired);
+
+        return await channels.GetByIdAsync(serverId, channelId, cancellationToken) is null
+            ? Result.Fail(DomainErrors.ResourceNotFound)
+            : Result.Ok();
+    }
+}

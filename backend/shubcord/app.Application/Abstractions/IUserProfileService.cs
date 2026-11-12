@@ -1,0 +1,9 @@
+using app.Domain.UserProfiles;
+using FluentResults;
+
+namespace app.Application.Abstractions;
+
+public interface IUserProfileService
+{
+    Task<Result<UserProfile>> GetCurrentAsync(CancellationToken cancellationToken);
+}

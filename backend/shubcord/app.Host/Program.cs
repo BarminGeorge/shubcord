@@ -22,7 +22,7 @@ public static class Program
     {
         services.AddDomain();
         services.AddInfrastructure(configuration);
-        services.AddApplication();
+        services.AddApplication(configuration);
         services.AddWeb(configuration);
     }
     
