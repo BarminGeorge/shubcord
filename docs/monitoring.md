@@ -62,8 +62,21 @@ kubectl -n monitoring port-forward svc/victoria-metrics-victoria-metrics-single-
 
 `up{...} == 1` по каждой цели значит, что VictoriaMetrics до неё дотянулась.
 
+## Дашборд
+
+Папка Grafana `shubcord`, дашборд "shubcord: метрики". Собран из `deploy/cluster/grafana-values.yaml`
+(ключ `dashboards.shubcord.overview`), сам JSON генерирует `deploy/cluster/grafana-dashboards/gen_dashboard.py`
+(см. README там же, руками JSON не редактируем). Линии SLO на панелях 5xx и p95 latency взяты из `metrics.md`.
+
+Панели сгруппированы по источникам: HTTP app/IdP (Traefik), RabbitMQ, PostgreSQL, поды. Проверено на живом
+кластере: каждая панель реально получает данные, кроме счётчиков очередей RabbitMQ — пока нет кода, который
+создаёт очереди, там честный "No data".
+
+CPU меряем относительно `request`, а не `limit`: лимита CPU у наших сервисов нет осознанно, чтобы не включать
+throttling (`charts/app/templates/_helpers.tpl`, `app.containerSecurity`). Память меряем относительно `limit`,
+он есть.
+
 ## Чего пока нет
 
-- Метрик app, worker, realtime из кода: порт 9464 не открыт, пока бэкенд не допишет экспортер метрик.
-- Дашборда с линиями SLO и SLA: отложен, пока нет данных от бэкенда, панели будут пустыми.
-- Алертов по порогам из `metrics.md`: кандидат на vmalert, отдельная задача.
+- Метрик app, worker, realtime из кода: порт 9464 не открыт, пока бэкенд не допишет экспортер метрик. На дашборде это панели HTTP для app (частично, Traefik уже их видит) и всё про outbox/worker/realtime — их там пока вообще нет, добавим вместе с кодом.
+- Алертов по порогам из `metrics.md`: кандидат на vmalert, отдельная задача, не входит в shu-26.
