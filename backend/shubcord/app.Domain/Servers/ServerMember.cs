@@ -21,10 +21,10 @@ public sealed class ServerMember : Entity
         JoinedAt = joinedAt;
     }
 
-    public static ServerMember Create(Guid serverId, Guid userId, DateTimeOffset now)
+    public static ServerMember Create(Guid serverId, Guid userId, string? inviteCode, DateTimeOffset now)
     {
         var member = new ServerMember(serverId, userId, now);
-        member.Raise(new MemberJoined(serverId, userId, now));
+        member.Raise(new MemberJoined(serverId, userId, inviteCode, now));
 
         return member;
     }
@@ -46,7 +46,7 @@ public sealed class ServerMember : Entity
         if (usable.IsFailed)
             return Result.Fail<ServerMember>(usable.Errors);
 
-        return Result.Ok(Create(server.Id, userId, now));
+        return Result.Ok(Create(server.Id, userId, invite.Code, now));
     }
 
     public Result Leave(DateTimeOffset now)

@@ -32,7 +32,7 @@ public sealed class Server : Entity
         DateTimeOffset now)
     {
         var server = new Server(id, ownerId, name, now);
-        var ownerMembership = ServerMember.Create(id, ownerId, now);
+        var ownerMembership = ServerMember.Create(id, ownerId, null, now);
         var defaultChannel = Channel.Create(defaultChannelId, id, DefaultChannelName, ownerId, now);
 
         server.Raise(new ServerCreated(id, ownerId, name, now));
