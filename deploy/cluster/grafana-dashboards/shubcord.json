@@ -39,7 +39,7 @@
       "id": 2,
       "type": "stat",
       "title": "Доля запросов без 5xx: SLO 99,5%, SLA 99%",
-      "description": "Зелёный: SLO соблюдается. Оранжевый: SLO нарушен, SLA ещё нет. Красный: нарушен SLA.",
+      "description": "Зелёный: SLO соблюдается. Оранжевый: SLO нарушен, SLA ещё нет. Красный: нарушен SLA. Окно 30 дней; пока история метрик короче, доля считается по всей имеющейся истории.",
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -52,7 +52,7 @@
       },
       "targets": [
         {
-          "expr": "1 - (sum by (namespace) (label_replace(increase(traefik_service_requests_total{service=~\".*-svc-.+-app-[0-9]+@.*\",code=~\"5..\"}[30d]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-app-[0-9]+@.*\")) or sum by (namespace) (label_replace(increase(traefik_service_requests_total{service=~\".*-svc-.+-app-[0-9]+@.*\"}[30d]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-app-[0-9]+@.*\")) * 0) / sum by (namespace) (label_replace(increase(traefik_service_requests_total{service=~\".*-svc-.+-app-[0-9]+@.*\"}[30d]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-app-[0-9]+@.*\"))",
+          "expr": "1 - (sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-app-gw-.*\",code=~\"5..\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-app-gw-.*\")) or sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-app-gw-.*\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-app-gw-.*\")) * 0) / sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-app-gw-.*\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-app-gw-.*\"))",
           "legendFormat": "{{namespace}} app",
           "refId": "A",
           "datasource": {
@@ -61,7 +61,7 @@
           }
         },
         {
-          "expr": "1 - (sum by (namespace) (label_replace(increase(traefik_service_requests_total{service=~\".*-svc-.+-idp-[0-9]+@.*\",code=~\"5..\"}[30d]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-idp-[0-9]+@.*\")) or sum by (namespace) (label_replace(increase(traefik_service_requests_total{service=~\".*-svc-.+-idp-[0-9]+@.*\"}[30d]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-idp-[0-9]+@.*\")) * 0) / sum by (namespace) (label_replace(increase(traefik_service_requests_total{service=~\".*-svc-.+-idp-[0-9]+@.*\"}[30d]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-idp-[0-9]+@.*\"))",
+          "expr": "1 - (sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-gw-.*\",code=~\"5..\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\")) or sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-gw-.*\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\")) * 0) / sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-gw-.*\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\"))",
           "legendFormat": "{{namespace}} idp",
           "refId": "B",
           "datasource": {
@@ -111,7 +111,7 @@
       "id": 3,
       "type": "stat",
       "title": "Доля запросов быстрее 500 мс: SLO 95%",
-      "description": "Зелёный: SLO соблюдается. SLA для времени ответа нет.",
+      "description": "Зелёный: SLO соблюдается. SLA для времени ответа нет. Окно 30 дней; пока история метрик короче, доля считается по всей имеющейся истории.",
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -124,7 +124,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace) (label_replace(increase(traefik_service_request_duration_seconds_bucket{service=~\".*-svc-.+-app-[0-9]+@.*\",le=\"0.5\"}[30d]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-app-[0-9]+@.*\")) / sum by (namespace) (label_replace(increase(traefik_service_request_duration_seconds_count{service=~\".*-svc-.+-app-[0-9]+@.*\"}[30d]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-app-[0-9]+@.*\"))",
+          "expr": "sum by (namespace) (label_replace(increase(traefik_router_request_duration_seconds_bucket{router=~\"httproute-.+-app-gw-.*\",le=\"0.5\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-app-gw-.*\")) / sum by (namespace) (label_replace(increase(traefik_router_request_duration_seconds_count{router=~\"httproute-.+-app-gw-.*\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-app-gw-.*\"))",
           "legendFormat": "{{namespace}} app",
           "refId": "A",
           "datasource": {
@@ -133,7 +133,7 @@
           }
         },
         {
-          "expr": "sum by (namespace) (label_replace(increase(traefik_service_request_duration_seconds_bucket{service=~\".*-svc-.+-idp-[0-9]+@.*\",le=\"0.5\"}[30d]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-idp-[0-9]+@.*\")) / sum by (namespace) (label_replace(increase(traefik_service_request_duration_seconds_count{service=~\".*-svc-.+-idp-[0-9]+@.*\"}[30d]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-idp-[0-9]+@.*\"))",
+          "expr": "sum by (namespace) (label_replace(increase(traefik_router_request_duration_seconds_bucket{router=~\"httproute-.+-idp-gw-.*\",le=\"0.5\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\")) / sum by (namespace) (label_replace(increase(traefik_router_request_duration_seconds_count{router=~\"httproute-.+-idp-gw-.*\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\"))",
           "legendFormat": "{{namespace}} idp",
           "refId": "B",
           "datasource": {
@@ -204,7 +204,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace) (label_replace(rate(traefik_service_requests_total{service=~\".*-svc-.+-app-[0-9]+@.*\"}[5m]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-app-[0-9]+@.*\"))",
+          "expr": "sum by (namespace) (label_replace(rate(traefik_router_requests_total{router=~\"httproute-.+-app-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-app-gw-.*\"))",
           "legendFormat": "{{namespace}} app",
           "refId": "A",
           "datasource": {
@@ -213,7 +213,7 @@
           }
         },
         {
-          "expr": "sum by (namespace) (label_replace(rate(traefik_service_requests_total{service=~\".*-svc-.+-idp-[0-9]+@.*\"}[5m]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-idp-[0-9]+@.*\"))",
+          "expr": "sum by (namespace) (label_replace(rate(traefik_router_requests_total{router=~\"httproute-.+-idp-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\"))",
           "legendFormat": "{{namespace}} idp",
           "refId": "B",
           "datasource": {
@@ -246,7 +246,7 @@
       },
       "targets": [
         {
-          "expr": "(sum by (namespace) (label_replace(increase(traefik_service_requests_total{service=~\".*-svc-.+-app-[0-9]+@.*\",code=~\"5..\"}[5m]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-app-[0-9]+@.*\")) or sum by (namespace) (label_replace(increase(traefik_service_requests_total{service=~\".*-svc-.+-app-[0-9]+@.*\"}[5m]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-app-[0-9]+@.*\")) * 0) / sum by (namespace) (label_replace(increase(traefik_service_requests_total{service=~\".*-svc-.+-app-[0-9]+@.*\"}[5m]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-app-[0-9]+@.*\"))",
+          "expr": "(sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-app-gw-.*\",code=~\"5..\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-app-gw-.*\")) or sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-app-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-app-gw-.*\")) * 0) / sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-app-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-app-gw-.*\"))",
           "legendFormat": "{{namespace}} app",
           "refId": "A",
           "datasource": {
@@ -255,7 +255,7 @@
           }
         },
         {
-          "expr": "(sum by (namespace) (label_replace(increase(traefik_service_requests_total{service=~\".*-svc-.+-idp-[0-9]+@.*\",code=~\"5..\"}[5m]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-idp-[0-9]+@.*\")) or sum by (namespace) (label_replace(increase(traefik_service_requests_total{service=~\".*-svc-.+-idp-[0-9]+@.*\"}[5m]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-idp-[0-9]+@.*\")) * 0) / sum by (namespace) (label_replace(increase(traefik_service_requests_total{service=~\".*-svc-.+-idp-[0-9]+@.*\"}[5m]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-idp-[0-9]+@.*\"))",
+          "expr": "(sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-gw-.*\",code=~\"5..\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\")) or sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\")) * 0) / sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\"))",
           "legendFormat": "{{namespace}} idp",
           "refId": "B",
           "datasource": {
@@ -310,7 +310,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (namespace, le) (label_replace(rate(traefik_service_request_duration_seconds_bucket{service=~\".*-svc-.+-app-[0-9]+@.*\"}[5m]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-app-[0-9]+@.*\")))",
+          "expr": "histogram_quantile(0.95, sum by (namespace, le) (label_replace(rate(traefik_router_request_duration_seconds_bucket{router=~\"httproute-.+-app-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-app-gw-.*\")))",
           "legendFormat": "{{namespace}} app",
           "refId": "A",
           "datasource": {
@@ -319,7 +319,7 @@
           }
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (namespace, le) (label_replace(rate(traefik_service_request_duration_seconds_bucket{service=~\".*-svc-.+-idp-[0-9]+@.*\"}[5m]), \"namespace\", \"$1\", \"service\", \".*-svc-(.+)-idp-[0-9]+@.*\")))",
+          "expr": "histogram_quantile(0.95, sum by (namespace, le) (label_replace(rate(traefik_router_request_duration_seconds_bucket{router=~\"httproute-.+-idp-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\")))",
           "legendFormat": "{{namespace}} idp",
           "refId": "B",
           "datasource": {
@@ -661,8 +661,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace, service) (pg_stat_database_numbackends) / on (namespace, service) sum by (namespace, service) (pg_settings_max_connections)",
-          "legendFormat": "{{namespace}}/{{service}}",
+          "expr": "label_replace(sum by (namespace, service) (pg_stat_database_numbackends) / on (namespace, service) sum by (namespace, service) (pg_settings_max_connections), \"db\", \"$1\", \"service\", \"(.+)-exporter\")",
+          "legendFormat": "{{namespace}}/{{db}}",
           "refId": "A",
           "datasource": {
             "type": "prometheus",
@@ -712,8 +712,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace, service) (pg_database_size_bytes) / on (namespace, service) group_left label_replace(kube_persistentvolumeclaim_resource_requests_storage_bytes{persistentvolumeclaim=~\"data-.+-0\"}, \"service\", \"$1\", \"persistentvolumeclaim\", \"data-(.+)-0\")",
-          "legendFormat": "{{namespace}}/{{service}}",
+          "expr": "label_replace(sum by (namespace, service) (pg_database_size_bytes), \"db\", \"$1\", \"service\", \"(.+)-exporter\") / on (namespace, db) group_left label_replace(kube_persistentvolumeclaim_resource_requests_storage_bytes{persistentvolumeclaim=~\"data-.+-0\"}, \"db\", \"$1\", \"persistentvolumeclaim\", \"data-(.+)-0\")",
+          "legendFormat": "{{namespace}}/{{db}}",
           "refId": "A",
           "datasource": {
             "type": "prometheus",

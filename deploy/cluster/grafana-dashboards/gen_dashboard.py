@@ -21,8 +21,12 @@ def thresholds(*steps, unit=None, base="green", line=True, decimals=None):
 
 
 def traefik(fn, metric, svc, rng, extra=""):
-    return (f'label_replace({fn}({metric}{{service=~".*-svc-.+-{svc}-[0-9]+@.*"{extra}}}[{rng}]), '
-            f'"namespace", "$1", "service", ".*-svc-(.+)-{svc}-[0-9]+@.*")')
+    return (f'label_replace({fn}({metric}{{router=~"httproute-.+-{svc}-gw-.*"{extra}}}[{rng}]), '
+            f'"namespace", "$1", "router", "httproute-(.+)-{svc}-gw-.*")')
+
+
+def pg(expr):
+    return f'label_replace({expr}, "db", "$1", "service", "(.+)-exporter")'
 
 
 def by_ns(expr):
@@ -30,14 +34,14 @@ def by_ns(expr):
 
 
 def http_error_ratio(svc, rng):
-    total = by_ns(traefik("increase", "traefik_service_requests_total", svc, rng))
-    errors = by_ns(traefik("increase", "traefik_service_requests_total", svc, rng, ',code=~"5.."'))
+    total = by_ns(traefik("increase", "traefik_router_requests_total", svc, rng))
+    errors = by_ns(traefik("increase", "traefik_router_requests_total", svc, rng, ',code=~"5.."'))
     return f"({errors} or {total} * 0) / {total}"
 
 
 def http_fast_ratio(svc, rng):
-    fast = by_ns(traefik("increase", "traefik_service_request_duration_seconds_bucket", svc, rng, ',le="0.5"'))
-    total = by_ns(traefik("increase", "traefik_service_request_duration_seconds_count", svc, rng))
+    fast = by_ns(traefik("increase", "traefik_router_request_duration_seconds_bucket", svc, rng, ',le="0.5"'))
+    total = by_ns(traefik("increase", "traefik_router_request_duration_seconds_count", svc, rng))
     return f"{fast} / {total}"
 
 
@@ -90,20 +94,20 @@ panel("Доля запросов без 5xx: SLO 99,5%, SLA 99%", [
 ], ptype="stat", h=6,
    fieldConfig=thresholds((0.99, "orange"), (0.995, "green"), base="red",
                           unit="percentunit", line=False, decimals=2),
-   desc="Зелёный: SLO соблюдается. Оранжевый: SLO нарушен, SLA ещё нет. Красный: нарушен SLA.")
+   desc="Зелёный: SLO соблюдается. Оранжевый: SLO нарушен, SLA ещё нет. Красный: нарушен SLA. Окно 30 дней; пока история метрик короче, доля считается по всей имеющейся истории.")
 
 panel("Доля запросов быстрее 500 мс: SLO 95%", [
     (http_fast_ratio("app", "30d"), "{{namespace}} app"),
     (http_fast_ratio("idp", "30d"), "{{namespace}} idp"),
 ], ptype="stat", h=6,
    fieldConfig=thresholds((0.95, "green"), base="red", unit="percentunit", line=False, decimals=2),
-   desc="Зелёный: SLO соблюдается. SLA для времени ответа нет.")
+   desc="Зелёный: SLO соблюдается. SLA для времени ответа нет. Окно 30 дней; пока история метрик короче, доля считается по всей имеющейся истории.")
 
 row("HTTP: app и IdP (Traefik)")
 
 panel("Запросы в секунду", [
-    (by_ns(traefik("rate", "traefik_service_requests_total", "app", "5m")), "{{namespace}} app"),
-    (by_ns(traefik("rate", "traefik_service_requests_total", "idp", "5m")), "{{namespace}} idp"),
+    (by_ns(traefik("rate", "traefik_router_requests_total", "app", "5m")), "{{namespace}} app"),
+    (by_ns(traefik("rate", "traefik_router_requests_total", "idp", "5m")), "{{namespace}} idp"),
 ], fieldConfig={"unit": "reqps"})
 
 panel("Доля ответов 5xx за 5 минут: SLO 0,5%, SLA 1%", [
@@ -114,9 +118,9 @@ panel("Доля ответов 5xx за 5 минут: SLO 0,5%, SLA 1%", [
 
 panel("Время ответа, p95: SLO 95% быстрее 500 мс", [
     ("histogram_quantile(0.95, sum by (namespace, le) ("
-     + traefik("rate", "traefik_service_request_duration_seconds_bucket", "app", "5m") + "))", "{{namespace}} app"),
+     + traefik("rate", "traefik_router_request_duration_seconds_bucket", "app", "5m") + "))", "{{namespace}} app"),
     ("histogram_quantile(0.95, sum by (namespace, le) ("
-     + traefik("rate", "traefik_service_request_duration_seconds_bucket", "idp", "5m") + "))", "{{namespace}} idp"),
+     + traefik("rate", "traefik_router_request_duration_seconds_bucket", "idp", "5m") + "))", "{{namespace}} idp"),
 ], fieldConfig=thresholds((0.5, "red"), unit="s"),
    desc="Красная линия: граница SLO. p95 ниже неё значит, что 95% запросов быстрее 500 мс.")
 
@@ -153,17 +157,17 @@ panel("Аварийные отметки RabbitMQ", [
 row("PostgreSQL")
 
 panel("Занятые соединения: порог 80%", [
-    ("sum by (namespace, service) (pg_stat_database_numbackends)"
-     " / on (namespace, service) sum by (namespace, service) (pg_settings_max_connections)",
-     "{{namespace}}/{{service}}"),
+    (pg("sum by (namespace, service) (pg_stat_database_numbackends)"
+        " / on (namespace, service) sum by (namespace, service) (pg_settings_max_connections)"),
+     "{{namespace}}/{{db}}"),
 ], fieldConfig=thresholds((0.8, "red"), unit="percentunit"))
 
 panel("Размер баз, доля от тома: порог 80%", [
-    ("sum by (namespace, service) (pg_database_size_bytes)"
-     " / on (namespace, service) group_left label_replace("
+    (pg("sum by (namespace, service) (pg_database_size_bytes)")
+     + " / on (namespace, db) group_left label_replace("
      'kube_persistentvolumeclaim_resource_requests_storage_bytes{persistentvolumeclaim=~"data-.+-0"},'
-     ' "service", "$1", "persistentvolumeclaim", "data-(.+)-0")',
-     "{{namespace}}/{{service}}"),
+     ' "db", "$1", "persistentvolumeclaim", "data-(.+)-0")',
+     "{{namespace}}/{{db}}"),
 ], fieldConfig=thresholds((0.8, "red"), unit="percentunit"),
    desc="Размер всех баз сервера к размеру его PVC. WAL и служебные файлы сюда не входят.")
 

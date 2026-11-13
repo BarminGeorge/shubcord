@@ -1,7 +1,9 @@
+{{- range $name, $path := dict "app" "/api" "realtime" "/hub" "web" "/" }}
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: shubcord
+  name: {{ $name }}
   labels:
     app.kubernetes.io/part-of: shubcord
 spec:
@@ -10,29 +12,16 @@ spec:
       namespace: traefik
       sectionName: web
   hostnames:
-    - {{ .Values.domain }}
+    - {{ $.Values.domain }}
   rules:
     - matches:
         - path:
             type: PathPrefix
-            value: /api
+            value: {{ $path }}
       backendRefs:
-        - name: app
+        - name: {{ $name }}
           port: 80
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /hub
-      backendRefs:
-        - name: realtime
-          port: 80
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /
-      backendRefs:
-        - name: web
-          port: 80
+{{- end }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
