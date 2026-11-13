@@ -1,6 +1,6 @@
 ENV ?= stage
 
-.PHONY: up cluster deploy open logs
+.PHONY: up cluster deploy open logs grafana
 
 up: cluster deploy
 
@@ -18,3 +18,7 @@ open:
 logs:
 	@echo "http://localhost:9428/select/vmui"
 	kubectl -n logging port-forward svc/victoria-logs 9428:9428
+
+grafana:
+	@echo "http://localhost:3000  (admin / kubectl -n monitoring get secret grafana -o jsonpath='{.data.admin-password}' | base64 -d)"
+	kubectl -n monitoring port-forward svc/grafana 3000:80

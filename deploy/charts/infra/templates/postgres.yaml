@@ -7,6 +7,9 @@ metadata:
   labels:
     app.kubernetes.io/name: {{ $name }}
     app.kubernetes.io/part-of: shubcord
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "9187"
 spec:
   selector:
     app.kubernetes.io/name: {{ $name }}
@@ -14,6 +17,9 @@ spec:
     - name: postgres
       port: 5432
       targetPort: postgres
+    - name: metrics
+      port: 9187
+      targetPort: metrics
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -87,6 +93,44 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql
+        - name: postgres-exporter
+          image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1
+          ports:
+            - name: metrics
+              containerPort: 9187
+          env:
+            - name: DATA_SOURCE_URI
+              value: 127.0.0.1:5432/{{ $db.name }}?sslmode=disable
+            - name: DATA_SOURCE_USER
+              value: {{ $db.user }}
+            - name: DATA_SOURCE_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $name }}
+                  key: password
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+              ephemeral-storage: 32Mi
+            limits:
+              memory: 64Mi
+              ephemeral-storage: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
   volumeClaimTemplates:
     - metadata:
         name: data

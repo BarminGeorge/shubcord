@@ -154,3 +154,25 @@ spec:
                 values: [app, worker, realtime]
       ports:
         - port: amqp
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: from-monitoring
+  labels:
+    app.kubernetes.io/part-of: shubcord
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [postgres, idp-postgres, rabbitmq, app, worker, realtime]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - port: metrics
+        - port: 9464

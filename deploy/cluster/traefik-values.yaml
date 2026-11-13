@@ -15,3 +15,10 @@ gateway:
         selector:
           matchLabels:
             shubcord.io/gateway: "true"
+
+metrics:
+  service:
+    enabled: true
+    annotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/port: "9100"
