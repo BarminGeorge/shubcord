@@ -78,6 +78,7 @@ releases:
       - monitoring/victoria-metrics
     values:
       - cluster/grafana-values.yaml
+      - cluster/grafana-dashboards.yaml.gotmpl
 
   - name: infra
     namespace: shubcord-{{ .Environment.Name }}

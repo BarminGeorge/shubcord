@@ -1,133 +1,195 @@
 import json
+import pathlib
+import sys
 
-def thresholds(*steps, unit=None, color_normal="green"):
-    fc = {"thresholds": {"mode": "absolute",
-                          "steps": [{"color": color_normal, "value": None}] +
-                                    [{"color": c, "value": v} for v, c in steps]}}
-    if unit:
-        fc["unit"] = unit
-    return fc
+OUT = pathlib.Path(__file__).resolve().parent / "shubcord.json"
 
 DS = {"type": "prometheus", "uid": "$datasource"}
+
+
+def thresholds(*steps, unit=None, base="green", line=True, decimals=None):
+    fc = {"thresholds": {"mode": "absolute",
+                         "steps": [{"color": base, "value": None}] +
+                                  [{"color": c, "value": v} for v, c in steps]}}
+    if line:
+        fc["custom"] = {"thresholdsStyle": {"mode": "line"}}
+    if unit:
+        fc["unit"] = unit
+    if decimals is not None:
+        fc["decimals"] = decimals
+    return fc
+
+
+def traefik(fn, metric, svc, rng, extra=""):
+    return (f'label_replace({fn}({metric}{{service=~".*-svc-.+-{svc}-[0-9]+@.*"{extra}}}[{rng}]), '
+            f'"namespace", "$1", "service", ".*-svc-(.+)-{svc}-[0-9]+@.*")')
+
+
+def by_ns(expr):
+    return f"sum by (namespace) ({expr})"
+
+
+def http_error_ratio(svc, rng):
+    total = by_ns(traefik("increase", "traefik_service_requests_total", svc, rng))
+    errors = by_ns(traefik("increase", "traefik_service_requests_total", svc, rng, ',code=~"5.."'))
+    return f"({errors} or {total} * 0) / {total}"
+
+
+def http_fast_ratio(svc, rng):
+    fast = by_ns(traefik("increase", "traefik_service_request_duration_seconds_bucket", svc, rng, ',le="0.5"'))
+    total = by_ns(traefik("increase", "traefik_service_request_duration_seconds_count", svc, rng))
+    return f"{fast} / {total}"
+
 
 panels = []
 pid = 0
 y = 0
-col = 0          # 0 — левая половина свободна, 1 — занята одной панелью без пары
-pending_h = 0    # высота той самой непарной левой панели, чтобы не наехать на неё
+col = 0
+pending_h = 0
+
 
 def row(title):
     global pid, y, col, pending_h
     if col == 1:
-        # слева висит непарная панель — сначала закрыть её ряд, иначе заголовок
-        # следующей секции встанет на тот же y и наедет на неё
         y += pending_h
         col, pending_h = 0, 0
     pid += 1
     panels.append({"id": pid, "type": "row", "title": title,
-                    "gridPos": {"x": 0, "y": y, "w": 24, "h": 1}, "collapsed": False})
+                   "gridPos": {"x": 0, "y": y, "w": 24, "h": 1}, "collapsed": False})
     y += 1
 
-def panel(title, targets, w=12, h=8, fieldConfig=None, ptype="timeseries", desc=""):
+
+def panel(title, targets, h=8, fieldConfig=None, ptype="timeseries", desc=""):
     global pid, y, col, pending_h
-    x = col * 12
     pid += 1
     p = {
         "id": pid, "type": ptype, "title": title, "description": desc,
         "datasource": DS,
-        "gridPos": {"x": x, "y": y, "w": w, "h": h},
+        "gridPos": {"x": col * 12, "y": y, "w": 12, "h": h},
         "targets": [
             {"expr": expr, "legendFormat": legend, "refId": chr(65 + i), "datasource": DS}
             for i, (expr, legend) in enumerate(targets)
         ],
         "fieldConfig": {"defaults": fieldConfig or {}, "overrides": []},
     }
+    if ptype == "stat":
+        p["options"] = {"colorMode": "background", "graphMode": "none", "textMode": "value_and_name",
+                        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False}}
     panels.append(p)
     if col == 0:
         col, pending_h = 1, h
     else:
-        # вторая панель в ряду закрывает его: сдвигаем y на максимум из двух
-        # высот, а не просто на h — если высоты разные, более высокая не обрежется
         y += max(h, pending_h)
         col, pending_h = 0, 0
 
-# --- HTTP: app и IdP (Traefik) ---
+row("SLO и SLA за 30 дней (HTTP через Traefik)")
+
+panel("Доля запросов без 5xx: SLO 99,5%, SLA 99%", [
+    (f"1 - {http_error_ratio('app', '30d')}", "{{namespace}} app"),
+    (f"1 - {http_error_ratio('idp', '30d')}", "{{namespace}} idp"),
+], ptype="stat", h=6,
+   fieldConfig=thresholds((0.99, "orange"), (0.995, "green"), base="red",
+                          unit="percentunit", line=False, decimals=2),
+   desc="Зелёный: SLO соблюдается. Оранжевый: SLO нарушен, SLA ещё нет. Красный: нарушен SLA.")
+
+panel("Доля запросов быстрее 500 мс: SLO 95%", [
+    (http_fast_ratio("app", "30d"), "{{namespace}} app"),
+    (http_fast_ratio("idp", "30d"), "{{namespace}} idp"),
+], ptype="stat", h=6,
+   fieldConfig=thresholds((0.95, "green"), base="red", unit="percentunit", line=False, decimals=2),
+   desc="Зелёный: SLO соблюдается. SLA для времени ответа нет.")
+
 row("HTTP: app и IdP (Traefik)")
 
 panel("Запросы в секунду", [
-    ('sum(rate(traefik_service_requests_total{service=~".*-app-[0-9]+@.*"}[5m]))', "app"),
-    ('sum(rate(traefik_service_requests_total{service=~".*-idp-[0-9]+@.*"}[5m]))', "idp"),
+    (by_ns(traefik("rate", "traefik_service_requests_total", "app", "5m")), "{{namespace}} app"),
+    (by_ns(traefik("rate", "traefik_service_requests_total", "idp", "5m")), "{{namespace}} idp"),
 ], fieldConfig={"unit": "reqps"})
 
-panel("Доля ответов 5xx — SLO 99.5%, SLA 99%", [
-    ('sum(rate(traefik_service_requests_total{service=~".*-app-[0-9]+@.*",code=~"5.."}[5m]))'
-     ' / sum(rate(traefik_service_requests_total{service=~".*-app-[0-9]+@.*"}[5m]))', "app"),
-    ('sum(rate(traefik_service_requests_total{service=~".*-idp-[0-9]+@.*",code=~"5.."}[5m]))'
-     ' / sum(rate(traefik_service_requests_total{service=~".*-idp-[0-9]+@.*"}[5m]))', "idp"),
-], fieldConfig=thresholds((0.005, "red"), unit="percentunit"),
-   desc="Линия красного порога — граница SLO (доля 5xx не больше 0.5%).")
+panel("Доля ответов 5xx за 5 минут: SLO 0,5%, SLA 1%", [
+    (http_error_ratio("app", "5m"), "{{namespace}} app"),
+    (http_error_ratio("idp", "5m"), "{{namespace}} idp"),
+], fieldConfig=thresholds((0.005, "orange"), (0.01, "red"), unit="percentunit"),
+   desc="Оранжевая линия: граница SLO. Красная: граница SLA.")
 
-panel("Время ответа, p95 — SLO 95% быстрее 500 мс", [
-    ('histogram_quantile(0.95, sum(rate(traefik_service_request_duration_seconds_bucket'
-     '{service=~".*-app-[0-9]+@.*"}[5m])) by (le))', "app"),
-    ('histogram_quantile(0.95, sum(rate(traefik_service_request_duration_seconds_bucket'
-     '{service=~".*-idp-[0-9]+@.*"}[5m])) by (le))', "idp"),
+panel("Время ответа, p95: SLO 95% быстрее 500 мс", [
+    ("histogram_quantile(0.95, sum by (namespace, le) ("
+     + traefik("rate", "traefik_service_request_duration_seconds_bucket", "app", "5m") + "))", "{{namespace}} app"),
+    ("histogram_quantile(0.95, sum by (namespace, le) ("
+     + traefik("rate", "traefik_service_request_duration_seconds_bucket", "idp", "5m") + "))", "{{namespace}} idp"),
 ], fieldConfig=thresholds((0.5, "red"), unit="s"),
-   desc="Линия красного порога — граница SLO (500 мс).")
+   desc="Красная линия: граница SLO. p95 ниже неё значит, что 95% запросов быстрее 500 мс.")
 
-# --- RabbitMQ ---
 row("RabbitMQ")
 
-panel("Длина очередей — порог 1000 за 5 мин", [
-    ("sum(rabbitmq_queue_messages) by (queue)", "{{queue}}"),
+panel("Длина очередей: порог 1000", [
+    ('sum by (namespace, queue) (rabbitmq_detailed_queue_messages{queue!~".*_(error|skipped)"})',
+     "{{namespace}}/{{queue}}"),
 ], fieldConfig=thresholds((1000, "red")))
 
-panel("Сообщения в DLQ (*_error) — порог > 0", [
-    ('sum(rabbitmq_queue_messages{queue=~".*_error"}) by (queue)', "{{queue}}"),
+panel("Сообщения в DLQ (*_error): порог больше 0", [
+    ('sum by (namespace, queue) (rabbitmq_detailed_queue_messages{queue=~".*_error"})',
+     "{{namespace}}/{{queue}}"),
 ], fieldConfig=thresholds((1, "red")))
 
-panel("Получатели очереди — порог 0 дольше 1 мин", [
-    ("min(rabbitmq_queue_consumers) by (queue)", "{{queue}}"),
-], fieldConfig=thresholds((0.5, "green"), color_normal="red"))
+panel("Получатели очереди: порог 0", [
+    ('min by (namespace, queue) (rabbitmq_detailed_queue_consumers{queue!~".*_(error|skipped)"})',
+     "{{namespace}}/{{queue}}"),
+], fieldConfig=thresholds((0.5, "green"), base="red"),
+   desc="Очереди *_error и *_skipped никто не читает по замыслу MassTransit, их не показываем.")
 
-panel("Память и диск RabbitMQ: сработала аварийная отметка", [
-    ("rabbitmq_alarms_memory_used_watermark", "память"),
-    ("rabbitmq_alarms_free_disk_space_watermark", "диск"),
-], ptype="stat", fieldConfig=thresholds((1, "red")), h=6,
-   desc="0 — в норме, 1 — RabbitMQ перестал принимать сообщения.")
+panel("Память RabbitMQ, доля от аварийной отметки: порог 80%", [
+    ("sum by (namespace) (rabbitmq_process_resident_memory_bytes)"
+     " / sum by (namespace) (rabbitmq_resident_memory_limit_bytes)", "{{namespace}}"),
+], fieldConfig=thresholds((0.8, "red"), unit="percentunit"),
+   desc="На отметке 100% RabbitMQ перестаёт принимать сообщения.")
 
-# --- PostgreSQL ---
+panel("Аварийные отметки RabbitMQ", [
+    ("sum by (namespace) (rabbitmq_alarms_memory_used_watermark)", "{{namespace}} память"),
+    ("sum by (namespace) (rabbitmq_alarms_free_disk_space_watermark)", "{{namespace}} диск"),
+], ptype="stat", h=6, fieldConfig=thresholds((1, "red"), line=False),
+   desc="0: в норме. 1: RabbitMQ перестал принимать сообщения.")
+
 row("PostgreSQL")
 
-panel("Занятые соединения — порог 80%", [
-    ('sum by (service) (pg_stat_database_numbackends)'
-     ' / on (service) group_left sum by (service) (pg_settings_max_connections)', "{{service}}"),
+panel("Занятые соединения: порог 80%", [
+    ("sum by (namespace, service) (pg_stat_database_numbackends)"
+     " / on (namespace, service) sum by (namespace, service) (pg_settings_max_connections)",
+     "{{namespace}}/{{service}}"),
 ], fieldConfig=thresholds((0.8, "red"), unit="percentunit"))
 
-panel("Размер базы", [
-    ("sum(pg_database_size_bytes) by (service, datname)", "{{service}}/{{datname}}"),
-], fieldConfig={"unit": "bytes"})
+panel("Размер баз, доля от тома: порог 80%", [
+    ("sum by (namespace, service) (pg_database_size_bytes)"
+     " / on (namespace, service) group_left label_replace("
+     'kube_persistentvolumeclaim_resource_requests_storage_bytes{persistentvolumeclaim=~"data-.+-0"},'
+     ' "service", "$1", "persistentvolumeclaim", "data-(.+)-0")',
+     "{{namespace}}/{{service}}"),
+], fieldConfig=thresholds((0.8, "red"), unit="percentunit"),
+   desc="Размер всех баз сервера к размеру его PVC. WAL и служебные файлы сюда не входят.")
 
-# --- Поды ---
 row("Поды")
 
-panel("CPU — доля от запроса (лимита CPU у нас нет), порог 80% за 10 мин", [
-    ('sum by (pod) (rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[5m]))'
-     ' / on (pod) group_left sum by (pod) (kube_pod_container_resource_requests{resource="cpu"})', "{{pod}}"),
+panel("CPU, доля от запроса: порог 80% (лимита CPU у нас нет)", [
+    ('sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[5m]))'
+     ' / on (namespace, pod) sum by (namespace, pod) (kube_pod_container_resource_requests{resource="cpu"})',
+     "{{namespace}}/{{pod}}"),
 ], fieldConfig=thresholds((0.8, "red"), unit="percentunit"))
 
-panel("Память — доля от лимита, порог 80% за 10 мин", [
-    ('sum by (pod) (container_memory_working_set_bytes{container!="",container!="POD"})'
-     ' / on (pod) group_left sum by (pod) (kube_pod_container_resource_limits{resource="memory"})', "{{pod}}"),
+panel("Память, доля от лимита: порог 80%", [
+    ('sum by (namespace, pod) (container_memory_working_set_bytes{container!="",container!="POD"})'
+     ' / on (namespace, pod) sum by (namespace, pod) (kube_pod_container_resource_limits{resource="memory"})',
+     "{{namespace}}/{{pod}}"),
 ], fieldConfig=thresholds((0.8, "red"), unit="percentunit"))
 
-panel("Рестарты за час — порог > 3", [
-    ("sum by (pod) (increase(kube_pod_container_status_restarts_total[1h]))", "{{pod}}"),
+panel("Рестарты за час: порог больше 3", [
+    ("sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total[1h]))",
+     "{{namespace}}/{{pod}}"),
 ], fieldConfig=thresholds((3, "red")))
 
-panel("Доступные реплики — доля от желаемых, порог 0 дольше 1 мин", [
-    ("kube_deployment_status_replicas_available / kube_deployment_spec_replicas", "{{deployment}}"),
-], fieldConfig=thresholds((0.999, "green"), unit="percentunit", color_normal="red"))
+panel("Доступные реплики: порог 0", [
+    ("kube_deployment_status_replicas_available", "{{namespace}}/{{deployment}}"),
+    ("kube_statefulset_status_replicas_ready", "{{namespace}}/{{statefulset}}"),
+], fieldConfig=thresholds((0.5, "green"), base="red"))
 
 dashboard = {
     "title": "shubcord: метрики",
@@ -144,4 +206,10 @@ dashboard = {
     "panels": panels,
 }
 
-print(json.dumps(dashboard, ensure_ascii=False, indent=2))
+text = json.dumps(dashboard, ensure_ascii=False, indent=2) + "\n"
+
+if "--stdout" in sys.argv:
+    sys.stdout.write(text)
+else:
+    OUT.write_text(text)
+    print(f"записано в {OUT}")

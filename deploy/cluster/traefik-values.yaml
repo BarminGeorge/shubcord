@@ -17,8 +17,5 @@ gateway:
             shubcord.io/gateway: "true"
 
 metrics:
-  service:
-    enabled: true
-    annotations:
-      prometheus.io/scrape: "true"
-      prometheus.io/port: "9100"
+  prometheus:
+    buckets: "0.05,0.1,0.25,0.5,1,2.5,5"
