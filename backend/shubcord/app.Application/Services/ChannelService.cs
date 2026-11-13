@@ -1,5 +1,4 @@
 using app.Application.Abstractions;
-using app.Application.Models;
 using app.Domain.Channels;
 using app.Domain.Errors;
 using app.Domain.Repositories;
@@ -12,7 +11,6 @@ public sealed class ChannelService(
     IServerRepository servers,
     IServerMemberRepository members,
     IChannelRepository channels,
-    IAuditRepository audit,
     ICurrentUser currentUser,
     IClock clock,
     IUnitOfWork unitOfWork) : IChannelService
@@ -59,12 +57,6 @@ public sealed class ChannelService(
             now);
 
         channels.Add(channel);
-        audit.Add(new AuditRecord(
-            Guid.NewGuid(),
-            serverId,
-            "channel.created",
-            currentUser.UserId,
-            now));
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using app.Application.Abstractions;
 using app.Application.Configuration;
-using app.Application.Models;
 using app.Domain.Errors;
 using app.Domain.Invites;
 using app.Domain.Repositories;
@@ -15,7 +14,6 @@ public sealed class InviteService(
     IServerRepository servers,
     IServerMemberRepository members,
     IInviteRepository invites,
-    IAuditRepository audit,
     ICurrentUser currentUser,
     IClock clock,
     IUnitOfWork unitOfWork,
@@ -44,12 +42,6 @@ public sealed class InviteService(
             now);
 
         invites.Add(invite);
-        audit.Add(new AuditRecord(
-            Guid.NewGuid(),
-            serverId,
-            "invite.created",
-            currentUser.UserId,
-            now));
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
@@ -92,12 +84,6 @@ public sealed class InviteService(
         if (existingMembership is null)
         {
             members.Add(join.Value);
-            audit.Add(new AuditRecord(
-                Guid.NewGuid(),
-                invite.ServerId,
-                "member.joined",
-                currentUser.UserId,
-                now));
 
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }

@@ -1,4 +1,3 @@
-using app.Application.Models;
 using app.Domain.Servers;
 using FluentResults;
 
@@ -15,6 +14,4 @@ public interface IServerService
     Task<Result<IReadOnlyList<ServerMember>>> GetMembersAsync(Guid serverId, CancellationToken cancellationToken);
 
     Task<Result> LeaveAsync(Guid serverId, CancellationToken cancellationToken);
-
-    Task<Result<IReadOnlyList<AuditRecord>>> GetAuditAsync(Guid serverId, CancellationToken cancellationToken);
 }
