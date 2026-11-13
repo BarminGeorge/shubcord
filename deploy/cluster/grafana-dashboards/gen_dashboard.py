@@ -13,17 +13,24 @@ DS = {"type": "prometheus", "uid": "$datasource"}
 panels = []
 pid = 0
 y = 0
+col = 0          # 0 — левая половина свободна, 1 — занята одной панелью без пары
+pending_h = 0    # высота той самой непарной левой панели, чтобы не наехать на неё
 
 def row(title):
-    global pid, y
+    global pid, y, col, pending_h
+    if col == 1:
+        # слева висит непарная панель — сначала закрыть её ряд, иначе заголовок
+        # следующей секции встанет на тот же y и наедет на неё
+        y += pending_h
+        col, pending_h = 0, 0
     pid += 1
     panels.append({"id": pid, "type": "row", "title": title,
                     "gridPos": {"x": 0, "y": y, "w": 24, "h": 1}, "collapsed": False})
     y += 1
 
 def panel(title, targets, w=12, h=8, fieldConfig=None, ptype="timeseries", desc=""):
-    global pid, y
-    x = 0 if (pid % 2 == 1) else 12
+    global pid, y, col, pending_h
+    x = col * 12
     pid += 1
     p = {
         "id": pid, "type": ptype, "title": title, "description": desc,
@@ -36,8 +43,13 @@ def panel(title, targets, w=12, h=8, fieldConfig=None, ptype="timeseries", desc=
         "fieldConfig": {"defaults": fieldConfig or {}, "overrides": []},
     }
     panels.append(p)
-    if x == 12:
-        y += h
+    if col == 0:
+        col, pending_h = 1, h
+    else:
+        # вторая панель в ряду закрывает его: сдвигаем y на максимум из двух
+        # высот, а не просто на h — если высоты разные, более высокая не обрежется
+        y += max(h, pending_h)
+        col, pending_h = 0, 0
 
 # --- HTTP: app и IdP (Traefik) ---
 row("HTTP: app и IdP (Traefik)")
@@ -76,7 +88,7 @@ panel("Сообщения в DLQ (*_error) — порог > 0", [
 
 panel("Получатели очереди — порог 0 дольше 1 мин", [
     ("min(rabbitmq_queue_consumers) by (queue)", "{{queue}}"),
-], fieldConfig=thresholds((0.5, "red"), color_normal="red"))
+], fieldConfig=thresholds((0.5, "green"), color_normal="red"))
 
 panel("Память и диск RabbitMQ: сработала аварийная отметка", [
     ("rabbitmq_alarms_memory_used_watermark", "память"),
@@ -115,7 +127,7 @@ panel("Рестарты за час — порог > 3", [
 
 panel("Доступные реплики — доля от желаемых, порог 0 дольше 1 мин", [
     ("kube_deployment_status_replicas_available / kube_deployment_spec_replicas", "{{deployment}}"),
-], fieldConfig=thresholds((0.999, "red"), unit="percentunit", color_normal="red"))
+], fieldConfig=thresholds((0.999, "green"), unit="percentunit", color_normal="red"))
 
 dashboard = {
     "title": "shubcord: метрики",
