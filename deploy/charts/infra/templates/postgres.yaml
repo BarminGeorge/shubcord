@@ -7,9 +7,6 @@ metadata:
   labels:
     app.kubernetes.io/name: {{ $name }}
     app.kubernetes.io/part-of: shubcord
-  annotations:
-    prometheus.io/scrape: "true"
-    prometheus.io/port: "9187"
 spec:
   selector:
     app.kubernetes.io/name: {{ $name }}
@@ -17,9 +14,6 @@ spec:
     - name: postgres
       port: 5432
       targetPort: postgres
-    - name: metrics
-      port: 9187
-      targetPort: metrics
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -93,6 +87,60 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: {{ $.Values.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-exporter
+  labels:
+    app.kubernetes.io/name: {{ $name }}-exporter
+    app.kubernetes.io/part-of: shubcord
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "9187"
+spec:
+  selector:
+    app.kubernetes.io/name: {{ $name }}-exporter
+  ports:
+    - name: metrics
+      port: 9187
+      targetPort: metrics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-exporter
+  labels:
+    app.kubernetes.io/name: {{ $name }}-exporter
+    app.kubernetes.io/part-of: shubcord
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $name }}-exporter
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
         - name: postgres-exporter
           image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1
           ports:
@@ -100,7 +148,7 @@ spec:
               containerPort: 9187
           env:
             - name: DATA_SOURCE_URI
-              value: 127.0.0.1:5432/{{ $db.name }}?sslmode=disable
+              value: {{ $name }}:5432/{{ $db.name }}?sslmode=disable
             - name: DATA_SOURCE_USER
               value: {{ $db.user }}
             - name: DATA_SOURCE_PASS
@@ -110,12 +158,12 @@ spec:
                   key: password
           readinessProbe:
             httpGet:
-              path: /metrics
+              path: /
               port: metrics
             periodSeconds: 10
           livenessProbe:
             httpGet:
-              path: /metrics
+              path: /
               port: metrics
             periodSeconds: 20
             failureThreshold: 6
@@ -129,14 +177,7 @@ spec:
               ephemeral-storage: 64Mi
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
-  volumeClaimTemplates:
-    - metadata:
-        name: data
-      spec:
-        accessModes: ["ReadWriteOnce"]
-        resources:
-          requests:
-            storage: {{ $.Values.storage }}
 {{- end }}

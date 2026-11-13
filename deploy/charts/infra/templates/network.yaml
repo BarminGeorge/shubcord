@@ -111,7 +111,7 @@ spec:
             matchExpressions:
               - key: app.kubernetes.io/name
                 operator: In
-                values: [app, worker, migrate]
+                values: [app, worker, migrate, postgres-exporter]
       ports:
         - port: postgres
 ---
@@ -129,8 +129,10 @@ spec:
   ingress:
     - from:
         - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: idp
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [idp, idp-postgres-exporter]
       ports:
         - port: postgres
 ---
@@ -166,7 +168,7 @@ spec:
     matchExpressions:
       - key: app.kubernetes.io/name
         operator: In
-        values: [postgres, idp-postgres, rabbitmq, app, worker, realtime]
+        values: [postgres-exporter, idp-postgres-exporter, rabbitmq, app, worker, realtime]
   policyTypes: [Ingress]
   ingress:
     - from:
