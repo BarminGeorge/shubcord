@@ -173,11 +173,21 @@ panel("Размер баз, доля от тома: порог 80%", [
 
 row("Поды")
 
-panel("CPU, доля от запроса: порог 80% (лимита CPU у нас нет)", [
-    ('sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[5m]))'
-     ' / on (namespace, pod) sum by (namespace, pod) (kube_pod_container_resource_requests{resource="cpu"})',
+panel("CPU узла, доля от доступных ядер: порог 80%", [
+    ('sum by (instance) (rate(container_cpu_usage_seconds_total{id="/"}[5m]))'
+     ' / (sum by (instance) (container_spec_cpu_quota{id="/"} / container_spec_cpu_period{id="/"})'
+     ' or sum by (instance) (machine_cpu_cores))',
+     "{{instance}}"),
+], fieldConfig=thresholds((0.8, "red"), unit="percentunit"),
+   desc="Ядра узла берутся из его квоты CPU, а если её нет, то все ядра машины. "
+        "Выше порога поды начинают отбирать CPU друг у друга.")
+
+panel("CPU подов, ядра", [
+    ('sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{container!="",container!="POD"}[5m]))',
      "{{namespace}}/{{pod}}"),
-], fieldConfig=thresholds((0.8, "red"), unit="percentunit"))
+], fieldConfig={"unit": "none", "decimals": 2},
+   desc="Порога нет: лимита CPU у подов нет сознательно, request только резерв, "
+        "под может тратить больше. Перегрузку показывает панель CPU узла.")
 
 panel("Память, доля от лимита: порог 80%", [
     ('sum by (namespace, pod) (container_memory_working_set_bytes{container!="",container!="POD"})'

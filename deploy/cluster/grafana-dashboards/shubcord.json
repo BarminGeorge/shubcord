@@ -761,8 +761,8 @@
     {
       "id": 18,
       "type": "timeseries",
-      "title": "CPU, доля от запроса: порог 80% (лимита CPU у нас нет)",
-      "description": "",
+      "title": "CPU узла, доля от доступных ядер: порог 80%",
+      "description": "Ядра узла берутся из его квоты CPU, а если её нет, то все ядра машины. Выше порога поды начинают отбирать CPU друг у друга.",
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -775,8 +775,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{container!=\"\",container!=\"POD\"}[5m])) / on (namespace, pod) sum by (namespace, pod) (kube_pod_container_resource_requests{resource=\"cpu\"})",
-          "legendFormat": "{{namespace}}/{{pod}}",
+          "expr": "sum by (instance) (rate(container_cpu_usage_seconds_total{id=\"/\"}[5m])) / (sum by (instance) (container_spec_cpu_quota{id=\"/\"} / container_spec_cpu_period{id=\"/\"}) or sum by (instance) (machine_cpu_cores))",
+          "legendFormat": "{{instance}}",
           "refId": "A",
           "datasource": {
             "type": "prometheus",
@@ -812,8 +812,8 @@
     {
       "id": 19,
       "type": "timeseries",
-      "title": "Память, доля от лимита: порог 80%",
-      "description": "",
+      "title": "CPU подов, ядра",
+      "description": "Порога нет: лимита CPU у подов нет сознательно, request только резерв, под может тратить больше. Перегрузку показывает панель CPU узла.",
       "datasource": {
         "type": "prometheus",
         "uid": "$datasource"
@@ -821,6 +821,40 @@
       "gridPos": {
         "x": 12,
         "y": 57,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{container!=\"\",container!=\"POD\"}[5m]))",
+          "legendFormat": "{{namespace}}/{{pod}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Память, доля от лимита: порог 80%",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 65,
         "w": 12,
         "h": 8
       },
@@ -861,7 +895,7 @@
       }
     },
     {
-      "id": 20,
+      "id": 21,
       "type": "timeseries",
       "title": "Рестарты за час: порог больше 3",
       "description": "",
@@ -870,7 +904,7 @@
         "uid": "$datasource"
       },
       "gridPos": {
-        "x": 0,
+        "x": 12,
         "y": 65,
         "w": 12,
         "h": 8
@@ -911,7 +945,7 @@
       }
     },
     {
-      "id": 21,
+      "id": 22,
       "type": "timeseries",
       "title": "Доступные реплики: порог 0",
       "description": "",
@@ -920,8 +954,8 @@
         "uid": "$datasource"
       },
       "gridPos": {
-        "x": 12,
-        "y": 65,
+        "x": 0,
+        "y": 73,
         "w": 12,
         "h": 8
       },
