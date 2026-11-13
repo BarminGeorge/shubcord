@@ -13,13 +13,10 @@ flowchart LR
   end
 
   subgraph env[ns shubcord-stage / shubcord-prod]
-    gw --> route[HTTPRoute shubcord]
-    gw --> iroute[HTTPRoute idp]
-
-    route -->|/api| sapp[Service app]
-    route -->|/hub| srt[Service realtime]
-    route -->|/| sweb[Service web]
-    iroute -->|auth.*| sidp[Service idp]
+    gw --> rapp[HTTPRoute app] -->|/api| sapp[Service app]
+    gw --> rrt[HTTPRoute realtime] -->|/hub| srt[Service realtime]
+    gw --> rweb[HTTPRoute web] -->|/| sweb[Service web]
+    gw --> iroute[HTTPRoute idp] -->|auth.*| sidp[Service idp]
 
     sapp --> dapp[Deployment app]
     srt --> drt[Deployment realtime]
@@ -44,10 +41,10 @@ flowchart LR
 |---|---|
 | ConfigMap `auth` | app, realtime |
 | ConfigMap `web-config` | web (`/config.js`) |
-| Secret `postgres` | postgres, app, worker, migrate |
+| Secret `postgres` | postgres, app, worker, migrate, postgres-exporter |
 | Secret `rabbitmq` | rabbitmq, app, worker, realtime |
 | Secret `internal-api` | app, realtime |
-| Secret `idp-postgres` | idp-postgres |
+| Secret `idp-postgres` | idp-postgres, idp-postgres-exporter |
 | Secret `ghcr` | все наши поды (скачать образ) |
 
 | Что | Объект | Почему |

@@ -18,6 +18,7 @@ flowchart LR
   vm -->|аннотация на Service| rabbit
   vm -->|задание rabbitmq-queues| rabbit
   vm -->|аннотация на Service| pgexp
+  vm -->|kubelet :10250, nodes/metrics| cadvisor[cAdvisor в kubelet]
 
   subgraph traefikns[ns traefik]
     traefik[Traefik :9100]
@@ -25,10 +26,7 @@ flowchart LR
 
   subgraph env[ns shubcord-stage / shubcord-prod]
     rabbit[RabbitMQ :15692<br/>встроенный плагин]
-    subgraph pgpod[под postgres / idp-postgres]
-      pg[postgres]
-      pgexp[postgres_exporter :9187]
-    end
+    pgexp[postgres-exporter / idp-postgres-exporter :9187] -->|5432| pg[(postgres / idp-postgres)]
     np[NetworkPolicy from-monitoring:<br/>порт metrics только из ns monitoring]
   end
 ```
@@ -38,7 +36,7 @@ VictoriaMetrics сама ищет цели через Kubernetes API раз в 3
 - задание `kubernetes-service-endpoints` смотрит аннотации на Service: RabbitMQ, `postgres_exporter`, `kube-state-metrics`;
 - задание `kubernetes-pods` смотрит аннотации на поде: Traefik, чарт ставит их сам.
 
-Новый экспортер подключается аннотациями, values VictoriaMetrics править не нужно. Правки самих заданий VictoriaMetrics перечитывает без рестарта (`promscrape.configCheckInterval`).
+Из всех портов цели остаётся только порт из аннотации (`keep_if_equal`), иначе на каждый порт Service получалась бы своя копия цели. Новый экспортер подключается аннотациями, values VictoriaMetrics править не нужно. Метрики хранятся 31 день, чтобы окно SLO в 30 дней помещалось целиком. Правки самих заданий VictoriaMetrics перечитывает без рестарта (`promscrape.configCheckInterval`).
 
 У `kubernetes-service-endpoints` включён `honor_labels`: `kube-state-metrics` отдаёт метрики про поды всех namespace, и метка `namespace` должна остаться от пода, а не от самого `kube-state-metrics`. Иначе stage и prod сложатся в одну линию.
 
@@ -46,10 +44,10 @@ VictoriaMetrics сама ищет цели через Kubernetes API раз в 3
 
 | Источник | Как | NetworkPolicy |
 |---|---|---|
-| Traefik | Сам, порт 9100. HTTP RED для app и idp. Корзины времени ответа заданы в `traefik-values.yaml`, среди них есть 0.5 с под SLO | нет ограничений в ns `traefik` |
+| Traefik | Сам, порт 9100. HTTP RED для app и idp по метрикам роутеров (`addRoutersLabels`): в метрики сервисов не попадает 503, который Traefik отдаёт, когда у бэкенда нет подов. У каждого бэкенда свой HTTPRoute, поэтому имя бэкенда видно в имени роутера. Корзины времени ответа заданы в `traefik-values.yaml`, среди них есть 0.5 с под SLO | нет ограничений в ns `traefik` |
 | RabbitMQ | Встроенный плагин `rabbitmq_prometheus`, порт 15692. `/metrics` отдаёт только суммы по брокеру, поэтому очереди собирает отдельное задание `rabbitmq-queues` с `/metrics/detailed`. Аварийная отметка памяти считается от лимита контейнера (`rabbitmq.memoryLimitMi`), а не от памяти узла | `from-monitoring` |
-| PostgreSQL (`postgres`, `idp-postgres`) | Sidecar `postgres_exporter` в том же поде, порт 9187, подключается по `127.0.0.1` | `from-monitoring` |
-| Поды | `kube-state-metrics` (рестарты, реплики, размер PVC) и cAdvisor в kubelet (CPU, память) | не нужна: идёт через Kubernetes API, не напрямую |
+| PostgreSQL (`postgres`, `idp-postgres`) | Отдельный Deployment `<база>-exporter`, порт 9187, ходит в базу через её Service. Отдельно, а не в поде базы: упавший экспортер не должен снимать базу с трафика | `from-monitoring`, к базе пускают `postgres` и `idp-postgres` |
+| Поды | `kube-state-metrics` (рестарты, реплики, размер PVC) и cAdvisor в kubelet (CPU, память). cAdvisor собирается напрямую с kubelet на 10250, право только `nodes/metrics`. Сертификат kubelet на minikube самоподписанный, поэтому без проверки сертификата | не нужна: kubelet и `kube-state-metrics` вне namespace окружений |
 | app, worker, realtime | Пока не отдают: ждём код бэкенда на порту 9464 (`from-monitoring` уже пропускает) | `from-monitoring` |
 
 ## Запуск и проверка
