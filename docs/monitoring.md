@@ -47,7 +47,7 @@ VictoriaMetrics сама ищет цели через Kubernetes API раз в 3
 | Источник | Как | NetworkPolicy |
 |---|---|---|
 | Traefik | Сам, порт 9100. HTTP RED для app и idp. Корзины времени ответа заданы в `traefik-values.yaml`, среди них есть 0.5 с под SLO | нет ограничений в ns `traefik` |
-| RabbitMQ | Встроенный плагин `rabbitmq_prometheus`, порт 15692. `/metrics` отдаёт только суммы по брокеру, поэтому очереди собирает отдельное задание `rabbitmq-queues` с `/metrics/detailed` | `from-monitoring` |
+| RabbitMQ | Встроенный плагин `rabbitmq_prometheus`, порт 15692. `/metrics` отдаёт только суммы по брокеру, поэтому очереди собирает отдельное задание `rabbitmq-queues` с `/metrics/detailed`. Аварийная отметка памяти считается от лимита контейнера (`rabbitmq.memoryLimitMi`), а не от памяти узла | `from-monitoring` |
 | PostgreSQL (`postgres`, `idp-postgres`) | Sidecar `postgres_exporter` в том же поде, порт 9187, подключается по `127.0.0.1` | `from-monitoring` |
 | Поды | `kube-state-metrics` (рестарты, реплики, размер PVC) и cAdvisor в kubelet (CPU, память) | не нужна: идёт через Kubernetes API, не напрямую |
 | app, worker, realtime | Пока не отдают: ждём код бэкенда на порту 9464 (`from-monitoring` уже пропускает) | `from-monitoring` |
