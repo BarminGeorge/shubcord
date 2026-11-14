@@ -143,9 +143,11 @@ namespace app.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("AuthorId");
+                    b.HasIndex("AuthorId")
+                        .HasDatabaseName("ix_message_author_id");
 
-                    b.HasIndex("ServerId");
+                    b.HasIndex("ServerId")
+                        .HasDatabaseName("ix_message_server_id");
 
                     b.HasIndex("ChannelId", "CreatedAt", "Id")
                         .HasDatabaseName("ix_message_channel_id_created_at_id");

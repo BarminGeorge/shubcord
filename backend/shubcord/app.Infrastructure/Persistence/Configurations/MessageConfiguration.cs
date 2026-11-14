@@ -67,5 +67,11 @@ internal sealed class MessageConfiguration : IEntityTypeConfiguration<Message>
 
         builder.HasIndex(message => new { message.ChannelId, message.CreatedAt, message.Id })
             .HasDatabaseName("ix_message_channel_id_created_at_id");
+
+        builder.HasIndex(message => message.ServerId)
+            .HasDatabaseName("ix_message_server_id");
+
+        builder.HasIndex(message => message.AuthorId)
+            .HasDatabaseName("ix_message_author_id");
     }
 }

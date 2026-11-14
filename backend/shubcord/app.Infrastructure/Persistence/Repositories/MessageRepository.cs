@@ -26,7 +26,7 @@ internal sealed class MessageRepository(AppDbContext dbContext) : IMessageReposi
         CancellationToken cancellationToken)
     {
         if (limit <= 0)
-            return Array.Empty<Message>();
+            return [];
 
         var query = dbContext.Messages
             .AsNoTracking()

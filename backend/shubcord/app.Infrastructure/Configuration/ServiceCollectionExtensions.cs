@@ -1,6 +1,7 @@
 using app.Application.Abstractions;
 using app.Domain.Repositories;
 using app.Infrastructure.Persistence;
+using app.Infrastructure.Persistence.ReadModels;
 using app.Infrastructure.Persistence.Repositories;
 using app.Infrastructure.Time;
 using Microsoft.EntityFrameworkCore;
@@ -15,16 +16,14 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        services.AddDbContext<AppDbContext>(options =>
-        {
-            var connectionString = configuration.GetConnectionString("Postgres");
+        var connectionString = configuration.GetConnectionString("Postgres");
 
-            if (string.IsNullOrWhiteSpace(connectionString))
-                throw new InvalidOperationException(
-                    "Connection string 'Postgres' is not configured.");
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException(
+                "Connection string 'Postgres' is not configured.");
 
-            options.UseNpgsql(connectionString);
-        });
+        services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
+        services.AddDbContext<ReadModelDbContext>(options => options.UseNpgsql(connectionString));
 
         services.AddSingleton<IClock, SystemClock>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
@@ -34,6 +33,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IChannelRepository, ChannelRepository>();
         services.AddScoped<IInviteRepository, InviteRepository>();
         services.AddScoped<IMessageRepository, MessageRepository>();
+        services.AddScoped<IServerEventRepository, ServerEventRepository>();
+        services.AddScoped<IChannelMessageCounterRepository, ChannelMessageCounterRepository>();
 
         return services;
     }
