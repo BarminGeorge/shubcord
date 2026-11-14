@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using OpenTelemetry.Metrics;
 using Serilog;
 
 namespace realtime.Host.Configuration;
@@ -14,7 +13,6 @@ public static class WebApplicationExtensions
         {
             Predicate = check => check.Tags.Contains("ready")
         });
-        app.MapPrometheusScrapingEndpoint();
 
         return app;
     }

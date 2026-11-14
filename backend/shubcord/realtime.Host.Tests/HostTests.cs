@@ -2,7 +2,6 @@ using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using OpenTelemetry;
-using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 
@@ -24,21 +23,14 @@ public sealed class HostTests
             Environment.SetEnvironmentVariable("OTEL_SERVICE_NAME", serviceName);
             Environment.SetEnvironmentVariable("OTEL_RESOURCE_ATTRIBUTES", attributes);
             await using var factory = new RealtimeWebApplicationFactory();
-            var resources = new[]
-            {
-                factory.Services.GetRequiredService<TracerProvider>().GetResource(),
-                factory.Services.GetRequiredService<MeterProvider>().GetResource()
-            };
+            var resource = factory.Services.GetRequiredService<TracerProvider>().GetResource();
 
-            foreach (var resource in resources)
+            Assert.That(resource.Attributes.Single(attribute => attribute.Key == "service.name").Value,
+                Is.EqualTo(expectedName));
+            if (attributes is not null)
             {
-                Assert.That(resource.Attributes.Single(attribute => attribute.Key == "service.name").Value,
-                    Is.EqualTo(expectedName));
-                if (attributes is not null)
-                {
-                    Assert.That(resource.Attributes.Single(attribute => attribute.Key == "deployment.environment").Value,
-                        Is.EqualTo("review"));
-                }
+                Assert.That(resource.Attributes.Single(attribute => attribute.Key == "deployment.environment").Value,
+                    Is.EqualTo("review"));
             }
         }
         finally
@@ -50,6 +42,7 @@ public sealed class HostTests
 
     [TestCase("/health", HttpStatusCode.OK)]
     [TestCase("/ready", HttpStatusCode.ServiceUnavailable)]
+    [TestCase("/metrics", HttpStatusCode.NotFound)]
     [TestCase("/hub", HttpStatusCode.NotFound)]
     [TestCase("/hub/negotiate", HttpStatusCode.NotFound)]
     [TestCase("/hub/ticket", HttpStatusCode.NotFound)]
@@ -61,24 +54,6 @@ public sealed class HostTests
         using var response = await client.GetAsync(path);
 
         Assert.That(response.StatusCode, Is.EqualTo(expected));
-    }
-
-    [Test]
-    public async Task MetricsContainObservedHttpRequests()
-    {
-        await using var factory = new RealtimeWebApplicationFactory();
-        using var client = factory.CreateClient();
-        using var health = await client.GetAsync("/health");
-
-        using var response = await client.GetAsync("/metrics");
-        var metrics = await response.Content.ReadAsStringAsync();
-
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-            Assert.That(metrics, Does.Contain("http_server_request_duration_seconds"));
-            Assert.That(metrics, Does.Contain("http_route=\"/health\""));
-        }
     }
 
     [Test]

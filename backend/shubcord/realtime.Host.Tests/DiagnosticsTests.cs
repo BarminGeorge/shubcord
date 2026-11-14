@@ -38,8 +38,7 @@ public sealed class DiagnosticsTests
             Assert.That(requestLog.TryGetProperty("@m", out var message), Is.True,
                 "The host's console formatter must emit rendered text for Vector's message field.");
             Assert.That(message.GetString(), Does.Match("^HTTP \"GET\" \"/health\" responded 200 in [0-9.,]+ ms$"));
-            Assert.That(requestLog.GetProperty("traceId").GetString(), Is.EqualTo(traceId));
-            Assert.That(requestLog.GetProperty("correlationId").GetString(), Is.EqualTo(traceId));
+            Assert.That(requestLog.GetProperty("@tr").GetString(), Is.EqualTo(traceId));
         }
         finally
         {
@@ -99,8 +98,7 @@ public sealed class DiagnosticsTests
             value is ScalarValue { Value: string requestPath } && requestPath == path &&
             log.Properties.ContainsKey("StatusCode"));
         Assert.That(requestLog.Properties["StatusCode"], Is.EqualTo(new ScalarValue((int)expectedStatus)));
-        Assert.That(requestLog.Properties["traceId"], Is.EqualTo(new ScalarValue(traceId)));
-        Assert.That(requestLog.Properties["correlationId"], Is.EqualTo(new ScalarValue(traceId)));
+        Assert.That(requestLog.TraceId?.ToString(), Is.EqualTo(traceId));
         if (expectedStatus == HttpStatusCode.ServiceUnavailable)
         {
             Assert.That(factory.Logs.Any(log => log.Exception is InvalidOperationException), Is.True,
