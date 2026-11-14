@@ -61,11 +61,11 @@ p.pop("details", None)
 p.pop("isDefault", None)
 p.pop("idps", None)
 p["allowUsernamePassword"] = True
-p["allowRegister"] = True
+p["allowRegister"] = False
 p["allowExternalIdp"] = True
 print(json.dumps(p))')"
 idp_api_update PUT /admin/v1/policies/login "$policy_body" >/dev/null
-echo "login policy: external IdP and registration on" >&2
+echo "login policy: external IdP on, self-registration off" >&2
 
 linked="$(idp_api POST /admin/v1/policies/login/idps/_search '{"queries":[]}' \
     | idp_python -c 'import json,sys
