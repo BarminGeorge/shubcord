@@ -1,5 +1,6 @@
 using app.Application.Abstractions;
 using app.Domain.Repositories;
+using app.Infrastructure.Messaging;
 using app.Infrastructure.Persistence;
 using app.Infrastructure.Persistence.ReadModels;
 using app.Infrastructure.Persistence.Repositories;
@@ -24,6 +25,8 @@ public static class ServiceCollectionExtensions
 
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
         services.AddDbContext<ReadModelDbContext>(options => options.UseNpgsql(connectionString));
+
+        services.AddMessaging(configuration);
 
         services.AddSingleton<IClock, SystemClock>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();

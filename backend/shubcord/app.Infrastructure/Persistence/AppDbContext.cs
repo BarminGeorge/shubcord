@@ -3,6 +3,7 @@ using app.Domain.Invites;
 using app.Domain.Messages;
 using app.Domain.Servers;
 using app.Domain.UserProfiles;
+using MassTransit;
 using Microsoft.EntityFrameworkCore;
 
 namespace app.Infrastructure.Persistence;
@@ -26,6 +27,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         modelBuilder.ApplyConfigurationsFromAssembly(
             typeof(AppDbContext).Assembly,
             type => type.Namespace == "app.Infrastructure.Persistence.Configurations");
+
+        modelBuilder.AddOutboxMessageEntity();
+        modelBuilder.AddOutboxStateEntity();
 
         base.OnModelCreating(modelBuilder);
     }

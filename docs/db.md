@@ -189,19 +189,21 @@ erDiagram
 публикации и lease-логику не пишем. Outbox читает только delivery service в
 `app`.
 
-Физически это таблицы `OutboxMessage` и `OutboxState`; в ER они названы в
-snake_case: `outbox_message`, `outbox_state`, показаны ключевые поля. Их DDL
-не пишем вручную: сущности MassTransit включаются в модель `DbContext`,
-миграции создаёт EF.
+Физически MassTransit включает в модель `DbContext` таблицы `OutboxMessage`,
+`OutboxState` и `InboxState`; в ER показаны outbox-таблицы в snake_case:
+`outbox_message`, `outbox_state`, ключевые поля. Их DDL не пишем вручную:
+сущности MassTransit включаются в модель `DbContext`, миграции создаёт EF.
 MassTransit сам блокирует `OutboxState` (`LockId`, `RowVersion`), публикует
 сообщения из `OutboxMessage` и отмечает `Delivered` / `LastSequenceNumber`.
 Своих `locked_by`, `locked_until` и `published_at` мы не добавляем. При
 нескольких репликах `app` каждая запускает delivery service, а MassTransit
 разводит их через блокировку `OutboxState`; свой лидер-выбор мы не пишем.
 
-`InboxState` в `app` не нужна: `app` только публикует события. Она появляется
-у сервиса, который включает inbox-consumer. Read-модель защищается от повторов
-по `event_id` и `revision`, а не общей inbox-таблицей.
+`InboxState` MassTransit создаёт как часть модели `OutboxMessage`: у сообщения
+есть необязательные `InboxMessageId` и `InboxConsumerId`. `app` не регистрирует
+inbox-consumer и не использует эту таблицу; она нужна сервису, который включает
+inbox-consumer. Read-модель защищается от повторов по `event_id` и `revision`,
+а не общей inbox-таблицей.
 
 Таблица `public.idempotency_cache` создаётся библиотекой
 `Microsoft.Extensions.Caching.Postgres` для ADR-012. Это не доменная таблица,

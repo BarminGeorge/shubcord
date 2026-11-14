@@ -39,7 +39,7 @@ flowchart LR
 
 ## Outbox
 
-Используем EF-outbox MassTransit. Событие пишется в outbox в одной транзакции с бизнес-данными. Публикует его штатный outbox delivery service MassTransit, а не наш код. Физически outbox — таблицы `OutboxMessage` и `OutboxState` в БД `app`.
+Используем EF-outbox MassTransit. Событие пишется в outbox в одной транзакции с бизнес-данными. Публикует его штатный outbox delivery service MassTransit, а не наш код. Физически outbox — таблицы `OutboxMessage`, `OutboxState` и `InboxState` в БД `app`; `InboxState` создаётся моделью MassTransit, но publisher её не использует.
 
 ```mermaid
 sequenceDiagram
