@@ -12,7 +12,7 @@ public sealed class ChannelService(
     IServerMemberRepository members,
     IChannelRepository channels,
     ICurrentUser currentUser,
-    IClock clock,
+    TimeProvider timeProvider,
     IUnitOfWork unitOfWork) : IChannelService
 {
     public async Task<Result<IReadOnlyList<Channel>>> GetAsync(
@@ -48,7 +48,7 @@ public sealed class ChannelService(
         if (await channels.NameExistsAsync(serverId, normalizedName, cancellationToken))
             return Result.Fail<Channel>(DomainErrors.ChannelNameTaken);
 
-        var now = clock.UtcNow;
+        var now = timeProvider.GetUtcNow();
         var channel = Channel.Create(
             Guid.NewGuid(),
             serverId,

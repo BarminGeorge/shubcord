@@ -8,7 +8,5 @@ public interface IInviteRepository
 
     Task<IReadOnlyList<Invite>> GetByServerIdAsync(Guid serverId, CancellationToken cancellationToken);
 
-    Task<bool> CodeExistsAsync(string code, CancellationToken cancellationToken);
-
     void Add(Invite invite);
 }

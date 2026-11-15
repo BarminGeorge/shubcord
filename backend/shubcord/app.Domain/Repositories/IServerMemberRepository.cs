@@ -14,5 +14,11 @@ public interface IServerMemberRepository
 
     void Add(ServerMember member);
 
+    /// <summary>
+    /// Атомарно добавляет членство или возвращает существующее при параллельной вставке.
+    /// Флаг Inserted равен true, если запись была фактически добавлена в хранилище.
+    /// </summary>
+    Task<(ServerMember Member, bool Inserted)> AddOrGetExistingAsync(ServerMember member, CancellationToken cancellationToken);
+
     void Remove(ServerMember member);
 }

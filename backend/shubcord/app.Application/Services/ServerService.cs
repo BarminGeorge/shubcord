@@ -1,4 +1,5 @@
 using app.Application.Abstractions;
+using app.Application.Models;
 using app.Domain.Errors;
 using app.Domain.Repositories;
 using app.Domain.Servers;
@@ -10,8 +11,9 @@ public sealed class ServerService(
     IServerRepository servers,
     IServerMemberRepository members,
     IChannelRepository channels,
+    IAuditRepository audit,
     ICurrentUser currentUser,
-    IClock clock,
+    TimeProvider timeProvider,
     IUnitOfWork unitOfWork) : IServerService
 {
     public async Task<Result<IReadOnlyList<Server>>> GetMineAsync(CancellationToken cancellationToken)
@@ -27,7 +29,7 @@ public sealed class ServerService(
 
     public async Task<Result<Server>> CreateAsync(string name, CancellationToken cancellationToken)
     {
-        var now = clock.UtcNow;
+        var now = timeProvider.GetUtcNow();
         var creation = Server.Create(
             Guid.NewGuid(),
             currentUser.UserId,
@@ -82,7 +84,7 @@ public sealed class ServerService(
         if (membership is null)
             return Result.Fail(DomainErrors.MembershipRequired);
 
-        var now = clock.UtcNow;
+        var now = timeProvider.GetUtcNow();
         var leave = membership.Leave(server, now);
         if (leave.IsFailed)
             return leave;
@@ -92,5 +94,21 @@ public sealed class ServerService(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Ok();
+    }
+
+    public async Task<Result<IReadOnlyList<AuditRecord>>> GetAuditAsync(
+        Guid serverId,
+        CancellationToken cancellationToken)
+    {
+        var server = await servers.GetByIdAsync(serverId, cancellationToken);
+        if (server is null)
+            return Result.Fail<IReadOnlyList<AuditRecord>>(DomainErrors.ResourceNotFound);
+
+        if (!await members.IsMemberAsync(serverId, currentUser.UserId, cancellationToken))
+            return Result.Fail<IReadOnlyList<AuditRecord>>(DomainErrors.MembershipRequired);
+
+        var result = await audit.GetByServerIdAsync(serverId, cancellationToken);
+
+        return Result.Ok(result);
     }
 }

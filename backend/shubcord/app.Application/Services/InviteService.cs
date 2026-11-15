@@ -1,12 +1,10 @@
 using System.Security.Cryptography;
 using app.Application.Abstractions;
-using app.Application.Configuration;
 using app.Domain.Errors;
 using app.Domain.Invites;
 using app.Domain.Repositories;
 using app.Domain.Servers;
 using FluentResults;
-using Microsoft.Extensions.Options;
 
 namespace app.Application.Services;
 
@@ -15,10 +13,12 @@ public sealed class InviteService(
     IServerMemberRepository members,
     IInviteRepository invites,
     ICurrentUser currentUser,
-    IClock clock,
-    IUnitOfWork unitOfWork,
-    IOptionsMonitor<InviteOptions> inviteOptions) : IInviteService
+    TimeProvider timeProvider,
+    IUnitOfWork unitOfWork) : IInviteService
 {
+    private const string CodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private const int CodeLength = 10;
+
     public async Task<Result<Invite>> CreateAsync(Guid serverId, CancellationToken cancellationToken)
     {
         var server = await servers.GetByIdAsync(serverId, cancellationToken);
@@ -29,11 +29,8 @@ public sealed class InviteService(
         if (access.IsFailed)
             return Result.Fail<Invite>(access.Errors);
 
-        var code = await GenerateCodeAsync(cancellationToken);
-        if (code is null)
-            return Result.Fail<Invite>(DomainErrors.InviteCodeGenerationFailed);
-
-        var now = clock.UtcNow;
+        var code = RandomNumberGenerator.GetString(CodeAlphabet, CodeLength);
+        var now = timeProvider.GetUtcNow();
         var invite = Invite.Create(
             Guid.NewGuid(),
             serverId,
@@ -42,7 +39,6 @@ public sealed class InviteService(
             now);
 
         invites.Add(invite);
-
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Ok(invite);
@@ -76,45 +72,22 @@ public sealed class InviteService(
             return Result.Fail<ServerMember>(DomainErrors.InviteNotFound);
 
         var existingMembership = await members.GetAsync(invite.ServerId, currentUser.UserId, cancellationToken);
-        var now = clock.UtcNow;
+        var now = timeProvider.GetUtcNow();
         var join = ServerMember.Join(server, invite, currentUser.UserId, existingMembership, now);
         if (join.IsFailed)
             return join;
 
         if (existingMembership is null)
         {
-            members.Add(join.Value);
+            var (member, inserted) = await members.AddOrGetExistingAsync(join.Value, cancellationToken);
+            if (inserted)
+            {
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            }
 
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            return Result.Ok(member);
         }
 
         return join;
     }
-
-    private async Task<string?> GenerateCodeAsync(CancellationToken cancellationToken)
-    {
-        var options = inviteOptions.CurrentValue;
-        var length = options.CodeLength > 0 ? options.CodeLength : InviteOptions.DefaultCodeLength;
-        var attempts = options.MaxCodeGenerationAttempts > 0
-            ? options.MaxCodeGenerationAttempts
-            : InviteOptions.DefaultMaxCodeGenerationAttempts;
-        var alphabet = IsValidAlphabet(options.CodeAlphabet)
-            ? options.CodeAlphabet
-            : InviteOptions.DefaultCodeAlphabet;
-
-        for (var attempt = 0; attempt < attempts; attempt++)
-        {
-            var code = RandomNumberGenerator.GetString(alphabet, length);
-            if (!await invites.CodeExistsAsync(code, cancellationToken))
-                return code;
-        }
-
-        return null;
-    }
-
-    private static bool IsValidAlphabet(string alphabet) =>
-        !string.IsNullOrWhiteSpace(alphabet) 
-        && alphabet.Length >= 2 
-        && alphabet.All(character => !char.IsWhiteSpace(character)) 
-        && alphabet.Distinct().Count() == alphabet.Length;
 }

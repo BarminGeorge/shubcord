@@ -1,20 +1,15 @@
 using app.Application.Abstractions;
 using app.Application.Services;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace app.Application.Configuration;
 
 public static class ServiceCollectionExtensions
 {
-    public static void AddApplication(
-        this IServiceCollection services,
-        IConfiguration? configuration = null)
+    public static IServiceCollection AddApplication(this IServiceCollection services)
     {
-        if (configuration is null)
-            services.AddOptions<InviteOptions>();
-        else
-            services.Configure<InviteOptions>(configuration.GetSection(InviteOptions.SectionName));
+        services.TryAddSingleton(TimeProvider.System);
 
         services.AddScoped<IUserProfileService, UserProfileService>();
         services.AddScoped<IServerService, ServerService>();
@@ -22,5 +17,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IInviteService, InviteService>();
         services.AddScoped<IMessageService, MessageService>();
         services.AddScoped<IInternalApiService, InternalApiService>();
+
+        return services;
     }
 }

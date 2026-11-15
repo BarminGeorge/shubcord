@@ -8,7 +8,8 @@ public interface IMessageService
     Task<Result<IReadOnlyList<Message>>> GetHistoryAsync(
         Guid serverId,
         Guid channelId,
-        DateTimeOffset? before,
+        DateTimeOffset? beforeCreatedAt,
+        Guid? beforeId,
         int limit,
         CancellationToken cancellationToken);
 

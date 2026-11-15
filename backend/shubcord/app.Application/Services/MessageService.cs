@@ -12,13 +12,14 @@ public sealed class MessageService(
     IChannelRepository channels,
     IMessageRepository messages,
     ICurrentUser currentUser,
-    IClock clock,
+    TimeProvider timeProvider,
     IUnitOfWork unitOfWork) : IMessageService
 {
     public async Task<Result<IReadOnlyList<Message>>> GetHistoryAsync(
         Guid serverId,
         Guid channelId,
-        DateTimeOffset? before,
+        DateTimeOffset? beforeCreatedAt,
+        Guid? beforeId,
         int limit,
         CancellationToken cancellationToken)
     {
@@ -26,7 +27,13 @@ public sealed class MessageService(
         if (access.IsFailed)
             return Result.Fail<IReadOnlyList<Message>>(access.Errors);
 
-        var result = await messages.GetHistoryAsync(serverId, channelId, before, limit, cancellationToken);
+        var result = await messages.GetHistoryAsync(
+            serverId,
+            channelId,
+            beforeCreatedAt,
+            beforeId,
+            limit,
+            cancellationToken);
 
         return Result.Ok(result);
     }
@@ -47,7 +54,7 @@ public sealed class MessageService(
             channelId,
             currentUser.UserId,
             body.Trim(),
-            clock.UtcNow);
+            timeProvider.GetUtcNow());
 
         messages.Add(message);
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -69,14 +76,17 @@ public sealed class MessageService(
 
         var membership = await members.GetAsync(serverId, currentUser.UserId, cancellationToken);
         var revision = message.Revision;
-        var edit = message.Edit(membership, expectedRevision, body.Trim(), clock.UtcNow);
+        var edit = message.Edit(membership, expectedRevision, body.Trim(), timeProvider.GetUtcNow());
         if (edit.IsFailed)
             return Result.Fail<Message>(edit.Errors);
 
         if (message.Revision == revision)
             return Result.Ok(message);
 
-        messages.Update(message);
+        var updated = await messages.UpdateAsync(message, expectedRevision, cancellationToken);
+        if (!updated)
+            return Result.Fail<Message>(DomainErrors.MessageVersionConflict);
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Ok(message);
@@ -95,14 +105,17 @@ public sealed class MessageService(
 
         var membership = await members.GetAsync(serverId, currentUser.UserId, cancellationToken);
         var wasDeleted = message.IsDeleted;
-        var delete = message.Delete(membership, expectedRevision, clock.UtcNow);
+        var delete = message.Delete(membership, expectedRevision, timeProvider.GetUtcNow());
         if (delete.IsFailed)
             return delete;
 
         if (wasDeleted)
             return Result.Ok();
 
-        messages.Update(message);
+        var updated = await messages.UpdateAsync(message, expectedRevision, cancellationToken);
+        if (!updated)
+            return Result.Fail(DomainErrors.MessageVersionConflict);
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Ok();
