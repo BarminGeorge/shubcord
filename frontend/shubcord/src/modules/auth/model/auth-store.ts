@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 import type { AuthSession, AuthUser } from '../lib/auth-storage';
 import { clearStoredSession, loadSession, saveSession, userFromIdToken } from '../lib/auth-storage';
+import { refreshSession } from '../lib/oidc';
 
 export type AuthStatus = 'anonymous' | 'authenticated';
 
@@ -13,12 +14,16 @@ interface AuthState {
   clearSession: () => void;
 }
 
+function isExpired(session: AuthSession): boolean {
+  return session.expiresAt <= Date.now();
+}
+
 function hasUsableSession(session: AuthSession | null): session is AuthSession {
   if (!session) {
     return false;
   }
 
-  return session.expiresAt > Date.now() || Boolean(session.refreshToken);
+  return !isExpired(session) || Boolean(session.refreshToken);
 }
 
 const storedSession = loadSession();
@@ -41,3 +46,13 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ status: 'anonymous', session: null, user: null });
   },
 }));
+
+if (initialSession && isExpired(initialSession) && initialSession.refreshToken) {
+  refreshSession(initialSession)
+    .then((updated) => {
+      useAuthStore.getState().setSession(updated);
+    })
+    .catch(() => {
+      useAuthStore.getState().clearSession();
+    });
+}

@@ -29,6 +29,7 @@ ADR-003 выбрал внешний OIDC IdP и локальную валида�
   - `RequireHttpsMetadata = false` только для локального HTTP; в prod — TLS;
   - `MapInboundClaims = false`, чтобы claims оставались как в токене (`sub`, `preferred_username`).
 - `TokenValidationParameters`: `ValidateIssuer`, `ValidateAudience`, `ValidateIssuerSigningKey`, `ValidateLifetime` включены; `ClockSkew = 2 минуты` (как в [auth/api.md](../../auth/api.md)).
+- **Разделение access token и ID token:** ZITADEL подписывает оба токена одним ключом и при запросе scope проекта помещает `projectId` в `aud` обоих токенов. Для защиты от подстановки ID token в защищённые API-эндпоинты сервис проверяет наличие claim `jti` (JWT ID), который ZITADEL выпускает исключительно для access token (в обработчике `JwtBearerEvents.OnTokenValidated`: если `jti` отсутствует или пуст, вызывается `context.Fail(...)`, что приводит к `401 Unauthorized`).
 - JWKS не кэшируем сами: встроенный `ConfigurationManager` скачивает `.well-known/openid-configuration`, затем `jwks_uri`, держит ключи в кэше, обновляет их в фоне (по умолчанию раз в 12 часов) и перезапрашивает при неизвестном `kid` (не чаще интервала обновления, по умолчанию 5 минут). Значения по умолчанию используем, тюним только при реальной необходимости.
 - Защита — `[Authorize]`/`RequireAuthorization`; невалидный токен → `401`. Выпуск, refresh и отзыв токенов остаются на IdP; introspection не используем.
 - SignalR: та же схема. Ticket из query обменивается в `JwtBearerEvents.OnMessageReceived` по ADR-006.
@@ -49,7 +50,7 @@ ADR-003 выбрал внешний OIDC IdP и локальную валида�
 - **Отзыв access token не мгновенный:** он живёт до `exp`; для MVP это принято. Logout в SPA и сессия ZITADEL — отдельные механизмы.
 - **Clock skew 2 минуты** отличаются от дефолтных 5: узлы должны быть синхронизированы по времени, иначе `401` на границе `exp`/`nbf`.
 - **Claims остаются сырыми;** модель ролей/RBAC — отдельный ADR.
-- **Тесты:** интеграционные через `WebApplicationFactory` с тестовым issuer/JWKS по ADR-005; тестовых проектов пока нет.
+- **Тесты:** интеграционные через `WebApplicationFactory` с тестовым issuer/JWKS по ADR-005; тестовых проектов пока нет. Обязательный сценарий: проверка, что валидный access token проходит, а ID token (без `jti`) или невалидный токен возвращают `401`.
 
 ## Открытые вопросы
 

@@ -217,12 +217,32 @@ export async function completeSignIn(params: URLSearchParams): Promise<AuthSessi
     throw new Error('IdP вернул неполный набор токенов.');
   }
 
-  if (tokens.id_token) {
-    const payload = decodeJwtPayload(tokens.id_token);
+  if (!tokens.id_token) {
+    throw new Error('IdP не вернул id_token.');
+  }
 
-    if (payload?.nonce !== transaction.nonce) {
-      throw new Error('Проверка nonce не пройдена. Начните вход заново.');
-    }
+  const payload = decodeJwtPayload(tokens.id_token);
+
+  if (!payload) {
+    throw new Error('Не удалось декодировать id_token.');
+  }
+
+  if (payload.nonce !== transaction.nonce) {
+    throw new Error('Проверка nonce не пройдена. Начните вход заново.');
+  }
+
+  if (typeof payload.iss !== 'string' || payload.iss !== config.authority) {
+    throw new Error('Проверка issuer не пройдена.');
+  }
+
+  const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+
+  if (!aud.includes(config.clientId)) {
+    throw new Error('Проверка audience не пройдена.');
+  }
+
+  if (typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now()) {
+    throw new Error('ID token истёк.');
   }
 
   return {

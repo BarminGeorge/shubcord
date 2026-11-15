@@ -72,7 +72,7 @@ kubectl -n shubcord-stage get secret zitadel -o jsonpath='{.data.admin-password}
 
 | Задача | Что делать |
 |---|---|
-| Изменить redirect URI или настройки SPA-клиента | Править `idp-setup.sh` (список `redirectUris`), затем `make deploy`. Dev-адреса `http://localhost:5173/...` и `http://localhost:8080/...` уже включены. |
+| Изменить redirect URI или настройки SPA-клиента | Править `idp-setup.sh` (список `redirectUris`), затем `make deploy`. Dev-адреса `http://localhost:5173/...`, `http://localhost:8080/...` и `http://localhost:4173/...` (preview) уже включены. |
 | Изменить экран входа SPA | `frontend/shubcord/src/modules/auth/ui/AuthScreen.tsx`; токены Glaze — `src/app/css/tokens.css`. |
 | Вернуть hosted login ZITADEL | Убрать `githubIdpId` из `/config.js` или scope `urn:zitadel:iam:org:idp:id:{id}` из `buildAuthScopes` в `src/modules/auth/lib/oidc.ts`. |
 | Убрать экран «Complete your data» при входе через GitHub | Сервис `idp-actions` + Actions V2 target/execution; настройка — `idp-actions.sh`, код — `deploy/charts/app/templates/actions-configmap.yaml`. |

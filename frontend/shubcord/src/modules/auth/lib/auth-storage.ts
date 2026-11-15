@@ -15,6 +15,27 @@ export interface AuthUser {
 
 const STORAGE_KEY = 'shubcord.auth.session';
 
+function sessionStorageKey(): string {
+  try {
+    const authority =
+      (typeof window !== 'undefined' && window.SHUBCORD_CONFIG?.authority) ||
+      (import.meta.env.VITE_APP_AUTH_AUTHORITY as string | undefined) ||
+      '';
+    const clientId =
+      (typeof window !== 'undefined' && window.SHUBCORD_CONFIG?.clientId) ||
+      (import.meta.env.VITE_APP_AUTH_CLIENT_ID as string | undefined) ||
+      '';
+
+    if (authority || clientId) {
+      return `${STORAGE_KEY}.${authority}.${clientId}`;
+    }
+  } catch {
+    /* fallback to default key */
+  }
+
+  return STORAGE_KEY;
+}
+
 function decodeBase64Url(value: string): string {
   const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
   const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
@@ -72,7 +93,8 @@ export function userFromIdToken(idToken?: string): AuthUser | null {
 
 export function loadSession(): AuthSession | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const key = sessionStorageKey();
+    const raw = localStorage.getItem(key);
 
     if (!raw) {
       return null;
@@ -96,9 +118,9 @@ export function loadSession(): AuthSession | null {
 }
 
 export function saveSession(session: AuthSession): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+  localStorage.setItem(sessionStorageKey(), JSON.stringify(session));
 }
 
 export function clearStoredSession(): void {
-  localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(sessionStorageKey());
 }
