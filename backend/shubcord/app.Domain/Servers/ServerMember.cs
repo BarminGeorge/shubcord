@@ -49,12 +49,8 @@ public sealed class ServerMember : Entity
         return Result.Ok(Create(server.Id, userId, now));
     }
 
-    public Result Leave(Server server, DateTimeOffset now)
+    public Result Leave(DateTimeOffset now)
     {
-        var access = ServerAccessPolicy.EnsureCanLeave(server, UserId);
-        if (access.IsFailed)
-            return access;
-
         Raise(new MemberLeft(ServerId, UserId, now));
 
         return Result.Ok();

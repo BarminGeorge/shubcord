@@ -1,3 +1,5 @@
+namespace app.Domain.Errors;
+
 public enum DomainErrorKind
 {
     Unknown = 0,

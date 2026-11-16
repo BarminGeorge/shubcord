@@ -1,7 +1,6 @@
 using app.Domain.Common;
 using app.Domain.Errors;
 using app.Domain.Events;
-using app.Domain.Servers;
 using FluentResults;
 
 namespace app.Domain.Messages;
@@ -68,12 +67,8 @@ public sealed class Message : Entity
         return message;
     }
 
-    public Result Edit(ServerMember? actorMembership, int expectedRevision, string newBody, DateTimeOffset now)
+    public Result Edit(int expectedRevision, string newBody, DateTimeOffset now)
     {
-        var access = ServerAccessPolicy.EnsureCanModifyMessage(this, actorMembership);
-        if (access.IsFailed)
-            return access;
-
         if (IsDeleted)
             return Result.Fail(DomainErrors.MessageDeleted);
 
@@ -101,12 +96,8 @@ public sealed class Message : Entity
         return Result.Ok();
     }
 
-    public Result Delete(ServerMember? actorMembership, int expectedRevision, DateTimeOffset now)
+    public Result Delete(int expectedRevision, DateTimeOffset now)
     {
-        var access = ServerAccessPolicy.EnsureCanModifyMessage(this, actorMembership);
-        if (access.IsFailed)
-            return access;
-
         if (Revision != expectedRevision)
             return Result.Fail(DomainErrors.MessageVersionConflict);
 
