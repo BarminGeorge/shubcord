@@ -11,13 +11,13 @@ public static class Program
     {
         var builder = WebApplication.CreateBuilder(args);
         builder.Services.ConfigureServices(builder.Configuration);
-        
+
         var app = builder.Build();
         app.ConfigureApp();
 
         await app.RunAsync();
     }
-    
+
     private static void ConfigureServices(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddDomain();
@@ -25,12 +25,12 @@ public static class Program
         services.AddApplication();
         services.AddWeb(configuration);
     }
-    
+
     private static void ConfigureApp(this WebApplication app)
     {
         app.UseWeb();
-        
-        if (app.Environment.IsDevelopment()) 
+
+        if (app.Environment.IsDevelopment())
             app.UseWebDevelopment();
     }
 }
