@@ -1,4 +1,7 @@
+using app.Application.Abstractions;
+using app.Application.Abstractions.Repositories;
 using app.Application.Abstractions.Services;
+using app.Domain.UserProfiles;
 using Microsoft.AspNetCore.Mvc;
 
 namespace app.WebAPI.Controllers;
@@ -8,17 +11,39 @@ namespace app.WebAPI.Controllers;
 public class ChatController(
     IServerService serverService,
     IChannelService channelService,
-    IMessageService messageService) : ControllerBase
+    IMessageService messageService,
+    ICurrentUser currentUser,
+    IUserProfileRepository userProfileRepository,
+    IUnitOfWork unitOfWork) : ControllerBase
 {
     public record CreateServerRequest(string Name);
 
     public record SendMessageRequest(string Body, Guid? ChannelId = null);
+
+    private async Task EnsureUserAsync(CancellationToken cancellationToken)
+    {
+        var existing = await userProfileRepository.GetByIdAsync(currentUser.UserId, cancellationToken);
+        if (existing is null)
+        {
+            var profile = UserProfile.Create(
+                currentUser.UserId,
+                currentUser.Issuer,
+                currentUser.Subject,
+                "Пользователь",
+                DateTimeOffset.UtcNow);
+
+            await userProfileRepository.AddOrGetExistingAsync(profile, cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+    }
 
     [HttpPost("servers")]
     public async Task<IActionResult> CreateServer(
         [FromBody] CreateServerRequest request,
         CancellationToken cancellationToken)
     {
+        await EnsureUserAsync(cancellationToken);
+
         var result = await serverService.CreateAsync(request.Name, cancellationToken);
         if (result.IsFailed)
         {
@@ -136,6 +161,8 @@ public class ChatController(
         [FromBody] SendMessageRequest request,
         CancellationToken cancellationToken)
     {
+        await EnsureUserAsync(cancellationToken);
+
         var channelId = request.ChannelId;
         if (!channelId.HasValue || channelId.Value == Guid.Empty)
         {
@@ -179,6 +206,8 @@ public class ChatController(
         [FromBody] SendMessageRequest request,
         CancellationToken cancellationToken)
     {
+        await EnsureUserAsync(cancellationToken);
+
         var result = await messageService.SendAsync(
             serverId,
             channelId,

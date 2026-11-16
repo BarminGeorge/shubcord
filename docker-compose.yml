@@ -57,7 +57,7 @@ services:
       dockerfile: frontend/shubcord/Dockerfile
     container_name: shubcord-web
     ports:
-      - "8080:80"
+      - "8000:80"
     depends_on:
       - app
 
