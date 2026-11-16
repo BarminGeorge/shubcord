@@ -1,4 +1,6 @@
 using app.Application.Abstractions;
+using app.Application.Abstractions.Repositories;
+using app.Application.Abstractions.Services;
 using app.Domain.Errors;
 using app.Domain.Messages;
 using app.Domain.Servers;
@@ -11,6 +13,7 @@ public sealed class MessageService(
     IServerMemberRepository members,
     IChannelRepository channels,
     IMessageRepository messages,
+    IAccessService accessService,
     ICurrentUser currentUser,
     TimeProvider timeProvider,
     IUnitOfWork unitOfWork) : IMessageService
@@ -18,8 +21,7 @@ public sealed class MessageService(
     public async Task<Result<IReadOnlyList<Message>>> GetHistoryAsync(
         Guid serverId,
         Guid channelId,
-        DateTimeOffset? beforeCreatedAt,
-        Guid? beforeId,
+        (DateTimeOffset CreatedAt, Guid Id)? cursor,
         int limit,
         CancellationToken cancellationToken)
     {
@@ -30,8 +32,7 @@ public sealed class MessageService(
         var result = await messages.GetHistoryAsync(
             serverId,
             channelId,
-            beforeCreatedAt,
-            beforeId,
+            cursor,
             limit,
             cancellationToken);
 
@@ -75,7 +76,7 @@ public sealed class MessageService(
             return Result.Fail<Message>(DomainErrors.ResourceNotFound);
 
         var membership = await members.GetAsync(serverId, currentUser.UserId, cancellationToken);
-        var access = ServerAccessPolicy.EnsureCanModifyMessage(message, membership);
+        var access = accessService.EnsureCanModifyMessage(message, membership);
         if (access.IsFailed)
             return Result.Fail<Message>(access.Errors);
 
@@ -108,7 +109,7 @@ public sealed class MessageService(
             return Result.Fail(DomainErrors.ResourceNotFound);
 
         var membership = await members.GetAsync(serverId, currentUser.UserId, cancellationToken);
-        var access = ServerAccessPolicy.EnsureCanModifyMessage(message, membership);
+        var access = accessService.EnsureCanModifyMessage(message, membership);
         if (access.IsFailed)
             return access;
 
@@ -138,8 +139,9 @@ public sealed class MessageService(
         if (server is null)
             return Result.Fail(DomainErrors.ResourceNotFound);
 
-        if (!await members.IsMemberAsync(serverId, currentUser.UserId, cancellationToken))
-            return Result.Fail(DomainErrors.MembershipRequired);
+        var access = await accessService.EnsureMemberAsync(serverId, cancellationToken);
+        if (access.IsFailed)
+            return access;
 
         return await channels.GetByIdAsync(serverId, channelId, cancellationToken) is null
             ? Result.Fail(DomainErrors.ResourceNotFound)

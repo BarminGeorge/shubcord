@@ -1,6 +1,6 @@
 using app.Domain.Servers;
 
-namespace app.Application.Abstractions;
+namespace app.Application.Abstractions.Repositories;
 
 public interface IServerRepository
 {

@@ -1,4 +1,7 @@
+using System.Text.Json;
 using app.Application.Abstractions;
+using app.Application.Abstractions.Repositories;
+using app.Application.Abstractions.Services;
 using app.Application.Models;
 using app.Application.Services;
 using app.Domain.Channels;
@@ -16,6 +19,7 @@ public class ServerServiceTests
     private IServerMemberRepository _members = null!;
     private IChannelRepository _channels = null!;
     private IAuditRepository _audit = null!;
+    private IAccessService _access = null!;
     private ICurrentUser _currentUser = null!;
     private TimeProvider _timeProvider = null!;
     private IUnitOfWork _unitOfWork = null!;
@@ -39,11 +43,13 @@ public class ServerServiceTests
         A.CallTo(() => _currentUser.UserId).Returns(_userId);
         A.CallTo(() => _timeProvider.GetUtcNow()).Returns(_now);
 
+        _access = new AccessService(_members, _currentUser);
         _service = new ServerService(
             _servers,
             _members,
             _channels,
             _audit,
+            _access,
             _currentUser,
             _timeProvider,
             _unitOfWork);
@@ -115,9 +121,16 @@ public class ServerServiceTests
     public async Task GetAuditAsync_WhenUserIsMember_ReturnsAuditRecords()
     {
         var server = Server.Create(_serverId, Guid.NewGuid(), "Server", Guid.NewGuid(), _now).Server;
+        using var payloadDoc = JsonDocument.Parse("""{"name":"Server"}""");
         var records = new List<AuditRecord>
         {
-            new(Guid.NewGuid(), _serverId, "server.created", _userId, _now)
+            new(
+                Guid.NewGuid(),
+                _serverId,
+                ServerEventType.ServerCreated,
+                _userId,
+                _now,
+                payloadDoc.RootElement.Clone())
         };
 
         A.CallTo(() => _servers.GetByIdAsync(_serverId, A<CancellationToken>._)).Returns(server);
@@ -128,6 +141,35 @@ public class ServerServiceTests
 
         Assert.That(result.IsSuccess, Is.True);
         Assert.That(result.Value.Count, Is.EqualTo(1));
-        Assert.That(result.Value[0].Type, Is.EqualTo("server.created"));
+        Assert.That(result.Value[0].Type, Is.EqualTo(ServerEventType.ServerCreated));
+        Assert.That(result.Value[0].Payload?.GetProperty("name").GetString(), Is.EqualTo("Server"));
+    }
+
+    [Test]
+    public async Task GetAuditAsync_WhenChannelCreated_ReturnsRecordWithChannelName()
+    {
+        var server = Server.Create(_serverId, Guid.NewGuid(), "Server", Guid.NewGuid(), _now).Server;
+        using var payloadDoc = JsonDocument.Parse("""{"name":"general"}""");
+        var records = new List<AuditRecord>
+        {
+            new(
+                Guid.NewGuid(),
+                _serverId,
+                ServerEventType.ChannelCreated,
+                _userId,
+                _now,
+                payloadDoc.RootElement.Clone())
+        };
+
+        A.CallTo(() => _servers.GetByIdAsync(_serverId, A<CancellationToken>._)).Returns(server);
+        A.CallTo(() => _members.IsMemberAsync(_serverId, _userId, A<CancellationToken>._)).Returns(true);
+        A.CallTo(() => _audit.GetByServerIdAsync(_serverId, A<CancellationToken>._)).Returns(records);
+
+        var result = await _service.GetAuditAsync(_serverId, CancellationToken.None);
+
+        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Value.Count, Is.EqualTo(1));
+        Assert.That(result.Value[0].Type, Is.EqualTo(ServerEventType.ChannelCreated));
+        Assert.That(result.Value[0].Payload?.GetProperty("name").GetString(), Is.EqualTo("general"));
     }
 }

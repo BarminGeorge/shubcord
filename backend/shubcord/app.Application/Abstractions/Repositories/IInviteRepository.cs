@@ -1,6 +1,6 @@
 using app.Domain.Invites;
 
-namespace app.Application.Abstractions;
+namespace app.Application.Abstractions.Repositories;
 
 public interface IInviteRepository
 {

@@ -1,6 +1,6 @@
 using app.Application.Models;
 
-namespace app.Application.Abstractions;
+namespace app.Application.Abstractions.Repositories;
 
 public interface IAuditRepository
 {

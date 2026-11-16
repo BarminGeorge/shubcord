@@ -1,4 +1,6 @@
 using app.Application.Abstractions;
+using app.Application.Abstractions.Repositories;
+using app.Application.Abstractions.Services;
 using app.Domain.Errors;
 using app.Domain.UserProfiles;
 using FluentResults;

@@ -2,7 +2,7 @@ using app.Domain.Invites;
 using app.Domain.Servers;
 using FluentResults;
 
-namespace app.Application.Abstractions;
+namespace app.Application.Abstractions.Services;
 
 public interface IInviteService
 {

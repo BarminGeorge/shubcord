@@ -1,4 +1,4 @@
-namespace app.Application.Abstractions;
+namespace app.Application.Abstractions.Repositories;
 
 public interface IUnitOfWork
 {

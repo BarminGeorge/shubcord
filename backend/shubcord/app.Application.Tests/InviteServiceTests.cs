@@ -1,4 +1,6 @@
 using app.Application.Abstractions;
+using app.Application.Abstractions.Repositories;
+using app.Application.Abstractions.Services;
 using app.Application.Services;
 using app.Domain.Errors;
 using app.Domain.Invites;
@@ -14,6 +16,7 @@ public class InviteServiceTests
     private IServerRepository _servers = null!;
     private IServerMemberRepository _members = null!;
     private IInviteRepository _invites = null!;
+    private IAccessService _access = null!;
     private ICurrentUser _currentUser = null!;
     private TimeProvider _timeProvider = null!;
     private IUnitOfWork _unitOfWork = null!;
@@ -37,10 +40,12 @@ public class InviteServiceTests
         A.CallTo(() => _currentUser.UserId).Returns(_userId);
         A.CallTo(() => _timeProvider.GetUtcNow()).Returns(_now);
 
+        _access = new AccessService(_members, _currentUser);
         _service = new InviteService(
             _servers,
             _members,
             _invites,
+            _access,
             _currentUser,
             _timeProvider,
             _unitOfWork);

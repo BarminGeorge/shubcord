@@ -1,4 +1,6 @@
 using app.Application.Abstractions;
+using app.Application.Abstractions.Repositories;
+using app.Application.Abstractions.Services;
 using app.Application.Models;
 using app.Domain.Errors;
 using app.Domain.Servers;
@@ -11,6 +13,7 @@ public sealed class ServerService(
     IServerMemberRepository members,
     IChannelRepository channels,
     IAuditRepository audit,
+    IAccessService accessService,
     ICurrentUser currentUser,
     TimeProvider timeProvider,
     IUnitOfWork unitOfWork) : IServerService
@@ -51,8 +54,9 @@ public sealed class ServerService(
         if (server is null)
             return Result.Fail<Server>(DomainErrors.ResourceNotFound);
 
-        if (!await members.IsMemberAsync(serverId, currentUser.UserId, cancellationToken))
-            return Result.Fail<Server>(DomainErrors.MembershipRequired);
+        var access = await accessService.EnsureMemberAsync(serverId, cancellationToken);
+        if (access.IsFailed)
+            return Result.Fail<Server>(access.Errors);
 
         return Result.Ok(server);
     }
@@ -65,8 +69,9 @@ public sealed class ServerService(
         if (server is null)
             return Result.Fail<IReadOnlyList<ServerMember>>(DomainErrors.ResourceNotFound);
 
-        if (!await members.IsMemberAsync(serverId, currentUser.UserId, cancellationToken))
-            return Result.Fail<IReadOnlyList<ServerMember>>(DomainErrors.MembershipRequired);
+        var access = await accessService.EnsureMemberAsync(serverId, cancellationToken);
+        if (access.IsFailed)
+            return Result.Fail<IReadOnlyList<ServerMember>>(access.Errors);
 
         var result = await members.GetByServerIdAsync(serverId, cancellationToken);
 
@@ -83,11 +88,11 @@ public sealed class ServerService(
         if (membership is null)
             return Result.Fail(DomainErrors.MembershipRequired);
 
-        var now = timeProvider.GetUtcNow();
-        var access = ServerAccessPolicy.EnsureCanLeave(server, currentUser.UserId);
+        var access = accessService.EnsureCanLeave(server);
         if (access.IsFailed)
             return access;
 
+        var now = timeProvider.GetUtcNow();
         var leave = membership.Leave(now);
         if (leave.IsFailed)
             return leave;
@@ -107,8 +112,9 @@ public sealed class ServerService(
         if (server is null)
             return Result.Fail<IReadOnlyList<AuditRecord>>(DomainErrors.ResourceNotFound);
 
-        if (!await members.IsMemberAsync(serverId, currentUser.UserId, cancellationToken))
-            return Result.Fail<IReadOnlyList<AuditRecord>>(DomainErrors.MembershipRequired);
+        var access = await accessService.EnsureMemberAsync(serverId, cancellationToken);
+        if (access.IsFailed)
+            return Result.Fail<IReadOnlyList<AuditRecord>>(access.Errors);
 
         var result = await audit.GetByServerIdAsync(serverId, cancellationToken);
 

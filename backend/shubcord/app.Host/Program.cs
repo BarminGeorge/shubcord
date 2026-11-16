@@ -1,3 +1,4 @@
+using app.Application.Configuration;
 using app.Domain.Configuration;
 using app.Infrastructure.Configuration;
 using app.WebAPI.Configuration;
@@ -21,7 +22,7 @@ public static class Program
     {
         services.AddDomain();
         services.AddInfrastructure(configuration);
-        // Application services will be wired up in Host alongside repository implementations in SHU-30/SHU-33.
+        services.AddApplication();
         services.AddWeb(configuration);
     }
 

@@ -1,4 +1,6 @@
 using app.Application.Abstractions;
+using app.Application.Abstractions.Repositories;
+using app.Application.Abstractions.Services;
 using app.Application.Services;
 using app.Domain.Channels;
 using app.Domain.Errors;
@@ -16,6 +18,7 @@ public class MessageServiceTests
     private IServerMemberRepository _members = null!;
     private IChannelRepository _channels = null!;
     private IMessageRepository _messages = null!;
+    private IAccessService _access = null!;
     private ICurrentUser _currentUser = null!;
     private TimeProvider _timeProvider = null!;
     private IUnitOfWork _unitOfWork = null!;
@@ -40,11 +43,13 @@ public class MessageServiceTests
         A.CallTo(() => _currentUser.UserId).Returns(_userId);
         A.CallTo(() => _timeProvider.GetUtcNow()).Returns(_now);
 
+        _access = new AccessService(_members, _currentUser);
         _service = new MessageService(
             _servers,
             _members,
             _channels,
             _messages,
+            _access,
             _currentUser,
             _timeProvider,
             _unitOfWork);
@@ -175,17 +180,18 @@ public class MessageServiceTests
         var channel = Channel.Create(_channelId, _serverId, "general", _userId, _now);
         var cursorId = Guid.NewGuid();
         var cursorTime = _now.AddMinutes(-5);
+        var cursor = (cursorTime, cursorId);
 
         A.CallTo(() => _servers.GetByIdAsync(_serverId, A<CancellationToken>._)).Returns(server);
         A.CallTo(() => _members.IsMemberAsync(_serverId, _userId, A<CancellationToken>._)).Returns(true);
         A.CallTo(() => _channels.GetByIdAsync(_serverId, _channelId, A<CancellationToken>._)).Returns(channel);
-        A.CallTo(() => _messages.GetHistoryAsync(_serverId, _channelId, cursorTime, cursorId, 50, A<CancellationToken>._))
+        A.CallTo(() => _messages.GetHistoryAsync(_serverId, _channelId, cursor, 50, A<CancellationToken>._))
             .Returns(Array.Empty<Message>());
 
-        var result = await _service.GetHistoryAsync(_serverId, _channelId, cursorTime, cursorId, 50, CancellationToken.None);
+        var result = await _service.GetHistoryAsync(_serverId, _channelId, cursor, 50, CancellationToken.None);
 
         Assert.That(result.IsSuccess, Is.True);
-        A.CallTo(() => _messages.GetHistoryAsync(_serverId, _channelId, cursorTime, cursorId, 50, A<CancellationToken>._))
+        A.CallTo(() => _messages.GetHistoryAsync(_serverId, _channelId, cursor, 50, A<CancellationToken>._))
             .MustHaveHappenedOnceExactly();
     }
 }

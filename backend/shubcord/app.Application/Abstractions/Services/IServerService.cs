@@ -2,7 +2,7 @@ using app.Application.Models;
 using app.Domain.Servers;
 using FluentResults;
 
-namespace app.Application.Abstractions;
+namespace app.Application.Abstractions.Services;
 
 public interface IServerService
 {

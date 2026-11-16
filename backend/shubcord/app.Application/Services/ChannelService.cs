@@ -1,15 +1,16 @@
 using app.Application.Abstractions;
+using app.Application.Abstractions.Repositories;
+using app.Application.Abstractions.Services;
 using app.Domain.Channels;
 using app.Domain.Errors;
-using app.Domain.Servers;
 using FluentResults;
 
 namespace app.Application.Services;
 
 public sealed class ChannelService(
     IServerRepository servers,
-    IServerMemberRepository members,
     IChannelRepository channels,
+    IAccessService accessService,
     ICurrentUser currentUser,
     TimeProvider timeProvider,
     IUnitOfWork unitOfWork) : IChannelService
@@ -22,8 +23,9 @@ public sealed class ChannelService(
         if (server is null)
             return Result.Fail<IReadOnlyList<Channel>>(DomainErrors.ResourceNotFound);
 
-        if (!await members.IsMemberAsync(serverId, currentUser.UserId, cancellationToken))
-            return Result.Fail<IReadOnlyList<Channel>>(DomainErrors.MembershipRequired);
+        var access = await accessService.EnsureMemberAsync(serverId, cancellationToken);
+        if (access.IsFailed)
+            return Result.Fail<IReadOnlyList<Channel>>(access.Errors);
 
         var result = await channels.GetByServerIdAsync(serverId, cancellationToken);
 
@@ -39,11 +41,13 @@ public sealed class ChannelService(
         if (server is null)
             return Result.Fail<Channel>(DomainErrors.ResourceNotFound);
 
-        var access = ServerAccessPolicy.EnsureOwner(server, currentUser.UserId);
+        var access = accessService.EnsureCanCreateChannel(server);
         if (access.IsFailed)
             return Result.Fail<Channel>(access.Errors);
 
         var normalizedName = name.Trim();
+        // NOTE: В MVP не обрабатываем редкую гонку при создании канала с одинаковым именем,
+        // так как каналы может создавать только владелец.
         if (await channels.NameExistsAsync(serverId, normalizedName, cancellationToken))
             return Result.Fail<Channel>(DomainErrors.ChannelNameTaken);
 

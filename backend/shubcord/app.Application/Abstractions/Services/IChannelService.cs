@@ -1,7 +1,7 @@
 using app.Domain.Channels;
 using FluentResults;
 
-namespace app.Application.Abstractions;
+namespace app.Application.Abstractions.Services;
 
 public interface IChannelService
 {

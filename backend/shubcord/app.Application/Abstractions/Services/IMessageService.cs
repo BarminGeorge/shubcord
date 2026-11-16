@@ -1,15 +1,14 @@
 using app.Domain.Messages;
 using FluentResults;
 
-namespace app.Application.Abstractions;
+namespace app.Application.Abstractions.Services;
 
 public interface IMessageService
 {
     Task<Result<IReadOnlyList<Message>>> GetHistoryAsync(
         Guid serverId,
         Guid channelId,
-        DateTimeOffset? beforeCreatedAt,
-        Guid? beforeId,
+        (DateTimeOffset CreatedAt, Guid Id)? cursor,
         int limit,
         CancellationToken cancellationToken);
 

@@ -1,8 +1,11 @@
+using System.Text.Json;
+
 namespace app.Application.Models;
 
 public sealed record AuditRecord(
     Guid Id,
     Guid ServerId,
-    string Type,
+    ServerEventType Type,
     Guid ActorId,
-    DateTimeOffset OccurredAt);
+    DateTimeOffset OccurredAt,
+    JsonElement? Payload = null);

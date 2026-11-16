@@ -1,4 +1,5 @@
 using app.Application.Abstractions;
+using app.Application.Abstractions.Services;
 using app.Application.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -11,6 +12,7 @@ public static class ServiceCollectionExtensions
     {
         services.TryAddSingleton(TimeProvider.System);
 
+        services.AddScoped<IAccessService, AccessService>();
         services.AddScoped<IUserProfileService, UserProfileService>();
         services.AddScoped<IServerService, ServerService>();
         services.AddScoped<IChannelService, ChannelService>();

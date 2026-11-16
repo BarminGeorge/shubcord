@@ -1,4 +1,6 @@
 using app.Application.Abstractions;
+using app.Application.Abstractions.Repositories;
+using app.Application.Abstractions.Services;
 using app.Application.Services;
 using app.Domain.Channels;
 using app.Domain.Errors;
@@ -14,6 +16,7 @@ public class ChannelServiceTests
     private IServerRepository _servers = null!;
     private IServerMemberRepository _members = null!;
     private IChannelRepository _channels = null!;
+    private IAccessService _access = null!;
     private ICurrentUser _currentUser = null!;
     private TimeProvider _timeProvider = null!;
     private IUnitOfWork _unitOfWork = null!;
@@ -36,7 +39,8 @@ public class ChannelServiceTests
         A.CallTo(() => _currentUser.UserId).Returns(_userId);
         A.CallTo(() => _timeProvider.GetUtcNow()).Returns(_now);
 
-        _service = new ChannelService(_servers, _members, _channels, _currentUser, _timeProvider, _unitOfWork);
+        _access = new AccessService(_members, _currentUser);
+        _service = new ChannelService(_servers, _channels, _access, _currentUser, _timeProvider, _unitOfWork);
     }
 
     [Test]

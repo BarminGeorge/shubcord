@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using app.Application.Abstractions;
+using app.Application.Abstractions.Repositories;
+using app.Application.Abstractions.Services;
 using app.Domain.Errors;
 using app.Domain.Invites;
 using app.Domain.Servers;
@@ -11,6 +13,7 @@ public sealed class InviteService(
     IServerRepository servers,
     IServerMemberRepository members,
     IInviteRepository invites,
+    IAccessService accessService,
     ICurrentUser currentUser,
     TimeProvider timeProvider,
     IUnitOfWork unitOfWork) : IInviteService
@@ -24,7 +27,7 @@ public sealed class InviteService(
         if (server is null)
             return Result.Fail<Invite>(DomainErrors.ResourceNotFound);
 
-        var access = ServerAccessPolicy.EnsureOwner(server, currentUser.UserId);
+        var access = accessService.EnsureCanCreateInvite(server);
         if (access.IsFailed)
             return Result.Fail<Invite>(access.Errors);
 
@@ -51,7 +54,7 @@ public sealed class InviteService(
         if (server is null)
             return Result.Fail<IReadOnlyList<Invite>>(DomainErrors.ResourceNotFound);
 
-        var access = ServerAccessPolicy.EnsureOwner(server, currentUser.UserId);
+        var access = accessService.EnsureOwner(server);
         if (access.IsFailed)
             return Result.Fail<IReadOnlyList<Invite>>(access.Errors);
 
@@ -72,6 +75,7 @@ public sealed class InviteService(
 
         var existingMembership = await members.GetAsync(invite.ServerId, currentUser.UserId, cancellationToken);
         var now = timeProvider.GetUtcNow();
+        
         var join = ServerMember.Join(server, invite, currentUser.UserId, existingMembership, now);
         if (join.IsFailed)
             return join;
