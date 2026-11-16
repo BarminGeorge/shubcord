@@ -37,6 +37,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IMessageRepository, MessageRepository>();
         services.AddScoped<IServerEventRepository, ServerEventRepository>();
         services.AddScoped<IChannelMessageCounterRepository, ChannelMessageCounterRepository>();
+        services.AddScoped<IAuditRepository, AuditRepository>();
 
         return services;
     }

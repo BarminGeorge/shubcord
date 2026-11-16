@@ -10,6 +10,8 @@ public static class WebApplicationExtensions
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();
+        app.MapHealthChecks("/health");
+        app.MapHealthChecks("/ready");
         app.MapHealthChecks("/api/health");
     }
 

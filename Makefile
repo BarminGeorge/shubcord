@@ -3,8 +3,25 @@ IDP_HOST = $(if $(filter stage,$(ENV)),auth.stage.shubcord.localhost,auth.shubco
 
 include deploy/scripts/windows-bash.sh
 
-.PHONY: up cluster deploy open logs idp down destroy sync-env
+.PHONY: up cluster deploy open logs idp down destroy sync-env compose compose-up compose-down compose-logs docker-build
 
+# Docker Compose (single command local cluster)
+compose: compose-up
+
+compose-up:
+	docker compose up --build -d
+
+compose-down:
+	docker compose down
+
+compose-logs:
+	docker compose logs -f
+
+docker-build:
+	docker build -t ghcr.io/barmingeorge/shubcord-app:latest -f backend/shubcord/Dockerfile .
+	docker build -t ghcr.io/barmingeorge/shubcord-web:latest -f frontend/shubcord/Dockerfile .
+
+# Minikube cluster
 up: cluster deploy
 
 cluster:
