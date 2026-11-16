@@ -154,7 +154,7 @@ erDiagram
 | `ServerCreated` | Создан сервер | Worker (журнал) |
 | `ChannelCreated` | Создан канал | Worker (журнал), Realtime |
 | `InviteCreated` | Создано приглашение | Worker (журнал) |
-| `MemberJoined` | Пользователь вступил | Worker (журнал), Realtime |
+| `MemberJoined` | Пользователь вступил по коду приглашения или без него | Worker (журнал), Realtime |
 | `MemberLeft` | Пользователь вышел | Worker (журнал), Realtime |
 | `MessageCreated` | Отправлено сообщение | Worker (счётчики), Realtime |
 | `MessageEdited` | Изменено сообщение | Worker (журнал), Realtime |
@@ -164,7 +164,7 @@ erDiagram
 - Тексты сообщений в журнал не попадают.
 - События могут прийти повторно или не по порядку. Получатель применяет событие сообщения, только если его `Revision` больше уже известной.
 
-Как события связаны с write-моделью и read-моделями — [app: модели данных и события](app/models.md).
+Как события связаны с write-моделью и read-моделями — [app: модели данных и события](models.md).
 
 ## 8. Сервисы без доменной модели
 

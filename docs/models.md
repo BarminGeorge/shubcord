@@ -8,6 +8,8 @@
 операционную модель, в которую пишут команды. Отдельные read-модели
 существуют только для производных данных, которые строятся асинхронно.
 
+Физическая схема таблиц, индексов и read-модели — [db.md](db.md).
+
 ## Термины
 
 | Понятие | Что это |
@@ -20,20 +22,20 @@
 
 Доменное событие и транспортное сообщение — не одно и то же. Домен поднимает
 событие внутри процесса; в RabbitMQ уходит отдельный контракт, описанный в
-[messaging/api.md](../messaging/api.md).
+[messaging/api.md](messaging/api.md).
 
 ## Кто владеет какими данными
 
 | Данные | Где хранятся | Кто пишет | Кто читает |
 |---|---|---|---|
-| Серверы, каналы, участники, приглашения, сообщения | PostgreSQL `app`, write-модель | `app` | `app` через REST |
-| Журнал сервера, счётчики сообщений | PostgreSQL, производные таблицы Worker | Worker по событиям | `app` через read-эндпоинты, например журнал |
+| Серверы, каналы, участники, приглашения, сообщения | PostgreSQL, схема `public`, write-модель | `app` | `app` через REST |
+| Журнал сервера, счётчики сообщений | PostgreSQL, схема `read_model`, read-модель | Worker по событиям | `app` через read-эндпоинты, например журнал |
 | Соединения, подписки, онлайн и «печатает» | Память realtime | realtime | realtime |
 | Бизнес-данные для realtime | Не хранятся | — | Читаются из `app` через внутренний API и REST |
 
 Realtime не владеет бизнес-данными и не заменяет read-модель: источник истины
-для него — `app`. Подробности — [domain.md](../domain.md) и
-[realtime/api.md](../realtime/api.md).
+для него — `app`. Подробности — [domain.md](domain.md) и
+[realtime/api.md](realtime/api.md).
 
 ## Общая схема
 
@@ -45,7 +47,7 @@ flowchart LR
         api[HTTP API]
         commands[Команды и домен]
         queries[Read-эндпоинты]
-        publisher[Outbox publisher]
+        publisher[MassTransit outbox delivery]
     end
 
     subgraph appdb[PostgreSQL app]
@@ -77,7 +79,8 @@ flowchart LR
 ```
 
 - Команда меняет только свой агрегат и в той же транзакции пишет событие в outbox.
-- Publisher публикует outbox строго после commit, поэтому событие не теряется
+- Outbox публикует встроенный delivery service MassTransit; свой publisher мы
+  не пишем. Публикация идёт строго после commit, поэтому событие не теряется
   при падении процесса.
 - Worker и realtime — независимые потребители. Ошибка обработки события не
   откатывает команду и не возвращается клиенту.
@@ -90,7 +93,7 @@ sequenceDiagram
     participant A as app HTTP
     participant D as Domain
     participant DB as PostgreSQL
-    participant P as Outbox publisher
+    participant P as MassTransit outbox delivery
     participant M as RabbitMQ
     participant W as Worker
     participant R as realtime
@@ -100,8 +103,10 @@ sequenceDiagram
     D-->>A: Result и DomainEvents
     A->>DB: BEGIN, состояние и outbox, COMMIT
     A-->>C: 200/201 или код ошибки
-    P->>DB: выбрать неопубликованные события
+    P->>DB: взять OutboxMessage
     P->>M: publish
+    M-->>P: ok
+    P->>DB: отметить Delivered
     M-->>W: событие
     M-->>R: событие
     W->>W: обновить read-модель идемпотентно
@@ -117,12 +122,12 @@ sequenceDiagram
   транзакцией, последующий REST-запрос видит изменение.
 - **Между `app` и read-моделью** — eventual consistency: журнал, счётчики и
   live-обновления догоняют состояние позже.
-- **Доставка at-least-once**: событие может прийти повторно или не по порядку.
-  Обработчик идемпотентен, а события сообщений применяются только если
-  `Revision` больше уже известной.
+- **Доставка at-least-once**: событие может прийти повторно, а события из
+  разных транзакций — не по порядку. Обработчик идемпотентен, а события
+  сообщений применяются только если `Revision` больше уже известной.
 - **Ошибки асинхронной обработки** клиенту не возвращаются. Если realtime
   отстал или пропустил событие, клиент перечитывает данные через REST
-  ([ADR-011](../adr/backend/011-realtime-rest-resync.md)).
+  ([ADR-011](adr/backend/011-realtime-rest-resync.md)).
 
 ## События и их получатели
 
@@ -138,7 +143,7 @@ sequenceDiagram
 | `MessageDeleted` | Удалено сообщение | журнал и счётчики | да |
 
 Тексты сообщений в журнал не попадают. Полный список полей событий —
-[messaging/api.md](../messaging/api.md).
+[messaging/api.md](messaging/api.md).
 
 ## Правила для кода
 

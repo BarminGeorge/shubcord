@@ -39,41 +39,41 @@ flowchart LR
 
 ## Outbox
 
-Outbox — таблица в БД `app`: событие пишется в одной транзакции с бизнес-данными.
+Используем EF-outbox MassTransit. Событие пишется в outbox в одной транзакции с бизнес-данными. Публикует его штатный outbox delivery service MassTransit, а не наш код. Физически outbox — таблицы `OutboxMessage`, `OutboxState` и `InboxState` в БД `app`; `InboxState` создаётся моделью MassTransit, но publisher её не использует.
 
 ```mermaid
 sequenceDiagram
     participant A as app
     participant D as PostgreSQL
-    participant P as Outbox publisher
+    participant P as MassTransit outbox delivery
     participant M as RabbitMQ
-    A->>D: данные + журнал + outbox
+    A->>D: данные + outbox
     A->>D: commit
-    P->>D: взять outbox
+    P->>D: взять OutboxMessage
     P->>M: publish
     M-->>P: ok
-    P->>D: отметить опубликованным
+    P->>D: отметить Delivered
 ```
 
 Если процесс упал после commit'а, outbox отправит событие после рестарта. Поэтому событие не теряется, но может прийти дважды.
 
-### Несколько publisher'ов (2 реплики `app`)
+### Несколько реплик `app`
 
-В prod `app` работает в 2 репликах, значит и publisher'ов два. Они не мешают друг другу:
+В prod `app` работает в 2 репликах, значит и delivery service'ов два. Свою реализацию publisher'а мы не пишем: MassTransit сам разводит реплики.
 
-- Каждый publisher забирает свою пачку строк outbox через `SELECT ... FOR UPDATE SKIP LOCKED` и lease-поля `locked_by` / `locked_until`. Строку, которую уже взял один publisher, другой не получит — пачки не пересекаются. А если publisher упадет не опубликовав событие то аренда истечет и событие не потеряется
-- После успешной публикации publisher ставит `published_at`. Если процесс упал между publish и отметкой, строку позже возьмёт другой publisher и опубликует повторно. Это осознанный at-least-once, а не потеря: получатели идемпотентны по `eventId`.
-- Лидер-выборы не нужны: publisher'ы не соревнуются за один поток, а делят строки между собой. Добавление реплики увеличивает throughput разбора outbox.
-- Порядок событий не гарантируется и между репликами; зависимости между событиями решаются через `revision` и перечитывание состояния, а не через порядок доставки.
-- Lease (`locked_until`) возвращает зависшие строки в работу, если реплика умерла, не успев их опубликовать.
+- Каждая реплика запускает штатный delivery service. Он блокирует `OutboxState` (`LockId`, `RowVersion`) и забирает `OutboxMessage`, поэтому одна и та же строка не публикуется двумя репликами одновременно.
+- После публикации MassTransit отмечает `OutboxState.Delivered` и `LastSequenceNumber`. Если процесс упал между publish и отметкой, сообщение опубликуется повторно. Это осознанный at-least-once, а не потеря: получатели идемпотентны по `eventId` и `revision`.
+- Лидер-выборы не нужны: блокировку и распределение работы обеспечивает MassTransit.
+- Порядок внутри одного outbox MassTransit сохраняет, но между разными транзакциями он не гарантируется; зависимости сообщений решаются через `revision`, остальные события идемпотентны по `eventId`.
+- Если реплика умерла, блокировка снимается вместе с транзакцией, и зависшие сообщения сможет продолжить delivery service другой реплики.
 
-### Почему publisher в `app`, а не в `worker`
+### Почему delivery service в `app`, а не в `worker`
 
-- `publisher` — не отдельный сервис и не отдельный под, а фоновая часть `app`: hosted service внутри процесса приложения. Отдельного деплоя нет.
-- `worker` и `realtime` — потребители. Если publisher перенести в `worker`, падение или затор `worker` остановит публикацию событий для `realtime`.
-- Outbox — таблица в БД `app`. Читать её должен только `app`; иначе `worker` получит доступ к чужой схеме и лишние права.
-- `app` и `worker` масштабируются по разной нагрузке: publisher — по размеру outbox, worker — по обработке счётчиков.
-- Если publisher всё же выносить, то в отдельный `outbox-relay`, а не в `worker`.
+- Это фоновая часть `app` (hosted service MassTransit), а не отдельный сервис или под. Отдельного деплоя нет.
+- `worker` и `realtime` — потребители. Если публикацию перенести в `worker`, падение или затор `worker` остановит публикацию событий для `realtime`.
+- Outbox — таблицы в БД `app`. Читать их должен только `app`; иначе `worker` получит доступ к чужой схеме и лишние права.
+- `app` и `worker` масштабируются по разной нагрузке: delivery service — по размеру outbox, worker — по обработке счётчиков.
+- Если outbox всё же выносить, то в отдельный `outbox-relay`, а не в `worker`.
 
 ## События
 
@@ -84,9 +84,13 @@ sequenceDiagram
 | `MessageCreated` | `messageId`, `serverId`, `channelId`, `authorId`, `body`, `createdAt`, `editedAt`, `deletedAt`, `revision` |
 | `MessageEdited` | то же, с новым текстом и `revision` |
 | `MessageDeleted` | то же, `body: null`, `deletedAt`, новая `revision` |
-| `MemberJoined` | `serverId`, `userId`, `joinedAt` |
+| `MemberJoined` | `serverId`, `userId`, `inviteCode`, `joinedAt` |
 | `MemberLeft` | `serverId`, `userId` |
 | `ChannelCreated` | `channelId`, `serverId`, `name`, `createdBy`, `createdAt` |
+
+`inviteCode` равен `null`, если членство создано без приглашения: так появляется
+владелец при создании сервера. Для входа по приглашению передаётся код, который
+использовал пользователь.
 
 `revision` — номер версии сообщения; растёт при изменении и удалении.
 `MessageEdited` и `MessageDeleted` содержат полное состояние по той же схеме,

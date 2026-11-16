@@ -1,0 +1,46 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace app.Infrastructure.Persistence.ReadModels;
+
+internal sealed class ServerEventConfiguration : IEntityTypeConfiguration<ServerEvent>
+{
+    public void Configure(EntityTypeBuilder<ServerEvent> builder)
+    {
+        builder.ToTable("server_event", "read_model");
+
+        builder.HasKey(serverEvent => serverEvent.EventId);
+        builder.Property(serverEvent => serverEvent.EventId)
+            .HasColumnName("event_id")
+            .ValueGeneratedNever();
+
+        builder.Property(serverEvent => serverEvent.ServerId)
+            .HasColumnName("server_id");
+
+        builder.Property(serverEvent => serverEvent.OccurredAt)
+            .HasColumnName("occurred_at")
+            .HasColumnType("timestamptz");
+
+        builder.Property(serverEvent => serverEvent.Type)
+            .HasColumnName("type")
+            .HasColumnType("read_model.server_event_type");
+
+        builder.Property(serverEvent => serverEvent.ActorId)
+            .HasColumnName("actor_id");
+
+        builder.Property(serverEvent => serverEvent.ChannelId)
+            .HasColumnName("channel_id");
+
+        builder.Property(serverEvent => serverEvent.Payload)
+            .HasColumnName("payload")
+            .HasColumnType("jsonb");
+
+        builder.HasIndex(serverEvent => new
+        {
+            serverEvent.ServerId,
+            serverEvent.OccurredAt,
+            serverEvent.EventId
+        })
+            .HasDatabaseName("ix_server_event_server_id_occurred_at_event_id");
+    }
+}
