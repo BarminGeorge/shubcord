@@ -9,34 +9,64 @@ scripts="$root/deploy/scripts"
 . "$scripts/idp-lib.sh"
 idp_init "$env"
 
-setup_out="$("$scripts/idp-setup.sh" "$env" --export)"
-eval "$setup_out"
+project_search_json="$(idp_api POST /management/v1/projects/_search '{}')"
+project_id="$(printf '%s' "$project_search_json" | idp_python -c '
+import json, sys
+data = json.load(sys.stdin)
+for p in data.get("result", []):
+    if p.get("name") == "shubcord":
+        print(p.get("id", ""))
+        break
+')"
 
-IDP_GITHUB_ID=""
-if [ -f "$root/deploy/.env" ]; then
-    set -a
-    # shellcheck disable=SC1091
-    . "$root/deploy/.env"
-    set +a
+if [ -z "$project_id" ]; then
+    echo "project '\''shubcord'\'' not found in IdP ($env)" >&2
+    exit 1
 fi
 
-idp_github_creds "$env"
-if [ -n "$IDP_GH_CLIENT_ID" ] && [ -n "$IDP_GH_CLIENT_SECRET" ]; then
-    github_out="$("$scripts/idp-github.sh" "$env")"
-    eval "$github_out"
-else
-    idp_id="$(idp_api POST /admin/v1/idps/templates/_search '{}' 2>/dev/null \
-        | idp_python -c 'import json,sys
-try:
-    r=[p for p in json.load(sys.stdin).get("result",[]) if p.get("type")=="PROVIDER_TYPE_GITHUB"]
-    print(r[0]["id"] if r else "")
-except Exception:
-    pass' || true)"
-    if [ -n "$idp_id" ]; then
-        IDP_GITHUB_ID="$idp_id"
-    fi
+app_search_json="$(idp_api POST "/management/v1/projects/$project_id/apps/_search" '{}')"
+app_id="$(printf '%s' "$app_search_json" | idp_python -c '
+import json, sys
+data = json.load(sys.stdin)
+for a in data.get("result", []):
+    if a.get("name") == "shubcord-web":
+        print(a.get("id", ""))
+        break
+')"
+
+if [ -z "$app_id" ]; then
+    echo "app '\''shubcord-web'\'' not found in project $project_id ($env)" >&2
+    exit 1
+fi
+
+app_json="$(idp_api GET "/management/v1/projects/$project_id/apps/$app_id")"
+client_id="$(printf '%s' "$app_json" | idp_python -c '
+import json, sys
+data = json.load(sys.stdin)
+app = data.get("app", {})
+print(app.get("oidcConfig", {}).get("clientId", ""))
+')"
+
+if [ -z "$client_id" ]; then
+    echo "clientId not found for app $app_id ($env)" >&2
+    exit 1
+fi
+
+idp_search_json="$(idp_api POST /admin/v1/idps/templates/_search '{}')"
+github_idp_id="$(printf '%s' "$idp_search_json" | idp_python -c '
+import json, sys
+data = json.load(sys.stdin)
+providers = [p for p in data.get("result", []) if p.get("type") == "PROVIDER_TYPE_GITHUB"]
+if not providers:
+    sys.exit(2)
+print(providers[0].get("id", ""))
+')"
+
+if [ -z "$github_idp_id" ]; then
+    echo "GitHub IdP provider not found in IdP ($env)" >&2
+    exit 1
 fi
 
 domain="$(sed -n 's/^domain: *//p' "$root/deploy/values/$env.yaml" | tr -d '\r' | head -1)"
 idp_port="$(sed -n 's/^idpPort: *//p' "$root/deploy/charts/app/values.yaml" | tr -d '\r' | head -1)"
-idp_sync_frontend_env "$root" "http://auth.$domain:$idp_port" "$IDP_CLIENT_ID" "$IDP_AUDIENCE" "$IDP_GITHUB_ID"
+idp_sync_frontend_env "$root" "http://auth.$domain:$idp_port" "$client_id" "$project_id" "$github_idp_id"

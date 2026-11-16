@@ -14,7 +14,7 @@ interface AuthState {
   clearSession: () => void;
 }
 
-function isExpired(session: AuthSession): boolean {
+export function isExpired(session: AuthSession): boolean {
   return session.expiresAt <= Date.now();
 }
 
@@ -26,6 +26,56 @@ function hasUsableSession(session: AuthSession | null): session is AuthSession {
   return !isExpired(session) || Boolean(session.refreshToken);
 }
 
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function clearRefreshTimer(): void {
+  if (refreshTimer !== null) {
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
+  }
+}
+
+export async function performRefresh(targetSession: AuthSession): Promise<void> {
+  const current = useAuthStore.getState().session;
+
+  if (!current || current.refreshToken !== targetSession.refreshToken) {
+    return;
+  }
+
+  try {
+    const updated = await refreshSession(targetSession);
+    const nowCurrent = useAuthStore.getState().session;
+
+    if (nowCurrent && nowCurrent.refreshToken === targetSession.refreshToken) {
+      useAuthStore.getState().setSession(updated);
+    }
+  } catch {
+    const nowCurrent = useAuthStore.getState().session;
+
+    if (nowCurrent && nowCurrent.refreshToken === targetSession.refreshToken) {
+      useAuthStore.getState().clearSession();
+    }
+  }
+}
+
+export function scheduleTokenRefresh(session: AuthSession): void {
+  clearRefreshTimer();
+
+  if (!session.refreshToken) {
+    return;
+  }
+
+  const leadTimeMs = 60_000;
+  const delayMs = Math.max(0, session.expiresAt - Date.now() - leadTimeMs);
+
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    performRefresh(session).catch(() => {
+      /* handled inside performRefresh */
+    });
+  }, delayMs);
+}
+
 const storedSession = loadSession();
 const initialSession = hasUsableSession(storedSession) ? storedSession : null;
 
@@ -35,6 +85,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   user: initialSession ? userFromIdToken(initialSession.idToken) : null,
   setSession: (session: AuthSession): void => {
     saveSession(session);
+    scheduleTokenRefresh(session);
     set({
       status: 'authenticated',
       session,
@@ -42,17 +93,32 @@ export const useAuthStore = create<AuthState>((set) => ({
     });
   },
   clearSession: (): void => {
+    clearRefreshTimer();
     clearStoredSession();
     set({ status: 'anonymous', session: null, user: null });
   },
 }));
 
-if (initialSession && isExpired(initialSession) && initialSession.refreshToken) {
-  refreshSession(initialSession)
-    .then((updated) => {
-      useAuthStore.getState().setSession(updated);
-    })
-    .catch(() => {
-      useAuthStore.getState().clearSession();
+if (initialSession) {
+  if (isExpired(initialSession) && initialSession.refreshToken) {
+    performRefresh(initialSession).catch(() => {
+      /* handled inside performRefresh */
     });
+  } else {
+    scheduleTokenRefresh(initialSession);
+  }
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      const current = useAuthStore.getState().session;
+
+      if (current && current.refreshToken && isExpired(current)) {
+        performRefresh(current).catch(() => {
+          /* handled inside performRefresh */
+        });
+      }
+    }
+  });
 }

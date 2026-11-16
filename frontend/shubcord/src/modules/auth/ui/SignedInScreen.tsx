@@ -25,7 +25,11 @@ function SignedInScreen(): ReactElement {
           <p className="gl-box__hint">
             Это временный экран: серверы, каналы и чат появятся в следующих задачах.
           </p>
-          <button className="gl-btn" type="button" onClick={handleSignOut}>
+          <button
+            className="gl-btn inline-flex w-auto min-w-[120px] cursor-pointer items-center justify-center gap-2 px-3 pt-2 pb-[9px] whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40"
+            type="button"
+            onClick={handleSignOut}
+          >
             Выйти
           </button>
         </div>

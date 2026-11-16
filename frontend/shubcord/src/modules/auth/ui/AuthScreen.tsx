@@ -54,7 +54,7 @@ function AuthScreen(): ReactElement {
           <div className="gl-box__body">
             {!configured && (
               <p className="gl-alert" role="alert">
-                Вход не настроен: не заданы authority, clientId и projectId.
+                Вход не настроен: не заданы authority, clientId, projectId или githubIdpId.
               </p>
             )}
 
@@ -65,7 +65,7 @@ function AuthScreen(): ReactElement {
             )}
 
             <button
-              className="gl-btn gl-btn--hot"
+              className="gl-btn gl-btn--hot inline-flex w-full cursor-pointer items-center justify-center gap-2 px-3 pt-2 pb-[9px] whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40"
               type="button"
               onClick={handleSignIn}
               disabled={pending || !configured}

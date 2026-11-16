@@ -56,15 +56,17 @@ export function getAuthConfig(): AuthConfig {
     githubIdpId: env.AUTH_GITHUB_IDP_ID,
   };
 
-  if (!config.authority || !config.clientId || !config.projectId) {
-    throw new Error('Вход не настроен: не заданы authority, clientId и projectId.');
+  if (!config.authority || !config.clientId || !config.projectId || !config.githubIdpId) {
+    throw new Error('Вход не настроен: не заданы authority, clientId, projectId или githubIdpId.');
   }
 
   return config;
 }
 
 export function isAuthConfigured(): boolean {
-  return Boolean(env.AUTH_AUTHORITY && env.AUTH_CLIENT_ID && env.AUTH_PROJECT_ID);
+  return Boolean(
+    env.AUTH_AUTHORITY && env.AUTH_CLIENT_ID && env.AUTH_PROJECT_ID && env.AUTH_GITHUB_IDP_ID
+  );
 }
 
 export function buildAuthScopes(config: Pick<AuthConfig, 'projectId' | 'githubIdpId'>): string[] {
@@ -169,6 +171,77 @@ export async function startSignIn(): Promise<void> {
   window.location.replace(url);
 }
 
+export interface ValidateIdTokenOptions {
+  authority: string;
+  clientId: string;
+  nonce?: string;
+  previousIdToken?: string;
+}
+
+export function validateIdToken(
+  idToken: string,
+  options: ValidateIdTokenOptions
+): Record<string, unknown> {
+  const payload = decodeJwtPayload(idToken);
+
+  if (!payload) {
+    throw new Error('Не удалось декодировать id_token.');
+  }
+
+  if (options.nonce !== undefined && payload.nonce !== options.nonce) {
+    throw new Error('Проверка nonce не пройдена. Начните вход заново.');
+  }
+
+  if (typeof payload.iss !== 'string' || payload.iss !== options.authority) {
+    throw new Error('Проверка issuer не пройдена.');
+  }
+
+  const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+
+  if (!aud.includes(options.clientId)) {
+    throw new Error('Проверка audience не пройдена.');
+  }
+
+  if (typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now()) {
+    throw new Error('ID token истёк.');
+  }
+
+  if (options.previousIdToken) {
+    const prevPayload = decodeJwtPayload(options.previousIdToken);
+
+    if (prevPayload) {
+      if (typeof prevPayload.sub === 'string' && payload.sub !== prevPayload.sub) {
+        throw new Error('Проверка sub не пройдена: субъект токена не совпадает с исходным.');
+      }
+
+      if (typeof prevPayload.iss === 'string' && payload.iss !== prevPayload.iss) {
+        throw new Error('Проверка issuer не пройдена: эмитент токена не совпадает с исходным.');
+      }
+
+      const prevAud = Array.isArray(prevPayload.aud) ? prevPayload.aud : [prevPayload.aud];
+      const sameAudience =
+        aud.length === prevAud.length &&
+        [...aud].sort().every((val, idx) => val === [...prevAud].sort()[idx]);
+
+      if (!sameAudience) {
+        throw new Error('Проверка audience не пройдена: аудитория токена не совпадает с исходной.');
+      }
+
+      if (
+        prevPayload.auth_time !== undefined &&
+        payload.auth_time !== undefined &&
+        payload.auth_time !== prevPayload.auth_time
+      ) {
+        throw new Error(
+          'Проверка auth_time не пройдена: время аутентификации не совпадает с исходным.'
+        );
+      }
+    }
+  }
+
+  return payload;
+}
+
 export async function completeSignIn(params: URLSearchParams): Promise<AuthSession> {
   const error = params.get('error');
 
@@ -221,29 +294,11 @@ export async function completeSignIn(params: URLSearchParams): Promise<AuthSessi
     throw new Error('IdP не вернул id_token.');
   }
 
-  const payload = decodeJwtPayload(tokens.id_token);
-
-  if (!payload) {
-    throw new Error('Не удалось декодировать id_token.');
-  }
-
-  if (payload.nonce !== transaction.nonce) {
-    throw new Error('Проверка nonce не пройдена. Начните вход заново.');
-  }
-
-  if (typeof payload.iss !== 'string' || payload.iss !== config.authority) {
-    throw new Error('Проверка issuer не пройдена.');
-  }
-
-  const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-
-  if (!aud.includes(config.clientId)) {
-    throw new Error('Проверка audience не пройдена.');
-  }
-
-  if (typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now()) {
-    throw new Error('ID token истёк.');
-  }
+  validateIdToken(tokens.id_token, {
+    authority: config.authority,
+    clientId: config.clientId,
+    nonce: transaction.nonce,
+  });
 
   return {
     accessToken: tokens.access_token,
@@ -280,6 +335,14 @@ export async function refreshSession(session: AuthSession): Promise<AuthSession>
 
   if (!tokens.access_token || typeof tokens.expires_in !== 'number') {
     throw new Error('IdP вернул неполный набор токенов.');
+  }
+
+  if (tokens.id_token) {
+    validateIdToken(tokens.id_token, {
+      authority: config.authority,
+      clientId: config.clientId,
+      previousIdToken: session.idToken,
+    });
   }
 
   return {

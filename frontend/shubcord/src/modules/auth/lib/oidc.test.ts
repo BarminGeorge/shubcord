@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { decodeJwtPayload, userFromIdToken } from './auth-storage';
-import { buildAuthScopes, buildAuthorizationUrl } from './oidc';
+import { buildAuthScopes, buildAuthorizationUrl, validateIdToken } from './oidc';
 
 function base64Url(value: string): string {
   return btoa(value).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
@@ -75,5 +75,115 @@ describe('id token parsing', () => {
 
   it('returns null for a broken token', () => {
     expect(userFromIdToken('not-a-jwt')).toBeNull();
+  });
+});
+
+describe('validateIdToken', () => {
+  const authority = 'http://auth.local';
+  const clientId = 'client-1';
+
+  it('validates a valid ID token on initial sign in', () => {
+    const idToken = tokenWithPayload({
+      iss: authority,
+      aud: clientId,
+      nonce: 'nonce-123',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      sub: 'user-1',
+    });
+
+    const payload = validateIdToken(idToken, { authority, clientId, nonce: 'nonce-123' });
+
+    expect(payload.sub).toBe('user-1');
+  });
+
+  it('rejects when nonce does not match', () => {
+    const idToken = tokenWithPayload({
+      iss: authority,
+      aud: clientId,
+      nonce: 'wrong-nonce',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+
+    expect(() =>
+      validateIdToken(idToken, { authority, clientId, nonce: 'expected-nonce' })
+    ).toThrow('Проверка nonce не пройдена');
+  });
+
+  it('rejects when issuer does not match', () => {
+    const idToken = tokenWithPayload({
+      iss: 'http://evil.com',
+      aud: clientId,
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+
+    expect(() => validateIdToken(idToken, { authority, clientId })).toThrow(
+      'Проверка issuer не пройдена'
+    );
+  });
+
+  it('rejects when audience does not include clientId', () => {
+    const idToken = tokenWithPayload({
+      iss: authority,
+      aud: 'other-client',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+
+    expect(() => validateIdToken(idToken, { authority, clientId })).toThrow(
+      'Проверка audience не пройдена'
+    );
+  });
+
+  it('rejects expired ID token', () => {
+    const idToken = tokenWithPayload({
+      iss: authority,
+      aud: clientId,
+      exp: Math.floor(Date.now() / 1000) - 10,
+    });
+
+    expect(() => validateIdToken(idToken, { authority, clientId })).toThrow('ID token истёк');
+  });
+
+  it('validates a refreshed ID token matching previous claims', () => {
+    const prevIdToken = tokenWithPayload({
+      iss: authority,
+      aud: clientId,
+      sub: 'user-1',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+
+    const newIdToken = tokenWithPayload({
+      iss: authority,
+      aud: clientId,
+      sub: 'user-1',
+      exp: Math.floor(Date.now() / 1000) + 7200,
+    });
+
+    const payload = validateIdToken(newIdToken, {
+      authority,
+      clientId,
+      previousIdToken: prevIdToken,
+    });
+
+    expect(payload.sub).toBe('user-1');
+  });
+
+  it('rejects refreshed ID token when sub changes', () => {
+    const prevIdToken = tokenWithPayload({
+      iss: authority,
+      aud: clientId,
+      sub: 'user-1',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+
+    const newIdToken = tokenWithPayload({
+      iss: authority,
+      aud: clientId,
+      sub: 'user-2',
+      exp: Math.floor(Date.now() / 1000) + 7200,
+    });
+
+    expect(() =>
+      validateIdToken(newIdToken, { authority, clientId, previousIdToken: prevIdToken })
+    ).toThrow('Проверка sub не пройдена');
   });
 });

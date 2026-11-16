@@ -43,7 +43,18 @@ if [ -n "$IDP_GH_CLIENT_ID" ] && [ -n "$IDP_GH_CLIENT_SECRET" ]; then
     github_out="$("$scripts/idp-github.sh" "$env")"
     eval "$github_out"
 else
-    echo "skip GitHub IdP: $IDP_GH_ID_VAR/$IDP_GH_SECRET_VAR not set (see docs/deploy.md)" >&2
+    echo "skip GitHub IdP setup: $IDP_GH_ID_VAR/$IDP_GH_SECRET_VAR not set (see docs/deploy.md)" >&2
+    existing_github_id="$(idp_api POST /admin/v1/idps/templates/_search '{}' 2>/dev/null \
+        | idp_python -c 'import json,sys
+try:
+    r=[p for p in json.load(sys.stdin).get("result",[]) if p.get("type")=="PROVIDER_TYPE_GITHUB"]
+    print(r[0]["id"] if r else "")
+except Exception:
+    pass' || true)"
+    if [ -n "$existing_github_id" ]; then
+        echo "using existing GitHub IdP: $existing_github_id" >&2
+        IDP_GITHUB_ID="$existing_github_id"
+    fi
 fi
 export IDP_GITHUB_ID
 

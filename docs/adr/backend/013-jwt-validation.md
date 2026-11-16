@@ -1,4 +1,4 @@
-# ADR-009: Проверка JWT в сервисах — Microsoft.AspNetCore.Authentication.JwtBearer
+# ADR-013: Проверка JWT в сервисах — Microsoft.AspNetCore.Authentication.JwtBearer
 
 ## Контекст
 

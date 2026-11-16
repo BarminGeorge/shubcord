@@ -56,7 +56,7 @@ function AuthCallback(): ReactElement {
                   {error}
                 </p>
                 <button
-                  className="gl-btn"
+                  className="gl-btn inline-flex w-full cursor-pointer items-center justify-center gap-2 px-3 pt-2 pb-[9px] whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40"
                   type="button"
                   onClick={() => {
                     navigate('/', { replace: true });
