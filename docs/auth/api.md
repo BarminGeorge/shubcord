@@ -54,7 +54,7 @@ sequenceDiagram
 
 Сплошная стрелка — запрос, пунктирная — ответ. `app` не отправляет access token в `auth` на проверку: он проверяет подпись сам по JWKS.
 
-1. SPA открывает `authorization_endpoint` — URL экрана входа IdP.
+1. SPA показывает свой экран входа и по кнопке открывает `authorization_endpoint` IdP.
 2. Передаёт параметры:
 
 | Параметр | Что значит |
@@ -62,7 +62,9 @@ sequenceDiagram
 | `client_id` | ID приложения в IdP |
 | `redirect_uri` | Куда вернуть код; должен совпадать с настройкой IdP |
 | `response_type=code` | Просим одноразовый код, а не токен |
-| `scope=openid profile` | `openid` включает OIDC, `profile` даёт имя |
+| `scope=openid profile email offline_access` | `openid` включает OIDC, `profile` даёт имя, `email` — почту, `offline_access` — refresh token |
+| `scope=urn:zitadel:iam:org:project:id:{projectId}:aud` | ZITADEL: положить ID проекта в `aud` |
+| `scope=urn:zitadel:iam:org:idp:id:{githubIdpId}` | ZITADEL: сразу перенаправить в GitHub, не показывая hosted login |
 | `state` | Случайная строка; клиент проверяет её после возврата — защита от подделки ответа |
 | `nonce` | Случайная строка; попадает в ID token — защита от повторной подстановки |
 | `code_challenge` | S256-хэш от `code_verifier` для PKCE |
@@ -86,7 +88,7 @@ GET {Auth__Authority}/.well-known/openid-configuration
 | Поле | Что это |
 |---|---|
 | `issuer` | Публичный URL IdP; должен совпасть с `iss` в JWT |
-| `authorization_endpoint` | Экран входа |
+| `authorization_endpoint` | Точка входа IdP; с reserved scope сразу ведёт к внешнему провайдеру |
 | `token_endpoint` | Обмен кода на токены |
 | `jwks_uri` | Адрес JWKS |
 
@@ -110,6 +112,7 @@ GET {Auth__Authority}/.well-known/openid-configuration
 - Официальный чарт даёт сервисы `idp-zitadel` (API, порт 8080) и `idp-zitadel-login`; наружу их публикуют HTTPRoute через общий Gateway.
 - `ExternalDomain`, `ExternalPort`, `ExternalSecure` задают публичный `Auth__Authority` и `issuer` в discovery.
 - `Auth__Audience` для ZITADEL — ID проекта; SPA запрашивает scope `urn:zitadel:iam:org:project:id:{projectId}:aud`, чтобы он попал в `aud`.
+- Scope `urn:zitadel:iam:org:idp:id:{githubIdpId}` пропускает экран выбора провайдера и сразу ведёт в GitHub. `projectId` и `githubIdpId` SPA читает из `/config.js`; если `githubIdpId` пуст, scope не добавляется и показывается hosted login.
 
 ## Claims
 

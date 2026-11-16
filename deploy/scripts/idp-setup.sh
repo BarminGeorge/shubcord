@@ -15,11 +15,17 @@ app_body="$(cat <<JSON
     "$IDP_WEB/",
     "$IDP_WEB/auth/callback",
     "http://localhost:5173/",
-    "http://localhost:5173/auth/callback"
+    "http://localhost:5173/auth/callback",
+    "http://localhost:8080/",
+    "http://localhost:8080/auth/callback",
+    "http://localhost:4173/",
+    "http://localhost:4173/auth/callback"
   ],
   "postLogoutRedirectUris": [
     "$IDP_WEB/",
-    "http://localhost:5173/"
+    "http://localhost:5173/",
+    "http://localhost:8080/",
+    "http://localhost:4173/"
   ],
   "responseTypes": ["OIDC_RESPONSE_TYPE_CODE"],
   "grantTypes": ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_REFRESH_TOKEN"],
@@ -77,6 +83,6 @@ auth:
   clientId: "$client_id"
 
 # redirect URIs: $IDP_WEB/, $IDP_WEB/auth/callback,
-#                http://localhost:5173/, http://localhost:5173/auth/callback
+#                http://localhost:5173/..., http://localhost:8080/..., http://localhost:4173/...
 EOF
 fi

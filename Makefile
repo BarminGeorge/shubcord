@@ -3,7 +3,7 @@ IDP_HOST = $(if $(filter stage,$(ENV)),auth.stage.shubcord.localhost,auth.shubco
 
 include deploy/scripts/windows-bash.sh
 
-.PHONY: up cluster deploy open logs idp down destroy
+.PHONY: up cluster deploy open logs idp down destroy sync-env
 
 up: cluster deploy
 
@@ -14,6 +14,9 @@ cluster:
 deploy:
 	deploy/scripts/secrets.sh $(ENV)
 	deploy/scripts/deploy.sh $(ENV)
+
+sync-env:
+	deploy/scripts/idp-sync-env.sh $(ENV)
 
 open:
 	kubectl -n traefik port-forward svc/traefik 8000:8000

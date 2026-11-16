@@ -77,7 +77,5 @@ if [ -z "$linked" ]; then
     echo "linked GitHub to login policy" >&2
 fi
 
-cat <<EOF
-# GitHub OAuth App callback URL:
-$callback
-EOF
+echo "GitHub OAuth App callback URL: $callback" >&2
+printf 'IDP_GITHUB_ID=%q\n' "$idp_id"

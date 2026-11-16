@@ -1,0 +1,1 @@
+window.SHUBCORD_CONFIG = window.SHUBCORD_CONFIG || {};

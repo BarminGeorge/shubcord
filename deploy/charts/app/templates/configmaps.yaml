@@ -22,4 +22,6 @@ data:
     window.SHUBCORD_CONFIG = {
       authority: "{{ $idpAuthority }}",
       clientId: "{{ .Values.auth.clientId }}",
+      projectId: "{{ .Values.auth.audience }}",
+      githubIdpId: "{{ .Values.auth.githubIdpId }}",
     };

@@ -88,4 +88,6 @@ releases:
         value: {{ env "IDP_AUDIENCE" | quote }}
       - name: auth.clientId
         value: {{ env "IDP_CLIENT_ID" | quote }}
+      - name: auth.githubIdpId
+        value: {{ env "IDP_GITHUB_ID" | quote }}
     timeout: 600

@@ -80,3 +80,65 @@ idp_api_update() {
     printf '%s\n' "$out" >&2
     return 1
 }
+
+idp_sync_frontend_env() {
+    local root="$1" authority="$2" client_id="$3" project_id="$4" github_idp_id="$5"
+    local env_file="$root/frontend/shubcord/.env"
+    local example_file="$root/frontend/shubcord/.env.example"
+
+    [ -d "$root/frontend/shubcord" ] || return 0
+
+    if command -v cygpath >/dev/null 2>&1; then
+        env_file="$(cygpath -w "$env_file" 2>/dev/null || printf '%s' "$env_file")"
+        example_file="$(cygpath -w "$example_file" 2>/dev/null || printf '%s' "$example_file")"
+    fi
+
+    idp_python -c '
+import sys, os
+
+def norm(p):
+    if len(p) >= 3 and p[0] == "/" and p[2] == "/" and p[1].isalpha():
+        return f"{p[1].upper()}:{p[2:]}"
+    return p
+
+env_path, example_path, authority, client_id, project_id, github_id = sys.argv[1:7]
+env_path = norm(env_path)
+example_path = norm(example_path)
+
+updates = {
+    "VITE_APP_AUTH_AUTHORITY": authority,
+    "VITE_APP_AUTH_CLIENT_ID": client_id,
+    "VITE_APP_AUTH_PROJECT_ID": project_id,
+    "VITE_APP_AUTH_GITHUB_IDP_ID": github_id,
+}
+
+lines = []
+if os.path.exists(env_path):
+    with open(env_path, "r", encoding="utf-8") as f:
+        lines = f.read().splitlines()
+elif os.path.exists(example_path):
+    with open(example_path, "r", encoding="utf-8") as f:
+        lines = f.read().splitlines()
+
+seen = set()
+new_lines = []
+for line in lines:
+    stripped = line.strip()
+    if stripped and not stripped.startswith("#") and "=" in stripped:
+        key = stripped.split("=", 1)[0].strip()
+        if key in updates:
+            new_lines.append(f"{key}={updates[key]}")
+            seen.add(key)
+            continue
+    new_lines.append(line)
+
+for key, val in updates.items():
+    if key not in seen:
+        new_lines.append(f"{key}={val}")
+
+with open(env_path, "w", encoding="utf-8", newline="\n") as f:
+    f.write("\n".join(new_lines) + "\n")
+' "$env_file" "$example_file" "$authority" "$client_id" "$project_id" "$github_idp_id"
+
+    echo "synced $env_file with IdP configuration"
+}
