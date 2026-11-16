@@ -13,6 +13,8 @@ flowchart LR
 
 JWT — подписанный токен; `Bearer` — схема передачи его в заголовке `Authorization`. IdP — сервер входа, который выдаёт токены. Outbox — таблица в БД, куда событие пишется вместе с бизнес-данными. RabbitMQ — брокер сообщений.
 
+Как устроены write-модель, производные read-модели и события — [models.md](models.md).
+
 ## Эндпоинты
 
 Все публичные REST-пути `app` — с префиксом `/api/v1`. Gateway маршрутизирует `/api` в `app` и **не обрезает** префикс, поэтому сервис принимает полный путь (`/api/v1/me`), а не `/me`.
@@ -36,6 +38,11 @@ JWT — подписанный токен; `Bearer` — схема переда�
 | PATCH | `/api/v1/servers/{id}/channels/{cid}/messages/{mid}` | автор | Изменить |
 | DELETE | `/api/v1/servers/{id}/channels/{cid}/messages/{mid}` | автор | Удалить |
 
+Для `POST .../messages` обязателен заголовок `Idempotency-Key` с UUID.
+Повтор с тем же ключом и телом возвращает сохранённый ответ. Тот же ключ
+с другим телом, а также параллельный запрос до завершения первого возвращают
+`message.idempotency_conflict`. Ключ действует 24 часа.
+
 ## Ошибки
 
 ```json
@@ -52,7 +59,7 @@ JWT — подписанный токен; `Bearer` — схема переда�
 | `server.membership_required` | 404 | Не участник |
 | `message.deleted` | 409 | Сообщение удалено |
 | `message.version_conflict` | 409 | Не та `expectedRevision` |
-| `message.idempotency_conflict` | 409 | Тот же ID, другой текст |
+| `message.idempotency_conflict` | 409 | Тот же `Idempotency-Key`, другой текст или запрос ещё выполняется |
 | `invite.expired` | 409 | Приглашение истекло |
 | `invite.exhausted` | 409 | Кончились использования |
 | `member.owner_cannot_leave` | 409 | Владелец не выходит |
