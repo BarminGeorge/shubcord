@@ -44,7 +44,7 @@ spec:
     matchExpressions:
       - key: app.kubernetes.io/name
         operator: In
-        values: [app, realtime, web, idp]
+        values: [app, realtime, web]
   policyTypes: [Ingress]
   ingress:
     - from:
@@ -76,21 +76,60 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: idp-from-services
+  name: zitadel-from-gateway
+  labels:
+    app.kubernetes.io/part-of: shubcord
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [zitadel, zitadel-login]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - port: 8080
+        - port: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zitadel-from-login
   labels:
     app.kubernetes.io/part-of: shubcord
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: idp
+      app.kubernetes.io/name: zitadel
   policyTypes: [Ingress]
   ingress:
     - from:
         - podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/name
-                operator: In
-                values: [app, realtime]
+            matchLabels:
+              app.kubernetes.io/name: zitadel-login
+      ports:
+        - port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: idp-actions-from-zitadel
+  labels:
+    app.kubernetes.io/part-of: shubcord
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: idp-actions
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: zitadel
       ports:
         - port: http
 ---
@@ -130,9 +169,54 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: idp
+              app.kubernetes.io/name: zitadel
       ports:
         - port: postgres
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zitadel-egress
+  labels:
+    app.kubernetes.io/part-of: shubcord
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: zitadel
+  policyTypes: [Egress]
+  egress:
+    # внешние identity providers (GitHub) и Kubernetes API для setup-джобы.
+    # Политика видит порт после DNAT: у minikube apiserver отвечает на 8443,
+    # у k3s — 6443, у облачных — 443.
+    - ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 6443
+        - protocol: TCP
+          port: 8443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: auth-to-gateway
+  labels:
+    app.kubernetes.io/part-of: shubcord
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [app, realtime]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - protocol: TCP
+          port: 8000
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

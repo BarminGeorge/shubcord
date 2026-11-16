@@ -1,0 +1,4 @@
+# POSIX-скрипты и .env должны оставаться с LF: CRLF ломает bash и значения env
+*.sh text eol=lf
+Makefile text eol=lf
+deploy/.env.example text eol=lf

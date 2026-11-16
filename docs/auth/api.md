@@ -2,7 +2,7 @@
 
 `auth` — готовый провайдер входа. Своего API мы не пишем.
 
-IdP — **ZITADEL**, разворачивается Helm-чартом. Настройки ниже привязаны к его OIDC discovery.
+IdP — **ZITADEL**, разворачивается Helm-чартом. Настройки ниже привязаны к его OIDC discovery. Устройство ZITADEL, консоль и эксплуатация — [zitadel.md](zitadel.md).
 
 ## Термины
 
@@ -98,17 +98,16 @@ GET {Auth__Authority}/.well-known/openid-configuration
 |---|---|---|
 | `Auth__Authority` | `Authority` | публичный issuer |
 | `Auth__Audience` | `Audience` | `shubcord` — плейсхолдер; для ZITADEL финальное значение — ID проекта |
-| `Auth__MetadataAddress` | `MetadataAddress` | `http://idp/.well-known/openid-configuration` |
+| `Auth__MetadataAddress` | `MetadataAddress` | `<Auth__Authority>/.well-known/openid-configuration` |
 | `Auth__RequireHttpsMetadata` | `RequireHttpsMetadata` | `false` — discovery по HTTP внутри кластера |
 
 `MetadataAddress` — это discovery, а не сам JWKS: `jwks_uri` берётся из документа. `Authority` остаётся публичным issuer'ом, `iss` в токене должен ему соответствовать.
 
-В prod *.localhost из пода так же резолвится в loopback пода, как и в stage, поэтому внешний MetadataAddress не сработает ни в одном окружении. Во всех окружениях используется MetadataAddress = http://idp/.well-known/openid-configuration и RequireHttpsMetadata=false; запросы к idp — и за discovery, и за JWKS — идут с Host внешнего домена, чтобы ZITADEL выбрал нужный инстанс. По умолчанию ZITADEL строит jwks_uri из ExternalDomain, и этот внешний адрес из пода недоступен; поэтому через Backchannel или прокси jwks_uri в discovery переписывается на http://idp/oauth/v2/keys. Между окружениями различаются только значения ExternalDomain, Auth__Authority и Auth__Audience (и производный от ExternalDomain заголовок Host).
+`*.localhost` из пода резолвится в loopback, поэтому `cluster.sh` добавляет в CoreDNS rewrite `auth.<домен>` → `traefik.traefik.svc.cluster.local`; сервис `traefik` слушает 8000. MetadataAddress остаётся публичным (`<Auth__Authority>/.well-known/openid-configuration`), запрос идёт через Gateway с Host `auth.<домен>:8000`, и ZITADEL выбирает нужный инстанс. `jwks_uri` в discovery тоже публичный, поэтому скачивается по тому же rewrite. `RequireHttpsMetadata=false` — внутри кластера HTTP. Между окружениями различаются только значения ExternalDomain, Auth__Authority и Auth__Audience.
 
 #### ZITADEL в Helm
 
-- `fullnameOverride: idp` даёт Service `idp`.
-- `service.port: 80` (targetPort 8080) — чтобы работал `http://idp/...`.
+- Официальный чарт даёт сервисы `idp-zitadel` (API, порт 8080) и `idp-zitadel-login`; наружу их публикуют HTTPRoute через общий Gateway.
 - `ExternalDomain`, `ExternalPort`, `ExternalSecure` задают публичный `Auth__Authority` и `issuer` в discovery.
 - `Auth__Audience` для ZITADEL — ID проекта; SPA запрашивает scope `urn:zitadel:iam:org:project:id:{projectId}:aud`, чтобы он попал в `aud`.
 
