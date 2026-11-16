@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import { apiCreateServer, apiGetMessages, apiGetServers, apiSendMessage } from '../lib/chat-api';
 import { formatTimeNow } from '../lib/chat-utils';
 import type {
   ChatMessage,
@@ -55,6 +56,7 @@ interface ChatStoreState {
   setTypers: (typers: string[]) => void;
   setUserName: (name: string) => void;
   addLog: (ty: LogType, who: string, x: string) => void;
+  initChat: () => Promise<void>;
 }
 
 let toastSeq = 1;
@@ -243,9 +245,10 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
     }
 
     messageSeq += 1;
+    const tempId = `m${messageSeq}`;
     const key = `${curServerId}/${curChannelId}`;
     const newMsg: ChatMessage = {
-      id: `m${messageSeq}`,
+      id: tempId,
       u: 'me',
       t: formatTimeNow(),
       x: trimmed,
@@ -255,6 +258,32 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 
     const list = [...(messages[key] ?? []), newMsg];
     set({ messages: { ...messages, [key]: list } });
+
+    if (!offline) {
+      const isGuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        curServerId
+      );
+      if (isGuid) {
+        const channelGuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          curChannelId
+        )
+          ? curChannelId
+          : undefined;
+
+        apiSendMessage(curServerId, trimmed, channelGuid)
+          .then((res) => {
+            const st = get();
+            const currentList = st.messages[key] ?? [];
+            const updated = currentList.map((m) =>
+              m.id === tempId ? { ...m, id: res.id, st: 'sent' as const } : m
+            );
+            set({ messages: { ...st.messages, [key]: updated } });
+          })
+          .catch(() => {
+            // Keep local optimistic message
+          });
+      }
+    }
   },
 
   retryMessage: (id: string): void => {
@@ -399,6 +428,58 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
       cls: 'ok',
       text: `Сервер «${trimmed}» создан. Пригласите людей кодом ${code}.`,
     });
+
+    apiCreateServer(trimmed)
+      .then((created) => {
+        const st = get();
+        const serverExists = st.servers.some((s) => s.id === sid);
+        if (!serverExists) {
+          return;
+        }
+
+        const backendServerId = created.id;
+        const backendChannelId = created.defaultChannelId ?? 'general';
+        const backendChannelName = created.defaultChannelName ?? 'общее';
+
+        const updated = st.servers.map((s) => {
+          if (s.id === sid) {
+            return {
+              ...s,
+              id: backendServerId,
+              channels: [{ id: backendChannelId, name: backendChannelName }],
+            };
+          }
+          return s;
+        });
+
+        const updatedMessages = { ...st.messages };
+        const generalMessages = updatedMessages[`${sid}/general`];
+        if (generalMessages) {
+          updatedMessages[`${backendServerId}/${backendChannelId}`] = generalMessages;
+          delete updatedMessages[`${sid}/general`];
+        }
+
+        const updatedLogs = { ...st.logs };
+        const sidLogs = updatedLogs[sid];
+        if (sidLogs) {
+          updatedLogs[backendServerId] = sidLogs;
+          delete updatedLogs[sid];
+        }
+
+        set({
+          servers: updated,
+          curServerId: st.curServerId === sid ? backendServerId : st.curServerId,
+          curChannelId:
+            st.curServerId === sid && st.curChannelId === 'general'
+              ? backendChannelId
+              : st.curChannelId,
+          messages: updatedMessages,
+          logs: updatedLogs,
+        });
+      })
+      .catch(() => {
+        // Fallback to local server state
+      });
 
     return true;
   },
@@ -592,5 +673,71 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         set({ newLogId: null });
       }
     }, 2600);
+  },
+
+  initChat: async (): Promise<void> => {
+    try {
+      const apiServers = await apiGetServers();
+      if (apiServers.length > 0) {
+        const { servers: existingServers } = get();
+        if (existingServers.length === 0) {
+          const loaded: Server[] = apiServers.map((s, index) => {
+            const channels =
+              s.channels && s.channels.length > 0
+                ? s.channels.map((c) => ({ id: c.id, name: c.name }))
+                : [
+                    {
+                      id: s.defaultChannelId ?? 'general',
+                      name: s.defaultChannelName ?? 'общее',
+                    },
+                  ];
+
+            return {
+              id: s.id,
+              name: s.name,
+              img: null,
+              code: `SVR-${s.id.slice(0, 4).toUpperCase()}`,
+              owner: 'me',
+              members: ['me'],
+              open: index === 0,
+              channels,
+            };
+          });
+
+          const firstServer = loaded[0];
+          const firstChannel = firstServer?.channels[0]?.id ?? 'general';
+
+          set({
+            servers: loaded,
+            curServerId: firstServer?.id ?? '',
+            curChannelId: firstChannel,
+          });
+
+          if (firstServer) {
+            apiGetMessages(firstServer.id, firstChannel)
+              .then((apiMsgs) => {
+                if (apiMsgs.length > 0) {
+                  const key = `${firstServer.id}/${firstChannel}`;
+                  const mappedMsgs: ChatMessage[] = apiMsgs.map((m) => ({
+                    id: m.id,
+                    u: 'me',
+                    t: new Date(m.createdAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    }),
+                    x: m.body,
+                    st: 'sent',
+                  }));
+                  const st = get();
+                  set({ messages: { ...st.messages, [key]: mappedMsgs } });
+                }
+              })
+              .catch(() => {});
+          }
+        }
+      }
+    } catch {
+      // Backend offline or error: ignore
+    }
   },
 }));

@@ -64,6 +64,11 @@ function ChatApp({ onSignOut, userName }: ChatAppProps): ReactElement {
   const openChannel = useChatStore((state) => state.openChannel);
   const setUserName = useChatStore((state) => state.setUserName);
   const addToast = useChatStore((state) => state.addToast);
+  const initChat = useChatStore((state) => state.initChat);
+
+  useEffect(() => {
+    initChat().catch(() => {});
+  }, [initChat]);
 
   useEffect(() => {
     if (userName) {

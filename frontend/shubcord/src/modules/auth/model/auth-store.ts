@@ -79,6 +79,34 @@ export function scheduleTokenRefresh(session: AuthSession): void {
 const storedSession = loadSession();
 const initialSession = hasUsableSession(storedSession) ? storedSession : null;
 
+export function createDemoSession(
+  username = 'demo_user',
+  displayName = 'Демо Пользователь'
+): AuthSession {
+  const payload = {
+    sub: '11111111-1111-1111-1111-111111111111',
+    name: displayName,
+    preferred_username: username,
+    email: `${username}@shubcord.local`,
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i] ?? 0);
+  }
+  const b64 = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const fakeToken = `eyJhbGciOiJub25lIn0.${b64}.demo`;
+  return {
+    accessToken: fakeToken,
+    idToken: fakeToken,
+    expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+  };
+}
+
+export function loginAsDemo(username = 'demo_user', displayName = 'Демо Пользователь'): void {
+  useAuthStore.getState().setSession(createDemoSession(username, displayName));
+}
+
 export const useAuthStore = create<AuthState>((set) => ({
   status: initialSession ? 'authenticated' : 'anonymous',
   session: initialSession,
