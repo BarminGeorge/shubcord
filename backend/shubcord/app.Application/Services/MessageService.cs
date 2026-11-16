@@ -2,6 +2,7 @@ using app.Application.Abstractions;
 using app.Domain.Errors;
 using app.Domain.Messages;
 using app.Domain.Repositories;
+using app.Domain.Servers;
 using FluentResults;
 
 namespace app.Application.Services;
@@ -75,8 +76,12 @@ public sealed class MessageService(
             return Result.Fail<Message>(DomainErrors.ResourceNotFound);
 
         var membership = await members.GetAsync(serverId, currentUser.UserId, cancellationToken);
+        var access = ServerAccessPolicy.EnsureCanModifyMessage(message, membership);
+        if (access.IsFailed)
+            return Result.Fail<Message>(access.Errors);
+
         var revision = message.Revision;
-        var edit = message.Edit(membership, expectedRevision, body.Trim(), timeProvider.GetUtcNow());
+        var edit = message.Edit(expectedRevision, body.Trim(), timeProvider.GetUtcNow());
         if (edit.IsFailed)
             return Result.Fail<Message>(edit.Errors);
 
@@ -104,8 +109,12 @@ public sealed class MessageService(
             return Result.Fail(DomainErrors.ResourceNotFound);
 
         var membership = await members.GetAsync(serverId, currentUser.UserId, cancellationToken);
+        var access = ServerAccessPolicy.EnsureCanModifyMessage(message, membership);
+        if (access.IsFailed)
+            return access;
+
         var wasDeleted = message.IsDeleted;
-        var delete = message.Delete(membership, expectedRevision, timeProvider.GetUtcNow());
+        var delete = message.Delete(expectedRevision, timeProvider.GetUtcNow());
         if (delete.IsFailed)
             return delete;
 

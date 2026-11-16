@@ -85,7 +85,11 @@ public sealed class ServerService(
             return Result.Fail(DomainErrors.MembershipRequired);
 
         var now = timeProvider.GetUtcNow();
-        var leave = membership.Leave(server, now);
+        var access = ServerAccessPolicy.EnsureCanLeave(server, currentUser.UserId);
+        if (access.IsFailed)
+            return access;
+
+        var leave = membership.Leave(now);
         if (leave.IsFailed)
             return leave;
 

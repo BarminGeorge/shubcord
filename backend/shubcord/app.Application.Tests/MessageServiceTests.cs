@@ -157,7 +157,7 @@ public class MessageServiceTests
     {
         var message = Message.Create(Guid.NewGuid(), _serverId, _channelId, _userId, "Original", _now);
         var membership = ServerMember.Create(_serverId, _userId, _now);
-        message.Delete(membership, 1, _now);
+        message.Delete(1, _now);
 
         A.CallTo(() => _messages.GetByIdAsync(_serverId, _channelId, message.Id, A<CancellationToken>._)).Returns(message);
         A.CallTo(() => _members.GetAsync(_serverId, _userId, A<CancellationToken>._)).Returns(membership);
