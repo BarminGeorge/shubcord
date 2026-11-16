@@ -1,7 +1,6 @@
 using app.Application.Abstractions;
 using app.Domain.Channels;
 using app.Domain.Errors;
-using app.Domain.Repositories;
 using app.Domain.Servers;
 using FluentResults;
 

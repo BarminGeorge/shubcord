@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using app.Application.Abstractions;
 using app.Domain.Errors;
 using app.Domain.Invites;
-using app.Domain.Repositories;
 using app.Domain.Servers;
 using FluentResults;
 

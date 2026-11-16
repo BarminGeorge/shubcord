@@ -2,7 +2,6 @@ using app.Application.Abstractions;
 using app.Application.Models;
 using app.Domain.Channels;
 using app.Domain.Errors;
-using app.Domain.Repositories;
 using FluentResults;
 
 namespace app.Application.Services;

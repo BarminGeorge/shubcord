@@ -2,7 +2,6 @@ using app.Application.Abstractions;
 using app.Application.Services;
 using app.Domain.Errors;
 using app.Domain.Invites;
-using app.Domain.Repositories;
 using app.Domain.Servers;
 using FakeItEasy;
 using NUnit.Framework;

@@ -1,7 +1,6 @@
 using app.Application.Abstractions;
 using app.Application.Services;
 using app.Domain.Errors;
-using app.Domain.Repositories;
 using app.Domain.UserProfiles;
 using FakeItEasy;
 using NUnit.Framework;

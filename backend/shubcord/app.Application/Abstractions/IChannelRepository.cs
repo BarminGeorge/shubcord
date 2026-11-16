@@ -1,6 +1,6 @@
 using app.Domain.Channels;
 
-namespace app.Domain.Repositories;
+namespace app.Application.Abstractions;
 
 public interface IChannelRepository
 {

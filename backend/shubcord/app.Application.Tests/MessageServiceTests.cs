@@ -3,7 +3,6 @@ using app.Application.Services;
 using app.Domain.Channels;
 using app.Domain.Errors;
 using app.Domain.Messages;
-using app.Domain.Repositories;
 using app.Domain.Servers;
 using FakeItEasy;
 using NUnit.Framework;
