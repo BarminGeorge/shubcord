@@ -44,6 +44,8 @@ spec:
           env:
             - name: PORT
               value: {{ .Values.actions.port | quote }}
+            - name: GITHUB_IDP_ID
+              value: {{ .Values.auth.githubIdpId | quote }}
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"
             - name: PYTHONUNBUFFERED

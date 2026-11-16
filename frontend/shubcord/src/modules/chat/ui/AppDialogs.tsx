@@ -10,6 +10,7 @@ function AppDialogs(): ReactElement | null {
   const messages = useChatStore((state) => state.messages);
   const closeDialog = useChatStore((state) => state.closeDialog);
   const submitCreateServer = useChatStore((state) => state.submitCreateServer);
+  const creatingServer = useChatStore((state) => state.creatingServer);
   const submitJoinServer = useChatStore((state) => state.submitJoinServer);
   const submitCreateChannel = useChatStore((state) => state.submitCreateChannel);
   const submitLeaveServer = useChatStore((state) => state.submitLeaveServer);
@@ -39,7 +40,7 @@ function AppDialogs(): ReactElement | null {
   function handleSubmit(e: FormEvent): void {
     e.preventDefault();
     if (dialog?.type === 'createServer') {
-      submitCreateServer(inputVal);
+      void submitCreateServer(inputVal);
     } else if (dialog?.type === 'join') {
       submitJoinServer(inputVal);
     } else if (dialog?.type === 'createChannel') {
@@ -124,6 +125,7 @@ function AppDialogs(): ReactElement | null {
                     placeholder="например, Курс по сетям"
                     autoComplete="off"
                     spellCheck={false}
+                    disabled={creatingServer}
                     autoFocus
                   />
                 </div>
@@ -137,8 +139,8 @@ function AppDialogs(): ReactElement | null {
                 <button type="button" className="k" data-mn="о" onClick={(): void => closeDialog()}>
                   Отмена
                 </button>
-                <button type="submit" className="k k-hot" data-mn="с">
-                  Создать
+                <button type="submit" className="k k-hot" data-mn="с" disabled={creatingServer}>
+                  {creatingServer ? 'Создаём…' : 'Создать'}
                 </button>
               </div>
             </form>

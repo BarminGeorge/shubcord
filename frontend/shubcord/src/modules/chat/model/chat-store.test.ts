@@ -1,9 +1,20 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { apiCreateServer, apiSendMessage } from '../lib/chat-api';
 import { useChatStore } from './chat-store';
+
+vi.mock('../lib/chat-api', () => ({
+  apiCreateServer: vi.fn(),
+  apiSendMessage: vi.fn(),
+}));
+
+const serverId = '11111111-2222-4333-8444-555555555555';
 
 describe('chat-store', () => {
   beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(apiCreateServer).mockImplementation(async (name) => ({ id: serverId, name }));
+    vi.mocked(apiSendMessage).mockRejectedValue(new Error('No API in unit tests'));
     useChatStore.setState({
       view: 'chat',
       servers: [],
@@ -17,6 +28,7 @@ describe('chat-store', () => {
       selectedMsgId: null,
       editingMsgId: null,
       dialog: null,
+      creatingServer: false,
       typers: [],
       toasts: [],
     });
@@ -31,15 +43,16 @@ describe('chat-store', () => {
     expect(state.view).toBe('chat');
   });
 
-  it('creates a new server with validation and activates it', () => {
+  it('validates the name and waits for the API before activating the server', async () => {
     const { submitCreateServer } = useChatStore.getState();
 
-    const shortOk = submitCreateServer('a');
+    const shortOk = await submitCreateServer('a');
     expect(shortOk).toBe(false);
     expect(useChatStore.getState().dialog?.err).toContain('от 2 до 40');
 
     const created = submitCreateServer('Курс по сетям');
-    expect(created).toBe(true);
+    expect(useChatStore.getState().curServerId).toBe('');
+    expect(await created).toBe(true);
 
     const state = useChatStore.getState();
     expect(state.servers.length).toBe(1);
@@ -48,15 +61,16 @@ describe('chat-store', () => {
     expect(server?.name).toBe('Курс по сетям');
     expect(server?.owner).toBe('me');
     expect(server?.channels[0]?.name).toBe('общее');
-    expect(state.curServerId).toBe(server?.id);
+    expect(state.curServerId).toBe(serverId);
     expect(state.curChannelId).toBe('general');
   });
 
-  it('sends and edits a message in an active channel', () => {
+  it('sends and edits a message in an active channel', async () => {
     const { submitCreateServer, sendMessage, startEdit, saveEdit } = useChatStore.getState();
-    submitCreateServer('Сервер 1');
+    await submitCreateServer('Сервер 1');
 
     sendMessage('Первое сообщение');
+    expect(apiSendMessage).toHaveBeenCalledWith(serverId, 'Первое сообщение', undefined);
     const stateAfterSend = useChatStore.getState();
     const sid = stateAfterSend.curServerId;
     const list = stateAfterSend.messages[`${sid}/general`] ?? [];
@@ -77,9 +91,9 @@ describe('chat-store', () => {
     expect(updated?.ed).toBe(true);
   });
 
-  it('deletes a message and undoes deletion', () => {
+  it('deletes a message and undoes deletion', async () => {
     const { submitCreateServer, sendMessage, deleteMessage, undoDelete } = useChatStore.getState();
-    submitCreateServer('Сервер 2');
+    await submitCreateServer('Сервер 2');
     sendMessage('Текст для удаления');
 
     const sid = useChatStore.getState().curServerId;
@@ -100,9 +114,9 @@ describe('chat-store', () => {
     expect(updated?.x).toBe('Текст для удаления');
   });
 
-  it('creates channels and switches between them', () => {
+  it('creates channels and switches between them', async () => {
     const { submitCreateServer, submitCreateChannel, openChannel } = useChatStore.getState();
-    submitCreateServer('Сервер 3');
+    await submitCreateServer('Сервер 3');
 
     const created = submitCreateChannel('лабы');
     expect(created).toBe(true);
@@ -117,9 +131,9 @@ describe('chat-store', () => {
     expect(useChatStore.getState().curChannelId).toBe('general');
   });
 
-  it('queues messages when offline and marks sent when reconnected', () => {
+  it('queues messages when offline and marks sent when reconnected', async () => {
     const { submitCreateServer, setOffline, sendMessage } = useChatStore.getState();
-    submitCreateServer('Сервер 4');
+    await submitCreateServer('Сервер 4');
 
     setOffline(true);
     sendMessage('Сообщение офлайн');
@@ -133,9 +147,9 @@ describe('chat-store', () => {
     expect(list[0]?.st).toBe('sent');
   });
 
-  it('switches to journal view and back to chat', () => {
+  it('switches to journal view and back to chat', async () => {
     const { submitCreateServer, openJournal, setView } = useChatStore.getState();
-    submitCreateServer('Сервер 5');
+    await submitCreateServer('Сервер 5');
 
     const sid = useChatStore.getState().curServerId;
     openJournal(sid);
@@ -145,9 +159,9 @@ describe('chat-store', () => {
     expect(useChatStore.getState().view).toBe('chat');
   });
 
-  it('leaves a server and returns to empty state when none left', () => {
+  it('leaves a server and returns to empty state when none left', async () => {
     const { submitCreateServer, submitLeaveServer } = useChatStore.getState();
-    submitCreateServer('Сервер для выхода');
+    await submitCreateServer('Сервер для выхода');
     expect(useChatStore.getState().servers.length).toBe(1);
 
     submitLeaveServer();

@@ -3,6 +3,7 @@
 
 .env
 .env.prod
+docker-compose.override.yml
 
 tmp/
 

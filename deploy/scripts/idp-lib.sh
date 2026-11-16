@@ -26,6 +26,16 @@ idp_github_creds() {
 }
 
 idp_init() {
+    if [ -n "${IDP_COMPOSE_PAT_FILE:-}" ]; then
+        IDP_DOMAIN=stage.shubcord.localhost
+        IDP_PORT=8000
+        IDP_AUTHORITY="http://auth.$IDP_DOMAIN:$IDP_PORT"
+        IDP_WEB="http://$IDP_DOMAIN:$IDP_PORT"
+        IDP_BASE=http://zitadel:8000
+        IDP_PAT="$(cat "$IDP_COMPOSE_PAT_FILE")"
+        return
+    fi
+
     local caller_root
     IDP_ENV="${1:?usage: idp_init <stage|prod>}"
     caller_root="$(cd "$(dirname "${BASH_SOURCE[1]:-${BASH_SOURCE[0]}}")/../.." && pwd)"

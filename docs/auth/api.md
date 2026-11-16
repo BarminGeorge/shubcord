@@ -75,6 +75,9 @@ sequenceDiagram
 5. IdP проверяет, что S256(`code_verifier`) совпадает с `code_challenge`, и выдаёт access, refresh и ID token.
 6. SPA шлёт access token в `app`; `app` проверяет подпись и claims.
 
+В `shubcord-web` включена настройка ZITADEL `idTokenUserinfoAssertion`, чтобы
+получать отображаемое имя из профиля в ID-токене.
+
 `state` и `nonce` — одноразовые значения: `state` защищает от подделки ответа, `nonce` — от повторной подстановки ID token.
 
 ### Discovery

@@ -1,4 +1,5 @@
 ENV ?= stage
+COMPOSE = docker compose --env-file deploy/.env
 IDP_HOST = $(if $(filter stage,$(ENV)),auth.stage.shubcord.localhost,auth.shubcord.localhost)
 
 include deploy/scripts/windows-bash.sh
@@ -9,13 +10,13 @@ include deploy/scripts/windows-bash.sh
 compose: compose-up
 
 compose-up:
-	docker compose up --build -d
+	$(COMPOSE) up --build -d --wait
 
 compose-down:
-	docker compose down
+	$(COMPOSE) down
 
 compose-logs:
-	docker compose logs -f
+	$(COMPOSE) logs -f
 
 docker-build:
 	docker build -t ghcr.io/barmingeorge/shubcord-app:latest -f backend/shubcord/Dockerfile .

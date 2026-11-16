@@ -76,6 +76,17 @@ describe('id token parsing', () => {
   it('returns null for a broken token', () => {
     expect(userFromIdToken('not-a-jwt')).toBeNull();
   });
+
+  it('uses the GitHub nickname when the display name is blank', () => {
+    const idToken = tokenWithPayload({
+      sub: 'user-1',
+      name: ' ',
+      nickname: 'octocat',
+      preferred_username: 'octocat@example.com',
+    });
+
+    expect(userFromIdToken(idToken)?.name).toBe('octocat');
+  });
 });
 
 describe('validateIdToken', () => {

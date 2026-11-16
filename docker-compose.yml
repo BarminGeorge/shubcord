@@ -6,8 +6,6 @@ services:
       POSTGRES_DB: shubcord
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-    ports:
-      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -22,14 +20,133 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
-    ports:
-      - "5672:5672"
-      - "15672:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
       interval: 10s
       timeout: 5s
       retries: 5
+
+  idp-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: zitadel
+      POSTGRES_USER: zitadel
+      POSTGRES_PASSWORD: ${ZITADEL_DB_PASSWORD:?Set ZITADEL_DB_PASSWORD in deploy/.env}
+    volumes:
+      - idp_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zitadel -d zitadel"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  idp-permissions:
+    image: postgres:16-alpine
+    entrypoint: ["chown", "1000:1000", "/idp-admin"]
+    volumes:
+      - idp_admin:/idp-admin
+
+  zitadel:
+    image: ghcr.io/zitadel/zitadel:v4.19.2
+    command: ["start-from-init", "--masterkeyFromEnv"]
+    environment:
+      ZITADEL_MASTERKEY: ${ZITADEL_MASTERKEY:?Set ZITADEL_MASTERKEY in deploy/.env}
+      ZITADEL_DATABASE_POSTGRES_DSN: postgresql://zitadel:${ZITADEL_DB_PASSWORD}@idp-postgres:5432/zitadel?sslmode=disable
+      ZITADEL_PORT: 8000
+      ZITADEL_EXTERNALPORT: 8000
+      ZITADEL_EXTERNALDOMAIN: auth.stage.shubcord.localhost
+      ZITADEL_EXTERNALSECURE: "false"
+      ZITADEL_TLS_ENABLED: "false"
+      # Default denylist, with one host allowed on the isolated actions network.
+      ZITADEL_HTTPCLIENT_DENYLIST: >-
+        localhost,0.0.0.0/8,100.64.0.0/10,127.0.0.0/8,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16,198.18.0.0/15,::/128,::1/128,fc00::/7,fe80::/10,
+        10.0.0.0/9,10.128.0.0/10,10.192.0.0/11,10.224.0.0/12,10.240.0.0/13,10.248.0.0/14,10.252.0.0/15,10.254.0.0/16,
+        10.255.0.0/17,10.255.128.0/18,10.255.192.0/19,10.255.224.0/20,10.255.240.0/21,10.255.248.0/22,10.255.252.0/23,
+        10.255.254.0/24,10.255.255.0/25,10.255.255.128/26,10.255.255.192/27,10.255.255.224/28,10.255.255.240/29,10.255.255.252/30,10.255.255.248/31,10.255.255.251/32
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: "false"
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_USERNAME: compose-bootstrap
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_NAME: Compose Bootstrap
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_PAT_EXPIRATIONDATE: "2099-01-01T00:00:00Z"
+      ZITADEL_FIRSTINSTANCE_PATPATH: /idp-admin/admin.pat
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD: ${ZITADEL_ADMIN_PASSWORD:?Set ZITADEL_ADMIN_PASSWORD in deploy/.env}
+    networks:
+      default:
+        aliases: [auth.stage.shubcord.localhost]
+      idp-actions:
+    volumes:
+      - idp_admin:/idp-admin
+    depends_on:
+      idp-postgres:
+        condition: service_healthy
+      idp-permissions:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/app/zitadel", "ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  idp-bootstrap:
+    build: ./deploy/scripts
+    environment:
+      GITHUB_IDP_CLIENT_ID_STAGE: ${GITHUB_IDP_CLIENT_ID_STAGE:-}
+      GITHUB_IDP_CLIENT_SECRET_STAGE: ${GITHUB_IDP_CLIENT_SECRET_STAGE:-}
+      IDP_COMPOSE_PAT_FILE: /idp-admin/admin.pat
+    volumes:
+      - idp_admin:/idp-admin:ro
+      - idp_config:/idp-config
+      - idp_login:/idp-login
+    depends_on:
+      zitadel:
+        condition: service_healthy
+      idp-actions:
+        condition: service_healthy
+
+  idp-actions:
+    image: python:3.12-alpine
+    user: "10001:10001"
+    read_only: true
+    command: ["python3", "-u", "/app/action.py"]
+    environment:
+      GITHUB_IDP_ID_FILE: /idp-config/github-idp-id
+    volumes:
+      - ./deploy/charts/app/files/idp-action.py:/app/action.py:ro
+      - idp_config:/idp-config:ro
+    networks:
+      idp-actions:
+        ipv4_address: 10.255.255.250
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  zitadel-login:
+    image: ghcr.io/zitadel/zitadel-login:v4.19.2
+    environment:
+      ZITADEL_API_URL: http://zitadel:8000
+      ZITADEL_SERVICE_USER_TOKEN_FILE: /idp-login/login.pat
+      CUSTOM_REQUEST_HEADERS: Host:auth.stage.shubcord.localhost:8000,X-Zitadel-Public-Host:auth.stage.shubcord.localhost:8000
+    volumes:
+      - idp_login:/idp-login:ro
+    depends_on:
+      idp-bootstrap:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/ui/v2/login/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
+  idp-proxy:
+    image: caddy:2-alpine
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./deploy/compose.Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      zitadel-login:
+        condition: service_healthy
 
   app:
     build:
@@ -43,13 +160,19 @@ services:
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: guest
       RabbitMq__Password: guest
+      Auth__Authority: http://auth.stage.shubcord.localhost:8000
+    entrypoint: ["sh", "-ec", "set -a; . /idp-config/auth.env; exec dotnet app.Host.dll"]
+    volumes:
+      - idp_config:/idp-config:ro
     ports:
-      - "5007:80"
+      - "127.0.0.1:5007:80"
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      idp-bootstrap:
+        condition: service_completed_successfully
 
   web:
     build:
@@ -57,9 +180,27 @@ services:
       dockerfile: frontend/shubcord/Dockerfile
     container_name: shubcord-web
     ports:
-      - "8000:80"
+      - "127.0.0.1:8080:80"
+    volumes:
+      - idp_config:/usr/share/nginx/html/runtime:ro
     depends_on:
       - app
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
 
 volumes:
   postgres_data:
+  idp_postgres_data:
+  idp_admin:
+  idp_config:
+  idp_login:
+
+networks:
+  idp-actions:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.255.255.248/29

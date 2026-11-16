@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { isAuthConfigured, startSignIn } from '../lib/oidc';
-import { loginAsDemo } from '../model/auth-store';
 import { PixelBackdrop } from './PixelBackdrop';
 import { PixelLogo } from './PixelLogo';
 import { ZitadelBadge } from './ZitadelBadge';
@@ -77,16 +76,6 @@ function AuthScreen(): ReactElement {
                 <Github className="gl-btn__icon" size={16} aria-hidden="true" />
               )}
               {pending ? 'Перенаправляем…' : 'Продолжить с GitHub'}
-            </button>
-
-            <button
-              className="gl-btn mt-2 inline-flex w-full cursor-pointer items-center justify-center gap-2 px-3 pt-2 pb-[9px] whitespace-nowrap"
-              type="button"
-              onClick={() => {
-                loginAsDemo();
-              }}
-            >
-              Войти для демонстрации
             </button>
           </div>
         </section>
