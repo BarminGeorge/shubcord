@@ -1,5 +1,5 @@
+using app.Application.Abstractions.Repositories;
 using app.Domain.Invites;
-using app.Domain.Repositories;
 using app.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 

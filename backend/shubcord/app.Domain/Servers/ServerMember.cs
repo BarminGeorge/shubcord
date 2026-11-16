@@ -21,6 +21,9 @@ public sealed class ServerMember : Entity
         JoinedAt = joinedAt;
     }
 
+    public static ServerMember Create(Guid serverId, Guid userId, DateTimeOffset now) =>
+        Create(serverId, userId, null, now);
+
     public static ServerMember Create(Guid serverId, Guid userId, string? inviteCode, DateTimeOffset now)
     {
         var member = new ServerMember(serverId, userId, now);

@@ -1,10 +1,9 @@
 using app.Application.Abstractions;
-using app.Domain.Repositories;
+using app.Application.Abstractions.Repositories;
 using app.Infrastructure.Messaging;
 using app.Infrastructure.Persistence;
 using app.Infrastructure.Persistence.ReadModels;
 using app.Infrastructure.Persistence.Repositories;
-using app.Infrastructure.Time;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,7 +27,7 @@ public static class ServiceCollectionExtensions
 
         services.AddMessaging(configuration);
 
-        services.AddSingleton<IClock, SystemClock>();
+        services.AddSingleton(TimeProvider.System);
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IUserProfileRepository, UserProfileRepository>();
         services.AddScoped<IServerRepository, ServerRepository>();

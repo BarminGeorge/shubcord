@@ -1,5 +1,5 @@
+using app.Application.Abstractions.Repositories;
 using app.Domain.Messages;
-using app.Domain.Repositories;
 using app.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,7 +21,7 @@ internal sealed class MessageRepository(AppDbContext dbContext) : IMessageReposi
     public async Task<IReadOnlyList<Message>> GetHistoryAsync(
         Guid serverId,
         Guid channelId,
-        DateTimeOffset? before,
+        (DateTimeOffset CreatedAt, Guid Id)? cursor,
         int limit,
         CancellationToken cancellationToken)
     {
@@ -32,8 +32,12 @@ internal sealed class MessageRepository(AppDbContext dbContext) : IMessageReposi
             .AsNoTracking()
             .Where(message => message.ServerId == serverId && message.ChannelId == channelId);
 
-        if (before is not null)
-            query = query.Where(message => message.CreatedAt < before);
+        if (cursor is { } c)
+        {
+            query = query.Where(message =>
+                message.CreatedAt < c.CreatedAt
+                || (message.CreatedAt == c.CreatedAt && message.Id < c.Id));
+        }
 
         return await query
             .OrderByDescending(message => message.CreatedAt)
@@ -44,5 +48,16 @@ internal sealed class MessageRepository(AppDbContext dbContext) : IMessageReposi
 
     public void Add(Message message) => dbContext.Messages.Add(message);
 
-    public void Update(Message message) => dbContext.Messages.Update(message);
+    public Task<bool> UpdateAsync(Message message, int expectedRevision, CancellationToken cancellationToken)
+    {
+        var entry = dbContext.Entry(message);
+        if (entry.State == EntityState.Detached)
+        {
+            dbContext.Messages.Attach(message);
+            entry.State = EntityState.Modified;
+        }
+
+        entry.OriginalValues[nameof(Message.Revision)] = expectedRevision;
+        return Task.FromResult(true);
+    }
 }

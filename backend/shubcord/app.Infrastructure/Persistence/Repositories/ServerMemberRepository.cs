@@ -1,4 +1,4 @@
-using app.Domain.Repositories;
+using app.Application.Abstractions.Repositories;
 using app.Domain.Servers;
 using app.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -43,6 +43,22 @@ internal sealed class ServerMemberRepository(AppDbContext dbContext) : IServerMe
             .ToListAsync(cancellationToken);
 
     public void Add(ServerMember member) => dbContext.ServerMembers.Add(member);
+
+    public async Task<(ServerMember Member, bool Inserted)> AddOrGetExistingAsync(
+        ServerMember member,
+        CancellationToken cancellationToken)
+    {
+        var existing = await dbContext.ServerMembers
+            .FirstOrDefaultAsync(
+                m => m.ServerId == member.ServerId && m.UserId == member.UserId,
+                cancellationToken);
+
+        if (existing is not null)
+            return (existing, false);
+
+        dbContext.ServerMembers.Add(member);
+        return (member, true);
+    }
 
     public void Remove(ServerMember member) => dbContext.ServerMembers.Remove(member);
 }

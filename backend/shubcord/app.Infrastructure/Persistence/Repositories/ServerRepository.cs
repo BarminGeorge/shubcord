@@ -1,4 +1,4 @@
-using app.Domain.Repositories;
+using app.Application.Abstractions.Repositories;
 using app.Domain.Servers;
 using app.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;

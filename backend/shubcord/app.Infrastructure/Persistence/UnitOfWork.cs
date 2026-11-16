@@ -1,4 +1,4 @@
-using app.Application.Abstractions;
+using app.Application.Abstractions.Repositories;
 using app.Domain.Common;
 using app.Infrastructure.Messaging;
 using MassTransit;
