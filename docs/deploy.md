@@ -187,6 +187,7 @@ helm plugin install https://github.com/databus23/helm-diff --verify=false
 ```bash
 cp deploy/.env.example deploy/.env   # GitHub OAuth App, см. «Секреты»
 make up                # minikube с Calico, Traefik, логи, секреты, выкатка stage
+make local             # то же плюс локальные образы app/web, миграции и port-forward
 make open              # localhost:8000, держит терминал
 make idp               # консоль ZITADEL: localhost:8000/ui/console
 make logs              # UI логов localhost:9428/select/vmui
@@ -194,6 +195,13 @@ make down              # остановить кластер: данные, се
 make destroy           # удалить кластер вместе с секретами и данными
 curl stage.shubcord.localhost:8000/api/test
 ```
+
+`make local` — одна команда для запуска приложения в minikube: собирает
+`shubcord-app:latest` и `shubcord-web:latest`, загружает их в кластер,
+выкатывает stage, применяет миграции при старте `app` (окружение
+`Development`) и поднимает port-forward в фоне. Приложение открывается на
+`http://stage.shubcord.localhost:8000`; `worker` и `realtime` остаются
+заглушками, как и при `make up`.
 
 `make deploy` перевыкатывает после правок чартов, `make deploy ENV=prod` выкатывает prod. Посмотреть, что изменится в кластере, без выкатки: `helmfile -f deploy/helmfile.yaml.gotmpl -e stage -l tier=app diff`.
 
