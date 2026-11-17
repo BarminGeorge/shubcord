@@ -33,7 +33,8 @@ app_body="$(cat <<JSON
   "authMethodType": "OIDC_AUTH_METHOD_TYPE_NONE",
   "version": "OIDC_VERSION_1_0",
   "devMode": true,
-  "accessTokenType": "OIDC_TOKEN_TYPE_JWT"
+  "accessTokenType": "OIDC_TOKEN_TYPE_JWT",
+  "idTokenUserinfoAssertion": true
 }
 JSON
 )"

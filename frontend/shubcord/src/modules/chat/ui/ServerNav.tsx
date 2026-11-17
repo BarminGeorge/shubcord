@@ -28,7 +28,10 @@ function ServerNav({ onSignOut }: ServerNavProps): ReactElement {
         <span className="wm grad">SHUBCORD</span>
       </div>
 
-      <nav className={`bx p-srv nav${isNavFocus ? 'is-focus' : ''}`} aria-label="Серверы и каналы">
+      <nav
+        className={`bx p-srv ${isNavFocus ? 'nav is-focus' : 'nav'}`}
+        aria-label="Серверы и каналы"
+      >
         <div className="bx-t">
           <b>серверы</b>
           <span className="r">{serverCount}</span>

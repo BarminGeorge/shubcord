@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import { apiCreateServer, apiGetMessages, apiGetServers, apiSendMessage } from '../lib/chat-api';
 import { formatTimeNow } from '../lib/chat-utils';
 import type {
   ChatMessage,
@@ -26,6 +27,7 @@ interface ChatStoreState {
   selectedMsgId: string | null;
   editingMsgId: string | null;
   dialog: DialogState | null;
+  creatingServer: boolean;
   newLogId: string | null;
   typers: string[];
   toasts: ToastItem[];
@@ -46,7 +48,7 @@ interface ChatStoreState {
   undoDelete: (id: string, text: string) => void;
   openDialog: (type: DialogType, extra?: Partial<DialogState>) => void;
   closeDialog: () => void;
-  submitCreateServer: (name: string) => boolean;
+  submitCreateServer: (name: string) => Promise<boolean>;
   submitJoinServer: (code: string) => boolean;
   submitCreateChannel: (name: string) => boolean;
   submitLeaveServer: (sid?: string) => void;
@@ -55,6 +57,7 @@ interface ChatStoreState {
   setTypers: (typers: string[]) => void;
   setUserName: (name: string) => void;
   addLog: (ty: LogType, who: string, x: string) => void;
+  initChat: () => Promise<void>;
 }
 
 let toastSeq = 1;
@@ -78,6 +81,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
   selectedMsgId: null,
   editingMsgId: null,
   dialog: null,
+  creatingServer: false,
   newLogId: null,
   typers: [],
   toasts: [],
@@ -243,9 +247,10 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
     }
 
     messageSeq += 1;
+    const tempId = `m${messageSeq}`;
     const key = `${curServerId}/${curChannelId}`;
     const newMsg: ChatMessage = {
-      id: `m${messageSeq}`,
+      id: tempId,
       u: 'me',
       t: formatTimeNow(),
       x: trimmed,
@@ -255,6 +260,32 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
 
     const list = [...(messages[key] ?? []), newMsg];
     set({ messages: { ...messages, [key]: list } });
+
+    if (!offline) {
+      const isGuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        curServerId
+      );
+      if (isGuid) {
+        const channelGuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          curChannelId
+        )
+          ? curChannelId
+          : undefined;
+
+        apiSendMessage(curServerId, trimmed, channelGuid)
+          .then((res) => {
+            const st = get();
+            const currentList = st.messages[key] ?? [];
+            const updated = currentList.map((m) =>
+              m.id === tempId ? { ...m, id: res.id, st: 'sent' as const } : m
+            );
+            set({ messages: { ...st.messages, [key]: updated } });
+          })
+          .catch(() => {
+            // Keep local optimistic message
+          });
+      }
+    }
   },
 
   retryMessage: (id: string): void => {
@@ -346,7 +377,12 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
     set({ dialog: null });
   },
 
-  submitCreateServer: (name: string): boolean => {
+  submitCreateServer: async (name: string): Promise<boolean> => {
+    const { creatingServer, dialog } = get();
+    if (creatingServer) {
+      return false;
+    }
+
     const trimmed = name.trim();
     if (trimmed.length < 2 || trimmed.length > 40) {
       set({
@@ -359,8 +395,29 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
       return false;
     }
 
+    set({ creatingServer: true });
+    let created: Awaited<ReturnType<typeof apiCreateServer>>;
+    try {
+      created = await apiCreateServer(trimmed);
+    } catch {
+      if (get().dialog === dialog) {
+        set({
+          dialog: {
+            type: 'createServer',
+            val: trimmed,
+            err: 'Не удалось создать сервер. Попробуйте ещё раз.',
+          },
+        });
+      }
+      return false;
+    } finally {
+      set({ creatingServer: false });
+    }
+
+    const sid = created.id;
+    const channelId = created.defaultChannelId ?? 'general';
+    const channelName = created.defaultChannelName ?? 'общее';
     serverSeq += 1;
-    const sid = `s${serverSeq}`;
     const prefixes = ['Q', 'W', 'T', 'Z'];
     const roots = ['NPXK', 'ARM', 'BRV'];
     const p = prefixes[serverSeq % 4] ?? 'K';
@@ -375,24 +432,24 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
       owner: 'me',
       members: ['me'],
       open: true,
-      channels: [{ id: 'general', name: 'общее' }],
+      channels: [{ id: channelId, name: channelName }],
     };
 
-    const { servers, messages, logs, addToast, addLog } = get();
+    const { servers, messages, logs, addToast, addLog, dialog: currentDialog } = get();
     const updatedServers = servers.map((s) => ({ ...s, open: false })).concat(newServer);
 
     set({
       servers: updatedServers,
       curServerId: sid,
-      curChannelId: 'general',
+      curChannelId: channelId,
       view: 'chat',
-      dialog: null,
-      messages: { ...messages, [`${sid}/general`]: [] },
+      dialog: currentDialog === dialog ? null : currentDialog,
+      messages: { ...messages, [`${sid}/${channelId}`]: [] },
       logs: { ...logs, [sid]: [] },
     });
 
     addLog('srv', 'me', `создали сервер «${trimmed}»`);
-    addLog('ch', 'me', 'создали канал #общее');
+    addLog('ch', 'me', `создали канал #${channelName}`);
 
     addToast({
       ic: '✓',
@@ -592,5 +649,71 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         set({ newLogId: null });
       }
     }, 2600);
+  },
+
+  initChat: async (): Promise<void> => {
+    try {
+      const apiServers = await apiGetServers();
+      if (apiServers.length > 0) {
+        const { servers: existingServers } = get();
+        if (existingServers.length === 0) {
+          const loaded: Server[] = apiServers.map((s, index) => {
+            const channels =
+              s.channels && s.channels.length > 0
+                ? s.channels.map((c) => ({ id: c.id, name: c.name }))
+                : [
+                    {
+                      id: s.defaultChannelId ?? 'general',
+                      name: s.defaultChannelName ?? 'общее',
+                    },
+                  ];
+
+            return {
+              id: s.id,
+              name: s.name,
+              img: null,
+              code: `SVR-${s.id.slice(0, 4).toUpperCase()}`,
+              owner: 'me',
+              members: ['me'],
+              open: index === 0,
+              channels,
+            };
+          });
+
+          const firstServer = loaded[0];
+          const firstChannel = firstServer?.channels[0]?.id ?? 'general';
+
+          set({
+            servers: loaded,
+            curServerId: firstServer?.id ?? '',
+            curChannelId: firstChannel,
+          });
+
+          if (firstServer) {
+            apiGetMessages(firstServer.id, firstChannel)
+              .then((apiMsgs) => {
+                if (apiMsgs.length > 0) {
+                  const key = `${firstServer.id}/${firstChannel}`;
+                  const mappedMsgs: ChatMessage[] = apiMsgs.map((m) => ({
+                    id: m.id,
+                    u: 'me',
+                    t: new Date(m.createdAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    }),
+                    x: m.body,
+                    st: 'sent',
+                  }));
+                  const st = get();
+                  set({ messages: { ...st.messages, [key]: mappedMsgs } });
+                }
+              })
+              .catch(() => {});
+          }
+        }
+      }
+    } catch {
+      // Backend offline or error: ignore
+    }
   },
 }));

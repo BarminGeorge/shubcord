@@ -48,7 +48,12 @@ flowchart LR
 
 Всё делает `deploy.sh` (см. [deploy.md](../deploy.md)): ставит БД и ZITADEL, заводит проект, клиента и redirect URI, подключает GitHub, затем передаёт id проекта и провайдера в приложение. Скрипты идемпотентны — повторный `make deploy` обновляет, а не дублирует.
 
-GitHub — OAuth-провайдер и не возвращает отдельные `given_name`/`family_name` (а при приватной почте — и `email`), поэтому Zitadel на первом входе просит дозаполнить профиль («Complete your data»). Сервис `idp-actions` и Actions V2 target `shubcord-github-profile` подставляют имя, фамилию (из `name`, иначе `login`), никнейм и подтверждённую почту (из `email`, fallback — `<login>@users.noreply.github.com`) в ответ `RetrieveIdentityProviderIntent`; target и execution настраивает `idp-actions.sh`. Если сервис недоступен, вход не ломается: Zitadel покажет обычную форму.
+GitHub не возвращает отдельные `given_name` и `family_name`. При первом входе
+сервис `idp-actions` заполняет недостающие поля профиля из `name` или `login` в
+ответе `RetrieveIdentityProviderIntent`. Почту и статус её подтверждения передаёт
+ZITADEL. Скрипт `idp-actions.sh` регистрирует обработчик для Helm и Docker Compose.
+Если GitHub не передал нужные данные или обработчик недоступен, ZITADEL покажет
+форму завершения регистрации.
 
 Чтобы ZITADEL не показывал свой экран выбора провайдера, SPA передаёт scope `urn:zitadel:iam:org:idp:id:{githubIdpId}`. Id провайдера уникален для инстанса, поэтому `idp-github.sh` печатает его, `deploy.sh` передаёт в Helm, а чарт кладёт в `/config.js`. Ничего в git не хардкодится.
 
@@ -75,7 +80,7 @@ kubectl -n shubcord-stage get secret zitadel -o jsonpath='{.data.admin-password}
 | Изменить redirect URI или настройки SPA-клиента | Править `idp-setup.sh` (список `redirectUris`), затем `make deploy`. Dev-адреса `http://localhost:5173/...`, `http://localhost:8080/...` и `http://localhost:4173/...` (preview) уже включены. |
 | Изменить экран входа SPA | `frontend/shubcord/src/modules/auth/ui/AuthScreen.tsx`; токены Glaze — `src/app/css/tokens.css`. |
 | Вернуть hosted login ZITADEL | Убрать `githubIdpId` из `/config.js` или scope `urn:zitadel:iam:org:idp:id:{id}` из `buildAuthScopes` в `src/modules/auth/lib/oidc.ts`. |
-| Убрать экран «Complete your data» при входе через GitHub | Сервис `idp-actions` + Actions V2 target/execution; настройка — `idp-actions.sh`, код — `deploy/charts/app/templates/actions-configmap.yaml`. |
+| Настроить заполнение профиля при входе через GitHub | Сервис `idp-actions` + Actions V2 target/execution. Настройка в `idp-actions.sh`, обработчик в [`idp-action.py`](../../deploy/charts/app/files/idp-action.py). |
 | Добавить ещё клиент/сервис | Добавить в `idp-setup.sh` или создать в консоли, если клиент не перезаписывается скриптом. |
 | Подключить другой вход (Google и т.п.) | По образцу `idp-github.sh`: `POST /admin/v1/idps/<провайдер>` + login policy. |
 | Посмотреть пользователей, сессии, ключи | Консоль: Organization → Users / Projects / Settings. |

@@ -22,6 +22,10 @@ function hasUsableSession(session: AuthSession | null): session is AuthSession {
   if (!session) {
     return false;
   }
+  if (session.accessToken.endsWith('.demo')) {
+    clearStoredSession();
+    return false;
+  }
 
   return !isExpired(session) || Boolean(session.refreshToken);
 }

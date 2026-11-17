@@ -99,7 +99,7 @@ flowchart LR
 2. `idp-setup.sh` находит или создаёт проект `shubcord` и OIDC-приложение `shubcord-web` через Management API (PAT из Secret `iam-admin-pat` создаёт чарт);
 3. если заданы `GITHUB_IDP_CLIENT_ID_<ENV>`/`GITHUB_IDP_CLIENT_SECRET_<ENV>` (`STAGE`/`PROD`), `idp-github.sh` добавляет или обновляет GitHub-провайдера и включает вход через него;
 4. передаёт id проекта (`Auth__Audience`), `clientId` и id GitHub-провайдера (`auth.githubIdpId`) в релиз `app` через переменные окружения;
-5. `idp-actions.sh` заводит Actions V2 target `shubcord-github-profile` на сервис `idp-actions` и execution для `RetrieveIdentityProviderIntent`: имя, фамилия и почта из GitHub подставляются автоматически, экран «Complete your data» не появляется.
+5. `idp-actions.sh` регистрирует Actions V2 target `shubcord-github-profile` на сервис `idp-actions` и execution для `RetrieveIdentityProviderIntent`. Сервис подставляет имя и фамилию из профиля GitHub при первой регистрации.
 
 Приложение — публичный SPA-клиент: Authorization Code + PKCE (`authMethodType` NONE), refresh token, JWT access token, `devMode` для HTTP-редиректов. Redirect URI — адрес SPA (`http://<домен окружения>:8000`), а не IdP: `http://<домен окружения>:8000/`, `http://<домен окружения>:8000/auth/callback`, `http://localhost:5173/...`, `http://localhost:8080/...` и `http://localhost:4173/...` (preview).
 
@@ -149,6 +149,34 @@ flowchart LR
 
 ## Локальный запуск
 
+### Docker Compose для `preview-1`
+
+Заполните один `deploy/.env` по шаблону `deploy/.env.example`. Для входа через
+GitHub нужны значения `GITHUB_IDP_CLIENT_ID_STAGE` и `GITHUB_IDP_CLIENT_SECRET_STAGE`.
+Callback GitHub OAuth App — `http://auth.stage.shubcord.localhost:8000/idps/callback`.
+Для `ZITADEL_MASTERKEY` используйте `openssl rand -hex 16`, для
+`ZITADEL_DB_PASSWORD` — `openssl rand -hex 16`, для `ZITADEL_ADMIN_PASSWORD` —
+случайный пароль с верхним и нижним регистром, цифрой и спецсимволом.
+
+```bash
+docker compose --env-file deploy/.env up --build -d --wait
+```
+
+Эту же команду запускает `make compose`. Откройте [Shubcord](http://localhost:8080).
+Compose настраивает ZITADEL Login V2, получает публичные настройки SPA из ZITADEL
+и отдаёт их через `/config.js`. Значения `VITE_APP_AUTH_*` из старого локального
+файла для Compose не нужны. Запросы `/api` идут через тот же адрес, что и SPA.
+Compose запускает `idp-actions` для заполнения профиля GitHub. Обработчик
+доступен ZITADEL по внутренней сети Compose.
+
+Если DNS VPN возвращает ZITADEL адреса из `198.18.0.0/15` для `github.com` и
+`api.github.com`, можно создать локальный `docker-compose.override.yml` рядом
+с `docker-compose.yml`. Укажите актуальные публичные IPv4-адреса этих доменов
+из DNS-over-HTTPS в `services.zitadel.extra_hosts` и повторите команду запуска.
+Compose подхватит файл автоматически. Обновите записи при смене адресов.
+
+### Minikube
+
 Нужны `helmfile` v1 и плагин `helm-diff` (для `helmfile diff`):
 
 ```bash
@@ -159,6 +187,7 @@ helm plugin install https://github.com/databus23/helm-diff --verify=false
 ```bash
 cp deploy/.env.example deploy/.env   # GitHub OAuth App, см. «Секреты»
 make up                # minikube с Calico, Traefik, логи, секреты, выкатка stage
+make local             # то же плюс локальные образы app/web, миграции и port-forward
 make open              # localhost:8000, держит терминал
 make idp               # консоль ZITADEL: localhost:8000/ui/console
 make logs              # UI логов localhost:9428/select/vmui
@@ -166,6 +195,13 @@ make down              # остановить кластер: данные, се
 make destroy           # удалить кластер вместе с секретами и данными
 curl stage.shubcord.localhost:8000/api/test
 ```
+
+`make local` — одна команда для запуска приложения в minikube: собирает
+`shubcord-app:latest` и `shubcord-web:latest`, загружает их в кластер,
+выкатывает stage, применяет миграции при старте `app` (окружение
+`Development`) и поднимает port-forward в фоне. Приложение открывается на
+`http://stage.shubcord.localhost:8000`; `worker` и `realtime` остаются
+заглушками, как и при `make up`.
 
 `make deploy` перевыкатывает после правок чартов, `make deploy ENV=prod` выкатывает prod. Посмотреть, что изменится в кластере, без выкатки: `helmfile -f deploy/helmfile.yaml.gotmpl -e stage -l tier=app diff`.
 

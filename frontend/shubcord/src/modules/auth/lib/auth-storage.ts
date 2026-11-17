@@ -77,8 +77,9 @@ export function userFromIdToken(idToken?: string): AuthUser | null {
   }
 
   const name =
-    (typeof payload.name === 'string' && payload.name) ||
-    (typeof payload.preferred_username === 'string' && payload.preferred_username) ||
+    (typeof payload.name === 'string' && payload.name.trim()) ||
+    (typeof payload.nickname === 'string' && payload.nickname.trim()) ||
+    (typeof payload.preferred_username === 'string' && payload.preferred_username.trim()) ||
     'Пользователь';
 
   return {
