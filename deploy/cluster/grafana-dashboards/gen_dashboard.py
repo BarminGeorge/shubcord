@@ -5,6 +5,7 @@ import sys
 OUT = pathlib.Path(__file__).resolve().parent / "shubcord.json"
 
 DS = {"type": "prometheus", "uid": "$datasource"}
+IDP = "idp-zitadel(?:-login)?"
 
 
 def thresholds(*steps, unit=None, base="green", line=True, decimals=None):
@@ -90,7 +91,7 @@ row("SLO и SLA за 30 дней (HTTP через Traefik)")
 
 panel("Доля запросов без 5xx: SLO 99,5%, SLA 99%", [
     (f"1 - {http_error_ratio('app', '30d')}", "{{namespace}} app"),
-    (f"1 - {http_error_ratio('idp', '30d')}", "{{namespace}} idp"),
+    (f"1 - {http_error_ratio(IDP, '30d')}", "{{namespace}} idp"),
 ], ptype="stat", h=6,
    fieldConfig=thresholds((0.99, "orange"), (0.995, "green"), base="red",
                           unit="percentunit", line=False, decimals=2),
@@ -98,7 +99,7 @@ panel("Доля запросов без 5xx: SLO 99,5%, SLA 99%", [
 
 panel("Доля запросов быстрее 500 мс: SLO 95%", [
     (http_fast_ratio("app", "30d"), "{{namespace}} app"),
-    (http_fast_ratio("idp", "30d"), "{{namespace}} idp"),
+    (http_fast_ratio(IDP, "30d"), "{{namespace}} idp"),
 ], ptype="stat", h=6,
    fieldConfig=thresholds((0.95, "green"), base="red", unit="percentunit", line=False, decimals=2),
    desc="Зелёный: SLO соблюдается. SLA для времени ответа нет. Окно 30 дней; пока история метрик короче, доля считается по всей имеющейся истории.")
@@ -107,12 +108,12 @@ row("HTTP: app и IdP (Traefik)")
 
 panel("Запросы в секунду", [
     (by_ns(traefik("rate", "traefik_router_requests_total", "app", "5m")), "{{namespace}} app"),
-    (by_ns(traefik("rate", "traefik_router_requests_total", "idp", "5m")), "{{namespace}} idp"),
+    (by_ns(traefik("rate", "traefik_router_requests_total", IDP, "5m")), "{{namespace}} idp"),
 ], fieldConfig={"unit": "reqps"})
 
 panel("Доля ответов 5xx за 5 минут: SLO 0,5%, SLA 1%", [
     (http_error_ratio("app", "5m"), "{{namespace}} app"),
-    (http_error_ratio("idp", "5m"), "{{namespace}} idp"),
+    (http_error_ratio(IDP, "5m"), "{{namespace}} idp"),
 ], fieldConfig=thresholds((0.005, "orange"), (0.01, "red"), unit="percentunit"),
    desc="Оранжевая линия: граница SLO. Красная: граница SLA.")
 
@@ -120,7 +121,7 @@ panel("Время ответа, p95: SLO 95% быстрее 500 мс", [
     ("histogram_quantile(0.95, sum by (namespace, le) ("
      + traefik("rate", "traefik_router_request_duration_seconds_bucket", "app", "5m") + "))", "{{namespace}} app"),
     ("histogram_quantile(0.95, sum by (namespace, le) ("
-     + traefik("rate", "traefik_router_request_duration_seconds_bucket", "idp", "5m") + "))", "{{namespace}} idp"),
+     + traefik("rate", "traefik_router_request_duration_seconds_bucket", IDP, "5m") + "))", "{{namespace}} idp"),
 ], fieldConfig=thresholds((0.5, "red"), unit="s"),
    desc="Красная линия: граница SLO. p95 ниже неё значит, что 95% запросов быстрее 500 мс.")
 

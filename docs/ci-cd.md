@@ -136,16 +136,16 @@ flowchart LR
 
 CRD Gateway API и Traefik ставятся один раз на кластер (ADR-004), не в CD: CRD из релиза `kubernetes-sigs/gateway-api`, Traefik Helm-чартом. Скрипт `deploy/scripts/cluster.sh`: CRD и релизы helmfile с меткой `tier: cluster`, среди них сбор логов ([logging.md](logging.md)). Для этого отдельный workflow с ручным запуском. Без них CD упадёт на `HTTPRoute`.
 
-В каждом namespace свой IdP со своей БД. Настройки IdP (клиенты, redirect URI) должны храниться в репозитории, а не в админке. Способ применения зависит от выбранного IdP.
+В каждом namespace свой IdP со своей БД. Настройки IdP (клиенты, redirect URI) должны храниться в репозитории, а не в админке. Для ZITADEL (ADR-007) применяем их через Terraform-провайдер или Management API из CI.
 
-Конфиг `web` (адрес IdP, client id) не вшивается при сборке: образ один на stage и prod. Nginx отдаёт его файлом `config.js` из ConfigMap, адрес IdP собирается из домена окружения.
+Конфиг `web` (адрес IdP, client id, project id, id GitHub-провайдера) не вшивается при сборке: образ один на stage и prod. Nginx отдаёт его файлом `config.js` из ConfigMap, значения собираются из домена окружения и живого IdP.
 
 ## Секреты
 
 | Где | Что |
 |---|---|
 | GitHub Secrets | `KUBECONFIG`, PAT для чистки образов: фильтр по тегам не работает со встроенным `GITHUB_TOKEN` |
-| K8s Secrets | пароли БД, БД IdP и RabbitMQ, `InternalApi__Key`, учётка админа IdP, `imagePullSecret` для ghcr |
+| K8s Secrets | пароли БД, БД IdP и RabbitMQ, `InternalApi__Key`, masterkey ZITADEL, учётка админа IdP, `imagePullSecret` для ghcr |
 
 Общего ключа JWT нет: сервисы проверяют токен по публичным ключам IdP (JWKS). `Auth__Authority`, `Auth__Audience`, `Auth__MetadataAddress`, `Auth__RequireHttpsMetadata` в env сервисов из ConfigMap `auth`, не секреты.
 
@@ -156,4 +156,4 @@ CRD Gateway API и Traefik ставятся один раз на кластер 
 ## Открытые вопросы
 
 - Куда деплоим?
-- Как применять настройки IdP из репозитория: зависит от выбора IdP (ADR-003).
+- Как применять настройки ZITADEL из репозитория: Terraform-провайдер vs Management API (ADR-007).

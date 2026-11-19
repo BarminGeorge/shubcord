@@ -1,0 +1,83 @@
+/*
+  Shubcord · тема «Глазурь» (Terminal UI)
+  ---------------------------------------
+  Единственный источник цветов, шрифтов, размеров и времени анимаций темы.
+  Подключение: <html data-theme="glaze">. Режим один — тёмный.
+  Прототип темы и правила — design/glaze/.
+*/
+
+@import url('https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Press+Start+2P&display=swap');
+
+[data-theme='glaze'] {
+  /* --- шрифты --- */
+  --gl-font-mono:
+    'JetBrains Mono', 'Geist Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+  --gl-font-hero: 'JetBrains Mono', 'Geist Mono', ui-monospace, monospace;
+  --gl-font-pixel: 'Press Start 2P', 'Geist Mono', ui-monospace, monospace;
+
+  /* --- шкала текста --- */
+  --gl-text-xs: 11.5px;
+  --gl-text-sm: 12.5px;
+  --gl-text-base: 13px;
+  --gl-text-md: 14px;
+  --gl-text-lg: 16px;
+  --gl-text-pixel: 24px;
+  --gl-text-pixel-lg: 40px;
+  --gl-text-pixel-xl: 64px;
+  --gl-leading: 1.6;
+  --gl-measure: 72ch;
+
+  /* --- отступы (кратны 4) --- */
+  --gl-s-1: 4px;
+  --gl-s-2: 8px;
+  --gl-s-3: 12px;
+  --gl-s-4: 16px;
+  --gl-s-5: 20px;
+  --gl-s-6: 24px;
+  --gl-s-8: 32px;
+
+  /* --- скругления --- */
+  --gl-r-box: 12px;
+  --gl-r-ctl: 6px;
+  --gl-r-av: 8px;
+  --gl-r-dot: 3px;
+
+  /* --- движение --- */
+  --gl-t-fast: 120ms;
+  --gl-t-flash: 400ms;
+  --gl-blink: 1060ms;
+  --gl-scramble: 70ms;
+  --gl-spin: 80ms;
+  --gl-pour: 360ms;
+
+  /* --- цвета --- */
+  --gl-bg-deep: #0b0b12;
+  --gl-bg: #111119;
+  --gl-panel: #171724;
+  --gl-raise: #21213a;
+  --gl-line: #2a2a40;
+  --gl-line-strong: #3e3e5c;
+  --gl-ink: #ecebf6;
+  --gl-ink-2: #aba9c6;
+  --gl-ink-3: #76749a;
+  --gl-accent: #7381ff;
+  --gl-hot: #ff7eb3;
+  --gl-on-accent: #0d0e24;
+  --gl-mention: #ffe08a;
+  --gl-ok: #7ee0a1;
+  --gl-err: #ff6b7d;
+  --gl-scrim: rgb(9 9 14 / 0.72);
+
+  /* цвета авторов: выдаются по хешу id пользователя */
+  --gl-user-1: #7381ff;
+  --gl-user-2: #ff7eb3;
+  --gl-user-3: #7ee0a1;
+  --gl-user-4: #ffe08a;
+  --gl-user-5: #6fd6e8;
+  --gl-user-6: #ffa36b;
+
+  --gl-grad: linear-gradient(90deg, var(--gl-accent), var(--gl-hot));
+  --gl-glaze-a: var(--gl-accent);
+  --gl-glaze-b: var(--gl-hot);
+  color-scheme: dark;
+}

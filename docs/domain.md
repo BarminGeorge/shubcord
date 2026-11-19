@@ -17,7 +17,7 @@
 | Приглашение | Код, по которому пользователь вступает на сервер |
 | Tombstone | Удалённое сообщение: строка остаётся, а текст стирается |
 | Revision | Номер версии сообщения. Растёт на 1 при каждом изменении |
-| Ключ идемпотентности | ID, который клиент присваивает сообщению при отправке. При сетевом повторе клиент шлёт тот же ключ, и дубль не создаётся |
+| Ключ идемпотентности | Заголовок `Idempotency-Key`, который клиент присылает при отправке сообщения. При сетевом повторе клиент шлёт тот же ключ, и дубль не создаётся. Обрабатывается API до вызова домена и в `Message` не хранится |
 | Доменное событие | Запись о том, что произошло успешное изменение, например `MessageCreated` |
 
 ## 3. Сущности
@@ -41,7 +41,7 @@ erDiagram
 | `Server` | `Id`, `OwnerId`, `Name`, `CreatedAt` |
 | `ServerMember` | `ServerId`, `UserId`, `JoinedAt`. Ключ — пара `(ServerId, UserId)` |
 | `Channel` | `Id`, `ServerId`, `Name`, `CreatedBy`, `CreatedAt` |
-| `Message` | `Id`, `ServerId`, `ChannelId`, `AuthorId`, `IdempotencyKey`, `Body?`, `CreatedAt`, `EditedAt?`, `DeletedAt?`, `Revision` |
+| `Message` | `Id`, `ServerId`, `ChannelId`, `AuthorId`, `Body?`, `CreatedAt`, `EditedAt?`, `DeletedAt?`, `Revision` |
 | `Invite` | `Id`, `ServerId`, `CreatedBy`, `Code`, `CreatedAt`, `ExpiresAt` |
 
 `?` означает, что поле может быть `null`. Остальные поля обязательны. Время хранится в UTC.
@@ -90,7 +90,7 @@ erDiagram
 
 - Владелец сервера **не может** изменять и удалять чужие сообщения.
 - Срок редактирования не ограничен.
-- `AuthorId`, `ServerId`, `ChannelId`, `IdempotencyKey` и `CreatedAt` после создания не меняются.
+- `AuthorId`, `ServerId`, `ChannelId` и `CreatedAt` после создания не меняются.
 - Удалённое сообщение остаётся как tombstone, у всех вместо текста показывается «сообщение удалено».
 
 ### Invite
@@ -134,13 +134,18 @@ erDiagram
 
 ### Повторная отправка сообщения
 
-Сообщение однозначно определяет ключ `(ChannelId, AuthorId, IdempotencyKey)`.
+Повторную отправку отсекает API-слой до вызова Domain: `POST .../messages`
+требует заголовок `Idempotency-Key` с UUID. `IdempotentAPI` хранит в PostgreSQL
+ответ на запрос вместе с хешем метода, пути и тела; ключ живёт 24 часа.
+Одновременные запросы с одним ключом сериализуются блокировкой PostgreSQL.
 
-1. Если сообщения с таким ключом ещё нет, оно создаётся.
-2. Если есть и текст совпадает, возвращается уже созданное сообщение без нового события.
-3. Если есть, но текст другой, возвращается ошибка `message.idempotency_conflict`.
+1. Первый запрос создаёт сообщение и событие `MessageCreated`.
+2. Повтор с тем же ключом и тем же телом возвращает сохранённый ответ, не создавая сообщение и событие.
+3. Тот же ключ с другим телом возвращает ошибку `message.idempotency_conflict`.
+4. Пока первый запрос выполняется, параллельный запрос с тем же ключом получает `409`.
 
-Повтор отправки не восстанавливает удалённое сообщение.
+Повтор не восстанавливает удалённое сообщение: в БД оно остаётся tombstone,
+хотя повторный запрос может получить закэшированный ответ отправки.
 
 ## 7. События
 
@@ -149,7 +154,7 @@ erDiagram
 | `ServerCreated` | Создан сервер | Worker (журнал) |
 | `ChannelCreated` | Создан канал | Worker (журнал), Realtime |
 | `InviteCreated` | Создано приглашение | Worker (журнал) |
-| `MemberJoined` | Пользователь вступил | Worker (журнал), Realtime |
+| `MemberJoined` | Пользователь вступил по коду приглашения или без него | Worker (журнал), Realtime |
 | `MemberLeft` | Пользователь вышел | Worker (журнал), Realtime |
 | `MessageCreated` | Отправлено сообщение | Worker (счётчики), Realtime |
 | `MessageEdited` | Изменено сообщение | Worker (журнал), Realtime |
@@ -158,6 +163,8 @@ erDiagram
 - В каждом событии есть `ActorId` (кто сделал) и `OccurredAt` (когда). События сообщений содержат текущее состояние сообщения, включая `Revision`.
 - Тексты сообщений в журнал не попадают.
 - События могут прийти повторно или не по порядку. Получатель применяет событие сообщения, только если его `Revision` больше уже известной.
+
+Как события связаны с write-моделью и read-моделями — [app: модели данных и события](models.md).
 
 ## 8. Сервисы без доменной модели
 
@@ -182,6 +189,8 @@ Realtime не владеет бизнес-данными: он доставля�
 | Доступ | `server.membership_required`, `server.owner_required`, `message.not_author` |
 | Состояние | `message.deleted`, `member.owner_cannot_leave`, `channel.name_taken` |
 | Приглашение | `invite.not_found`, `invite.expired` |
-| Повторы | `message.version_conflict`, `message.idempotency_conflict` |
+| Повторы | `message.version_conflict` |
 
-Domain возвращает только код ошибки.
+Domain возвращает только код ошибки. `message.idempotency_conflict` — код
+API-слоя: его возвращает обработка `Idempotency-Key`, а не Domain
+(см. [API app](app/api.md)).

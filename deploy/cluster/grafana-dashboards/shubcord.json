@@ -61,7 +61,7 @@
           }
         },
         {
-          "expr": "1 - (sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-gw-.*\",code=~\"5..\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\")) or sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-gw-.*\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\")) * 0) / sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-gw-.*\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\"))",
+          "expr": "1 - (sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-zitadel(?:-login)?-gw-.*\",code=~\"5..\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-zitadel(?:-login)?-gw-.*\")) or sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-zitadel(?:-login)?-gw-.*\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-zitadel(?:-login)?-gw-.*\")) * 0) / sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-zitadel(?:-login)?-gw-.*\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-zitadel(?:-login)?-gw-.*\"))",
           "legendFormat": "{{namespace}} idp",
           "refId": "B",
           "datasource": {
@@ -133,7 +133,7 @@
           }
         },
         {
-          "expr": "sum by (namespace) (label_replace(increase(traefik_router_request_duration_seconds_bucket{router=~\"httproute-.+-idp-gw-.*\",le=\"0.5\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\")) / sum by (namespace) (label_replace(increase(traefik_router_request_duration_seconds_count{router=~\"httproute-.+-idp-gw-.*\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\"))",
+          "expr": "sum by (namespace) (label_replace(increase(traefik_router_request_duration_seconds_bucket{router=~\"httproute-.+-idp-zitadel(?:-login)?-gw-.*\",le=\"0.5\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-zitadel(?:-login)?-gw-.*\")) / sum by (namespace) (label_replace(increase(traefik_router_request_duration_seconds_count{router=~\"httproute-.+-idp-zitadel(?:-login)?-gw-.*\"}[30d]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-zitadel(?:-login)?-gw-.*\"))",
           "legendFormat": "{{namespace}} idp",
           "refId": "B",
           "datasource": {
@@ -213,7 +213,7 @@
           }
         },
         {
-          "expr": "sum by (namespace) (label_replace(rate(traefik_router_requests_total{router=~\"httproute-.+-idp-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\"))",
+          "expr": "sum by (namespace) (label_replace(rate(traefik_router_requests_total{router=~\"httproute-.+-idp-zitadel(?:-login)?-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-zitadel(?:-login)?-gw-.*\"))",
           "legendFormat": "{{namespace}} idp",
           "refId": "B",
           "datasource": {
@@ -255,7 +255,7 @@
           }
         },
         {
-          "expr": "(sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-gw-.*\",code=~\"5..\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\")) or sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\")) * 0) / sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\"))",
+          "expr": "(sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-zitadel(?:-login)?-gw-.*\",code=~\"5..\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-zitadel(?:-login)?-gw-.*\")) or sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-zitadel(?:-login)?-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-zitadel(?:-login)?-gw-.*\")) * 0) / sum by (namespace) (label_replace(increase(traefik_router_requests_total{router=~\"httproute-.+-idp-zitadel(?:-login)?-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-zitadel(?:-login)?-gw-.*\"))",
           "legendFormat": "{{namespace}} idp",
           "refId": "B",
           "datasource": {
@@ -319,7 +319,7 @@
           }
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (namespace, le) (label_replace(rate(traefik_router_request_duration_seconds_bucket{router=~\"httproute-.+-idp-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-gw-.*\")))",
+          "expr": "histogram_quantile(0.95, sum by (namespace, le) (label_replace(rate(traefik_router_request_duration_seconds_bucket{router=~\"httproute-.+-idp-zitadel(?:-login)?-gw-.*\"}[5m]), \"namespace\", \"$1\", \"router\", \"httproute-(.+)-idp-zitadel(?:-login)?-gw-.*\")))",
           "legendFormat": "{{namespace}} idp",
           "refId": "B",
           "datasource": {

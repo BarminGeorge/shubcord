@@ -1,23 +1,21 @@
 import type { ReactElement } from 'react';
-import { createBrowserRouter, RouterProvider } from 'react-router';
+import { Navigate, RouterProvider, createBrowserRouter } from 'react-router';
+
+import { CallbackPage, HomePage } from '~modules/auth';
 
 const router = createBrowserRouter([
   {
     path: '/',
-    element: <div>Welcome to your app!</div>,
+    element: <HomePage />,
   },
-  // Add more routes here, for example:
-  // {
-  //   path: '/about',
-  //   element: <AboutPage />,
-  //   loader: aboutLoader,
-  // },
-  // {
-  //   path: '/users/:id',
-  //   element: <UserPage />,
-  //   loader: userLoader,
-  //   action: userAction,
-  // },
+  {
+    path: '/auth/callback',
+    element: <CallbackPage />,
+  },
+  {
+    path: '*',
+    element: <Navigate to="/" replace />,
+  },
 ]);
 
 function RoutesProvider(): ReactElement {

@@ -1,0 +1,12 @@
+{{- if .Values.actions.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: idp-actions
+  labels:
+    app.kubernetes.io/name: idp-actions
+    app.kubernetes.io/part-of: shubcord
+data:
+  action.py: |
+    {{- .Files.Get "files/idp-action.py" | nindent 4 }}
+{{- end }}

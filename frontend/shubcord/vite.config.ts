@@ -44,6 +44,12 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 8080,
       host: '0.0.0.0',
+      proxy: {
+        '/api': {
+          target: process.env.VITE_APP_API_URL || 'http://localhost:5007',
+          changeOrigin: true,
+        },
+      },
     },
   };
 });
