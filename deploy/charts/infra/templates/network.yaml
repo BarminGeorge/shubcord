@@ -150,7 +150,7 @@ spec:
             matchExpressions:
               - key: app.kubernetes.io/name
                 operator: In
-                values: [app, worker, migrate]
+                values: [app, worker, migrate, postgres-exporter]
       ports:
         - port: postgres
 ---
@@ -168,8 +168,10 @@ spec:
   ingress:
     - from:
         - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: zitadel
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [zitadel, idp-postgres-exporter]
       ports:
         - port: postgres
 ---
@@ -238,3 +240,25 @@ spec:
                 values: [app, worker, realtime]
       ports:
         - port: amqp
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: from-monitoring
+  labels:
+    app.kubernetes.io/part-of: shubcord
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [postgres-exporter, idp-postgres-exporter, rabbitmq, app, worker, realtime]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - port: metrics
+        - port: 9464

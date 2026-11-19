@@ -1,5 +1,8 @@
 storage: 1Gi
 
+rabbitmq:
+  memoryLimitMi: 512
+
 databases:
   postgres:
     name: shubcord
