@@ -59,10 +59,13 @@ spec:
             - configMapRef:
                 name: auth
           {{- end }}
-          {{- with $svc.env }}
+          {{- if or $svc.env $svc.tracing }}
           env:
-            {{- range . }}
+            {{- range $svc.env }}
             {{- include (print "app.env." .) $ | trim | nindent 12 }}
+            {{- end }}
+            {{- if $svc.tracing }}
+            {{- include "app.env.tracing" (list $ $name) | trim | nindent 12 }}
             {{- end }}
           {{- end }}
           startupProbe:

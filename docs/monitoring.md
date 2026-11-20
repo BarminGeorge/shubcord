@@ -1,6 +1,6 @@
 # Мониторинг
 
-Сбор метрик: [ADR-012](adr/infra/012-metrics.md). Что и зачем собираем: [metrics.md](metrics.md). Деплой в целом: [deploy.md](deploy.md).
+Сбор метрик: [ADR-012](adr/infra/012-metrics.md). Что и зачем собираем: [metrics.md](metrics.md). Трассировки: [tracing.md](tracing.md). Деплой в целом: [deploy.md](deploy.md).
 
 ## Как устроено
 

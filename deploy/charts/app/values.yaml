@@ -20,19 +20,27 @@ actions:
   image: python:3.12-alpine
   port: 8090
 
+tracing:
+  # без /v1/traces: SDK дописывает путь сигнала сам
+  endpoint: http://victoria-traces.monitoring:10428/insert/opentelemetry
+  sampleRatio: "1.0"
+
 services:
   app:
     replicas: 1
     service: true
     auth: true
+    tracing: true
     env: [aspnet, postgres, rabbitmq, internalApi]
   worker:
     replicas: 1
+    tracing: true
     env: [aspnet, postgres, rabbitmq]
   realtime:
     replicas: 1
     service: true
     auth: true
+    tracing: true
     strategy: Recreate
     env: [aspnet, rabbitmq, appUrl, internalApi]
   web:

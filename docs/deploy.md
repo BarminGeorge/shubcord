@@ -187,6 +187,8 @@ make local             # то же плюс локальные образы app/
 make open              # localhost:8000, держит терминал
 make idp               # консоль ZITADEL: localhost:8000/ui/console
 make logs              # UI логов localhost:9428/select/vmui
+make traces            # UI трассировок localhost:10428/select/vmui
+make traces-check      # тестовые трассы из stage, падает, если не дошли
 make down              # остановить кластер: данные, секреты и кэш образов сохраняются
 make destroy           # удалить кластер вместе с секретами и данными
 curl stage.shubcord.localhost:8000/api/test
