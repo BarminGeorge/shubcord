@@ -16,6 +16,10 @@ public static class DomainErrors
     public static readonly DomainError InviteCodeGenerationFailed = new("invite.code_generation_failed", "Не удалось сгенерировать код приглашения", DomainErrorKind.Unknown);
 
     public static readonly DomainError MessageVersionConflict = new("message.version_conflict", "Сообщение уже изменили", DomainErrorKind.VersionConflict);
+    public static readonly DomainError InvalidCursor = new("validation_error", "Некорректный cursor", DomainErrorKind.Validation);
+    public static readonly DomainError ServerNameInvalid = new("validation_error", "Название сервера должно быть от 1 до 100 символов", DomainErrorKind.Validation);
+    public static readonly DomainError ChannelNameInvalid = new("validation_error", "Название канала должно быть от 1 до 100 символов", DomainErrorKind.Validation);
+    public static readonly DomainError MessageBodyInvalid = new("validation_error", "Текст сообщения не может быть пустым", DomainErrorKind.Validation);
 
     public static readonly DomainError ResourceNotFound = new("resource.not_found", "Ресурс не найден", DomainErrorKind.NotFound);
 }

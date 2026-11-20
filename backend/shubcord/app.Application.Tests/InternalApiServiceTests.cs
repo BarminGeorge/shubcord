@@ -1,9 +1,9 @@
+using app.Application.Models;
 using app.Application.Services;
 using app.Domain.Channels;
 using app.Domain.Errors;
 using app.Application.Abstractions;
-using app.Application.Abstractions.Repositories;
-using app.Application.Abstractions.Services;
+using app.Application.Abstractions.Repositories.Write;
 using app.Domain.Servers;
 using app.Domain.UserProfiles;
 using FakeItEasy;
@@ -64,14 +64,28 @@ public class InternalApiServiceTests
     public async Task GetMemberStatusAsync_ReturnsCorrectFlags()
     {
         var server = Server.Create(_serverId, _userId, "Server", Guid.NewGuid(), _now).Server;
-        A.CallTo(() => _servers.GetByIdAsync(_serverId, A<CancellationToken>._)).Returns(server);
-        A.CallTo(() => _members.IsMemberAsync(_serverId, _userId, A<CancellationToken>._)).Returns(true);
+        var member = ServerMember.Create(_serverId, _userId, _now);
+        A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
+            .Returns(new ServerMembership(server, member));
 
         var result = await _service.GetMemberStatusAsync(_serverId, _userId, CancellationToken.None);
 
         Assert.That(result.IsSuccess, Is.True);
         Assert.That(result.Value.IsMember, Is.True);
         Assert.That(result.Value.IsOwner, Is.True);
+    }
+
+    [Test]
+    public async Task GetMemberStatusAsync_WhenServerNotFound_ReturnsFalseFlags()
+    {
+        A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
+            .Returns((ServerMembership?)null);
+
+        var result = await _service.GetMemberStatusAsync(_serverId, _userId, CancellationToken.None);
+
+        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Value.IsMember, Is.False);
+        Assert.That(result.Value.IsOwner, Is.False);
     }
 
     [Test]

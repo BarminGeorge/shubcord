@@ -1,7 +1,7 @@
 namespace app.Application.Models;
 
 public sealed record ServerEventRecord(
-    Guid EventId,
+    Guid Id,
     Guid ServerId,
     DateTimeOffset OccurredAt,
     ServerEventType Type,

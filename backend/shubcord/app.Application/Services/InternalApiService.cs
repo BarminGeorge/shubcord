@@ -1,6 +1,5 @@
 using app.Application.Abstractions;
-using app.Application.Abstractions.Repositories;
-using app.Application.Abstractions.Services;
+using app.Application.Abstractions.Repositories.Write;
 using app.Application.Models;
 using app.Domain.Channels;
 using app.Domain.Errors;
@@ -43,10 +42,10 @@ public sealed class InternalApiService(
         Guid userId,
         CancellationToken cancellationToken)
     {
-        var server = await servers.GetByIdAsync(serverId, cancellationToken);
+        var access = await servers.GetWithMembershipAsync(serverId, userId, cancellationToken);
         var status = new MemberStatus(
-            server is not null && await members.IsMemberAsync(serverId, userId, cancellationToken),
-            server is not null && server.IsOwner(userId));
+            access?.Member is not null,
+            access?.Server.IsOwner(userId) ?? false);
 
         return Result.Ok(status);
     }

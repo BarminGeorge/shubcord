@@ -10,5 +10,6 @@ public enum DomainErrorKind
     InvalidState = 5,
     VersionConflict = 6,
     Expired = 7,
-    BusinessRuleViolation = 8
+    BusinessRuleViolation = 8,
+    Validation = 9
 }

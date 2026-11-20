@@ -33,27 +33,22 @@ public sealed class ServerMember : Entity
     }
 
     public static Result<ServerMember> Join(
-        Server server,
         Invite invite,
         Guid userId,
-        ServerMember? existingMembership,
         DateTimeOffset now)
     {
-        if (existingMembership is not null)
-            return Result.Ok(existingMembership);
-
-        if (invite.ServerId != server.Id)
-            return Result.Fail<ServerMember>(DomainErrors.InviteNotFound);
-
         var usable = invite.EnsureUsable(now);
         if (usable.IsFailed)
             return Result.Fail<ServerMember>(usable.Errors);
 
-        return Result.Ok(Create(server.Id, userId, invite.Code, now));
+        return Result.Ok(Create(invite.ServerId, userId, invite.Code, now));
     }
 
-    public Result Leave(DateTimeOffset now)
+    public Result Leave(Server server, DateTimeOffset now)
     {
+        if (server.IsOwner(UserId))
+            return Result.Fail(DomainErrors.OwnerCannotLeave);
+
         Raise(new MemberLeft(ServerId, UserId, now));
 
         return Result.Ok();

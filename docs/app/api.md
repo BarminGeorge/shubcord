@@ -27,7 +27,7 @@ JWT — подписанный токен; `Bearer` — схема переда�
 | GET | `/api/v1/servers/{id}` | участник | Сервер |
 | GET | `/api/v1/servers/{id}/members` | участник | Участники |
 | DELETE | `/api/v1/servers/{id}/members/me` | участник | Выйти |
-| GET | `/api/v1/servers/{id}/audit` | участник | Журнал |
+| GET | `/api/v1/servers/{id}/journal` | участник | Журнал |
 | POST | `/api/v1/servers/{id}/channels` | владелец | Создать канал |
 | GET | `/api/v1/servers/{id}/channels` | участник | Каналы |
 | POST | `/api/v1/servers/{id}/invites` | владелец | Создать приглашение |
@@ -42,6 +42,10 @@ JWT — подписанный токен; `Bearer` — схема переда�
 Повтор с тем же ключом и телом возвращает сохранённый ответ. Тот же ключ
 с другим телом, а также параллельный запрос до завершения первого возвращают
 `message.idempotency_conflict`. Ключ действует 24 часа.
+
+Для `GET .../messages` поддержана курсорная пагинация ([ADR-014](../adr/backend/014-pagination.md)):
+параметры `cursor` (Base64Url токен) и `limit` (по умолчанию 50, максимум 100).
+Ответ возвращает `{ items: [...], nextCursor: "...", hasMore: true }`.
 
 ## Ошибки
 

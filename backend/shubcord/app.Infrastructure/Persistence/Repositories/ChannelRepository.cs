@@ -1,4 +1,5 @@
-using app.Application.Abstractions.Repositories;
+using app.Application.Abstractions.Repositories.Write;
+using app.Application.Models;
 using app.Domain.Channels;
 using app.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -15,23 +16,24 @@ internal sealed class ChannelRepository(AppDbContext dbContext) : IChannelReposi
             channel => channel.ServerId == serverId && channel.Id == channelId,
             cancellationToken);
 
-    public async Task<IReadOnlyList<Channel>> GetByServerIdAsync(
+    public async Task<ChannelAccess?> GetAccessAsync(
         Guid serverId,
-        CancellationToken cancellationToken) =>
-        await dbContext.Channels
+        Guid channelId,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var access = await dbContext.Channels
             .AsNoTracking()
-            .Where(channel => channel.ServerId == serverId)
-            .OrderBy(channel => channel.CreatedAt)
-            .ThenBy(channel => channel.Id)
-            .ToListAsync(cancellationToken);
+            .Where(channel => channel.ServerId == serverId && channel.Id == channelId)
+            .Select(channel => new
+            {
+                IsMember = dbContext.ServerMembers.Any(
+                    member => member.ServerId == serverId && member.UserId == userId)
+            })
+            .FirstOrDefaultAsync(cancellationToken);
 
-    public Task<bool> NameExistsAsync(
-        Guid serverId,
-        string name,
-        CancellationToken cancellationToken) =>
-        dbContext.Channels.AnyAsync(
-            channel => channel.ServerId == serverId && channel.Name == name,
-            cancellationToken);
+        return access is null ? null : new ChannelAccess(access.IsMember);
+    }
 
     public void Add(Channel channel) => dbContext.Channels.Add(channel);
 }

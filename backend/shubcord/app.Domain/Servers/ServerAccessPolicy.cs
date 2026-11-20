@@ -6,9 +6,6 @@ namespace app.Domain.Servers;
 
 public static class ServerAccessPolicy
 {
-    public static Result EnsureMember(bool isMember) =>
-        isMember ? Result.Ok() : Result.Fail(DomainErrors.MembershipRequired);
-
     public static Result EnsureMember(ServerMember? membership, Guid serverId) =>
         membership is not null && membership.ServerId == serverId
             ? Result.Ok()
@@ -22,11 +19,6 @@ public static class ServerAccessPolicy
 
     public static Result EnsureCanCreateInvite(Server server, Guid userId) =>
         EnsureOwner(server, userId);
-
-    public static Result EnsureCanLeave(Server server, Guid userId) =>
-        server.IsOwner(userId)
-            ? Result.Fail(DomainErrors.OwnerCannotLeave)
-            : Result.Ok();
 
     public static Result EnsureCanModifyMessage(Message message, ServerMember? membership)
     {

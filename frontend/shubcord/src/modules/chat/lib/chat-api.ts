@@ -20,6 +20,12 @@ export interface ApiMessageResponse {
   revision: number;
 }
 
+interface ApiMessagesPage {
+  items: ApiMessageResponse[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
 function getBaseUrl(): string {
   const envUrl = (
     typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_APP_API_URL : ''
@@ -112,5 +118,6 @@ export async function apiGetMessages(
     throw new Error(`Failed to fetch messages: ${res.statusText}`);
   }
 
-  return res.json() as Promise<ApiMessageResponse[]>;
+  const data = (await res.json()) as ApiMessagesPage | ApiMessageResponse[];
+  return Array.isArray(data) ? data : data.items;
 }

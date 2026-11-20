@@ -6,12 +6,16 @@
 
 | Схема | Владелец | Кто пишет | Кто читает |
 |---|---|---|---|
-| `public` | `app` | `app` | `app` |
+| `public` | `app` | `app` | `app` — команды, internal API, `/me` |
 | `read_model` | `worker` | `worker` по событиям | `app` через read-эндпоинты |
 
 `read_model` не содержит внешних ключей на `public`: это отдельная проекция,
 а не продолжение операционной модели. Ссылки между схемами — логические, по ID.
 `app` не пишет в `read_model`; `worker` не читает таблицы `app`.
+
+Все UI-чтения идут из `read_model`. Write-модель (`public`) используется
+только для команд (проверка прав, бизнес-правила), internal API (актуальное
+состояние для `realtime`) и `GET /api/v1/me` (профиль создаётся синхронно).
 
 ## Диаграмма
 
@@ -102,17 +106,60 @@ erDiagram
     outbox_state ||--o{ outbox_message : contains
 ```
 
-### Схема `read_model` — проекции Worker
+### Схема `read_model` — проекции для UI
 
 ```mermaid
 erDiagram
-    server_event {
+    user_server {
+        uuid user_id PK
+        uuid server_id PK
+        varchar(100) server_name
+        timestamptz joined_at
+    }
+    server_channel {
+        uuid channel_id PK
+        uuid server_id
+        varchar(100) channel_name
+        timestamptz created_at
+        bigint total_count
+        bigint active_count
+    }
+    server_member_view {
+        uuid server_id PK
+        uuid user_id PK
+        varchar(64) display_name
+        bool is_owner
+        timestamptz joined_at
+    }
+    channel_message {
+        uuid message_id PK
+        uuid channel_id
+        uuid server_id
+        uuid author_id
+        varchar(64) author_display_name
+        text body
+        timestamptz created_at
+        timestamptz edited_at
+        timestamptz deleted_at
+        int revision
+    }
+    server_invite {
+        uuid invite_id PK
+        uuid server_id
+        uuid created_by
+        varchar(64) creator_display_name
+        timestamptz created_at
+        timestamptz expires_at
+    }
+    server_journal_entry {
         uuid event_id PK
         uuid server_id
         timestamptz occurred_at
         server_event_type type
         uuid actor_id
+        varchar(64) actor_display_name
         uuid channel_id
+        varchar(100) channel_name
         jsonb payload
     }
     message_state {
@@ -123,26 +170,31 @@ erDiagram
         bool is_deleted
         timestamptz updated_at
     }
-    channel_message_counter {
-        uuid channel_id PK
-        uuid server_id
-        bigint total_count
-        bigint active_count
-    }
 ```
 
-Связи read-модели с `public` логические, физических FK между схемами нет:
+Логические ссылки read-модели на `public` (физических FK между схемами нет):
 
 | `read_model` | `public` |
 |---|---|
-| `server_event.server_id` | `server.id` |
-| `server_event.channel_id` | `channel.id` |
-| `server_event.actor_id` | `user_profile.id` |
+| `user_server.user_id` | `user_profile.id` |
+| `user_server.server_id` | `server.id` |
+| `server_channel.channel_id` | `channel.id` |
+| `server_channel.server_id` | `server.id` |
+| `server_member_view.server_id` | `server.id` |
+| `server_member_view.user_id` | `user_profile.id` |
+| `channel_message.message_id` | `message.id` |
+| `channel_message.channel_id` | `channel.id` |
+| `channel_message.server_id` | `server.id` |
+| `channel_message.author_id` | `user_profile.id` |
+| `server_invite.invite_id` | `invite.id` |
+| `server_invite.server_id` | `server.id` |
+| `server_invite.created_by` | `user_profile.id` |
+| `server_journal_entry.server_id` | `server.id` |
+| `server_journal_entry.channel_id` | `channel.id` |
+| `server_journal_entry.actor_id` | `user_profile.id` |
 | `message_state.message_id` | `message.id` |
 | `message_state.server_id` | `server.id` |
 | `message_state.channel_id` | `channel.id` |
-| `channel_message_counter.channel_id` | `channel.id` |
-| `channel_message_counter.server_id` | `server.id` |
 
 `server_event_type` — enum в схеме `read_model`; содержит значения:
 
@@ -155,7 +207,7 @@ erDiagram
 - `message_deleted`.
 
 `message_created` в журнал не пишется: создание сообщения обновляет только
-счётчики. Тексты сообщений в журнал не попадают.
+проекцию сообщений и счётчики. Тексты сообщений в журнал не попадают.
 
 ## Write-модель (`public`)
 
@@ -180,6 +232,15 @@ erDiagram
   журнале. Лимита использований, отзыва и `max_uses` в MVP нет.
 - `message` больше не хранит ключ идемпотентности. Повтор `POST .../messages`
   обрабатывается на уровне API по [ADR-012](adr/backend/012-message-idempotency.md).
+
+Write-модель используется для:
+
+- **Команд**: проверка прав, бизнес-правила, запись данных и outbox.
+- **Internal API** (`/internal/v1/...`): актуальное состояние для `realtime`.
+  Eventual consistency read-модели не подходит для проверки членства
+  и отзыва доступа.
+- **`GET /api/v1/me`**: профиль создаётся синхронно при первом JWT,
+  PK lookup по UUID не требует read-проекции.
 
 ## Outbox (`public`)
 
@@ -211,13 +272,147 @@ inbox-consumer. Read-модель защищается от повторов п�
 
 ## Read-модель (`read_model`)
 
-Read-модель строится Worker'ом по событиям и хранит производные данные,
-которые дорого считать на каждом чтении. Она обновляется идемпотентно и может
+Read-модель строится Worker'ом по событиям и хранит денормализованные проекции,
+оптимизированные под UI-экраны. Каждая проекция отвечает конкретному экрану
+и читается одним запросом без JOIN. Read-модель обновляется идемпотентно и может
 отставать от `app`.
 
-### `server_event` — журнал сервера
+### `user_server` — мои серверы
+
+Проекция для экрана «список серверов» в левой панели.
+
+| Поле | Что содержит |
+|---|---|
+| `user_id` | ID пользователя. Часть составного PK |
+| `server_id` | ID сервера. Часть составного PK |
+| `server_name` | Денормализованное имя сервера |
+| `joined_at` | Когда пользователь вступил |
+
+Ключ: `(user_id, server_id)`.
+
+Индекс: покрывающий PK достаточен — запрос всегда `WHERE user_id = ?`.
+
+Правила обновления:
+
+- `ServerCreated`: создаёт строку для владельца с `server_name` из события.
+- `MemberJoined`: создаёт строку для вступившего пользователя.
+  `INSERT ... ON CONFLICT DO NOTHING`.
+- `MemberLeft`: удаляет строку пользователя. `DELETE WHERE user_id = ? AND server_id = ?`.
+
+### `server_channel` — каналы сервера
+
+Проекция для экрана «список каналов» во второй колонке. Включает счётчики
+сообщений, чтобы показать «N сообщ.» без отдельного запроса.
+
+| Поле | Что содержит |
+|---|---|
+| `channel_id` | ID канала. Первичный ключ |
+| `server_id` | ID сервера |
+| `channel_name` | Имя канала |
+| `created_at` | Когда создан (для сортировки) |
+| `total_count` | Сколько сообщений создано, включая tombstone |
+| `active_count` | Сколько сообщений не удалено |
+
+Индекс: `ix_server_channel_server_id_created_at` на
+`(server_id, created_at, channel_id)` — для выборки каналов сервера
+в порядке создания.
+
+Правила обновления:
+
+- `ServerCreated`: создаёт строку для канала `#общее` с `total_count = 0`,
+  `active_count = 0`.
+- `ChannelCreated`: создаёт строку канала.
+  `INSERT ... ON CONFLICT (channel_id) DO NOTHING`.
+- Счётчики обновляются в одной транзакции с `message_state` по правилам
+  из [раздела `message_state`](#message_state--версия-сообщения-для-счётчиков).
+
+### `server_member_view` — участники сервера
+
+Проекция для экрана «участники» в правой панели.
+
+| Поле | Что содержит |
+|---|---|
+| `server_id` | ID сервера. Часть составного PK |
+| `user_id` | ID пользователя. Часть составного PK |
+| `display_name` | Денормализованное имя пользователя |
+| `is_owner` | Является ли владельцем сервера |
+| `joined_at` | Когда вступил |
+
+Ключ: `(server_id, user_id)`.
+
+Индекс: покрывающий PK достаточен — запрос всегда `WHERE server_id = ?`.
+
+Правила обновления:
+
+- `ServerCreated`: создаёт строку для владельца с `is_owner = true`.
+  `display_name` берётся из `actorId` события; Worker определяет имя
+  по `actorId` из данных события.
+- `MemberJoined`: создаёт строку с `is_owner = false`.
+  `INSERT ... ON CONFLICT DO NOTHING`.
+- `MemberLeft`: удаляет строку. `DELETE WHERE server_id = ? AND user_id = ?`.
+
+Откуда Worker берёт `display_name` при создании строки: из полей события.
+Контракты событий `ServerCreated` и `MemberJoined` расширяются полем
+`actorDisplayName`. Переименования в MVP нет, поэтому имя стабильно.
+
+### `channel_message` — история сообщений
+
+Проекция для экрана «чат». Содержит все данные, нужные для отображения
+сообщения, без JOIN к `user_profile`.
+
+| Поле | Что содержит |
+|---|---|
+| `message_id` | ID сообщения. Первичный ключ |
+| `channel_id` | ID канала |
+| `server_id` | ID сервера |
+| `author_id` | ID автора |
+| `author_display_name` | Денормализованное имя автора |
+| `body` | Текст сообщения; `null` у tombstone |
+| `created_at` | Когда создано |
+| `edited_at` | Когда отредактировано; `null`, если не редактировалось |
+| `deleted_at` | Когда удалено; `null`, если не удалено |
+| `revision` | Текущая версия |
+
+Индекс: `ix_channel_message_channel_id_created_at` на
+`(channel_id, created_at DESC, message_id DESC)` — для курсорной пагинации
+истории канала.
+
+Правила обновления:
+
+- `MessageCreated`: вставляет строку с `revision` из события.
+  `INSERT ... ON CONFLICT (message_id) DO NOTHING`.
+- `MessageEdited`: обновляет `body`, `edited_at`, `revision`. Применяется
+  только если `revision` события больше текущей.
+- `MessageDeleted`: ставит `body = null`, `deleted_at`, `revision`.
+  Применяется только если `revision` события больше текущей.
+
+`author_display_name` берётся из полей события. Переименования в MVP нет.
+
+### `server_invite` — приглашения сервера
+
+Проекция для экрана «приглашения» (только для владельца). Код приглашения
+не включён: эндпоинт возвращает приглашения без кодов.
+
+| Поле | Что содержит |
+|---|---|
+| `invite_id` | ID приглашения. Первичный ключ |
+| `server_id` | ID сервера |
+| `created_by` | ID создателя |
+| `creator_display_name` | Денормализованное имя создателя |
+| `created_at` | Когда создано |
+| `expires_at` | Когда истекает |
+
+Индекс: `ix_server_invite_server_id` на `(server_id)`.
+
+Правила обновления:
+
+- `InviteCreated`: вставляет строку.
+  `INSERT ... ON CONFLICT (invite_id) DO NOTHING`.
+
+### `server_journal_entry` — журнал сервера
 
 Append-only журнал. Строка создаётся один раз на транспортное событие.
+В отличие от прежней `server_event`, имена актора и канала денормализованы.
 
 | Поле | Что содержит |
 |---|---|
@@ -226,7 +421,9 @@ Append-only журнал. Строка создаётся один раз на �
 | `occurred_at` | `occurredAt` события |
 | `type` | Тип из `server_event_type` |
 | `actor_id` | Кто выполнил действие |
+| `actor_display_name` | Денормализованное имя актора |
 | `channel_id` | Канал для событий канала и сообщений; иначе `null` |
+| `channel_name` | Денормализованное имя канала; `null`, если нет `channel_id` |
 | `payload` | Поля события, нужные для текста журнала |
 
 `payload` по типам:
@@ -241,11 +438,7 @@ Append-only журнал. Строка создаётся один раз на �
 | `message_edited` | `{ "messageId": "...", "revision": 2 }` |
 | `message_deleted` | `{ "messageId": "...", "revision": 2 }` |
 
-Имя автора и название канала в журнале `app` берёт из `user_profile` и
-`channel` при чтении. Денормализовать их в `server_event` не нужно: переименования
-в MVP нет, а тексты и тела сообщений в read-модель не попадают.
-
-Индекс: `ix_server_event_server_id_occurred_at_event_id` на
+Индекс: `ix_server_journal_entry_server_id_occurred_at` на
 `(server_id, occurred_at, event_id)` — для выборки журнала сервера и
 сортировки по времени.
 
@@ -273,26 +466,15 @@ Append-only журнал. Строка создаётся один раз на �
 
 Индекс: `ix_message_state_channel_id` на `(channel_id)`.
 
-### `channel_message_counter` — счётчики сообщений
-
-| Поле | Что содержит |
-|---|---|
-| `channel_id` | Канал. Первичный ключ |
-| `server_id` | Сервер канала |
-| `total_count` | Сколько сообщений создано в канале, включая tombstone |
-| `active_count` | Сколько сообщений не удалено |
-
-Индекс: `ix_channel_message_counter_server_id` на `(server_id)`.
-
-Правила обновления (в одной транзакции с `message_state`):
+Правила обновления счётчиков (в одной транзакции с `message_state`):
 
 - если по сообщению ещё нет `message_state`, событие создаёт её и увеличивает
-  `total_count` на 1;
-- `active_count` увеличивается на 1, если первое событие не `MessageDeleted`;
+  `server_channel.total_count` на 1;
+- `server_channel.active_count` увеличивается на 1, если первое событие не `MessageDeleted`;
 - `MessageCreated` для уже известного сообщения счётчики не меняет;
 - `MessageEdited` счётчики не меняет;
 - `MessageDeleted` для известного неудалённого сообщения уменьшает
-  `active_count` на 1 и ставит `is_deleted`;
+  `server_channel.active_count` на 1 и ставит `is_deleted`;
 - `MessageDeleted`, пришедший первым, создаёт `message_state` с
   `is_deleted = true`, увеличивает `total_count` и не уменьшает `active_count`
   ниже нуля;
@@ -304,15 +486,54 @@ Append-only журнал. Строка создаётся один раз на �
 
 ## Как это ложится на дизайн приложения
 
-| Элемент интерфейса | Данные | Источник |
-|---|---|---|
-| Список серверов и каналов | Серверы, членства, каналы | Write-модель |
-| История сообщений | `message` | Write-модель |
-| «N сообщ.» в заголовке канала | `channel_message_counter.total_count` | Read-модель |
-| Участники, владелец, «это вы» | `server_member`, `server`, `user_profile` | Write-модель |
-| «Печатает» и онлайн | Соединения, подписки, presence | Память `realtime`, не БД |
-| Журнал сервера | `server_event` | Read-модель |
-| Непрочитанные каналы | Локальное состояние вкладки | В MVP не хранится в БД |
-| Черновик и очередь отправки | Локальное состояние вкладки | В MVP не хранится в БД |
+| Элемент интерфейса | Данные | Источник | Таблица |
+|---|---|---|---|
+| Список серверов | Имена серверов, членства | Read-модель | `user_server` |
+| Каналы и «N сообщ.» | Каналы, счётчики | Read-модель | `server_channel` |
+| Участники, владелец, «это вы» | Имена, `is_owner` | Read-модель | `server_member_view` |
+| История сообщений | Сообщения с именем автора | Read-модель | `channel_message` |
+| Журнал сервера | События с именами | Read-модель | `server_journal_entry` |
+| Приглашения (для владельца) | Приглашения без кодов | Read-модель | `server_invite` |
+| Мой профиль | `display_name`, `id` | Write-модель | `user_profile` |
+| «Печатает» и онлайн | Соединения, подписки | Память `realtime` | Не БД |
+| Непрочитанные каналы | Локальное состояние | В MVP не хранится | — |
+| Черновик и очередь отправки | Локальное состояние | В MVP не хранится | — |
 
 Дизайн экранов — [design/glaze](../design/glaze/README.md).
+
+## Какие события обрабатывает Worker
+
+Для полного CQRS Worker получает **все** события, а не только события
+сообщений.
+
+| Событие | Какие проекции обновляет |
+|---|---|
+| `ServerCreated` | `user_server`, `server_member_view`, `server_channel`, `server_journal_entry` |
+| `ChannelCreated` | `server_channel`, `server_journal_entry` |
+| `InviteCreated` | `server_invite`, `server_journal_entry` |
+| `MemberJoined` | `user_server`, `server_member_view`, `server_journal_entry` |
+| `MemberLeft` | `user_server`, `server_member_view`, `server_journal_entry` |
+| `MessageCreated` | `channel_message`, `server_channel` (счётчики), `message_state` |
+| `MessageEdited` | `channel_message`, `server_journal_entry` |
+| `MessageDeleted` | `channel_message`, `server_channel` (счётчики), `server_journal_entry`, `message_state` |
+
+## Расширение контрактов событий
+
+Для денормализации в read-проекциях Worker должен получать имена пользователей
+и каналов из событий, а не читать `public`. Контракты транспортных событий
+расширяются:
+
+| Событие | Новые поля |
+|---|---|
+| `ServerCreated` | `actorDisplayName`, `channelName` (имя канала `#общее`) |
+| `ChannelCreated` | `actorDisplayName`, `channelName` |
+| `InviteCreated` | `actorDisplayName` |
+| `MemberJoined` | `userDisplayName` |
+| `MemberLeft` | `userDisplayName` |
+| `MessageCreated` | `authorDisplayName` |
+| `MessageEdited` | `authorDisplayName` |
+| `MessageDeleted` | `authorDisplayName` |
+
+Имена нужны только для записи в read-модель. Переименования в MVP нет,
+поэтому имена стабильны и не требуют механизма обновления. При появлении
+переименования в будущем потребуется пересборка проекций.

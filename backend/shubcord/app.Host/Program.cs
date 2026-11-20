@@ -1,5 +1,4 @@
 using app.Application.Configuration;
-using app.Domain.Configuration;
 using app.Infrastructure.Configuration;
 using app.Infrastructure.Persistence;
 using app.WebAPI.Configuration;
@@ -36,7 +35,6 @@ public static class Program
 
     private static void ConfigureServices(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddDomain();
         services.AddInfrastructure(configuration);
         services.AddApplication();
         services.AddWeb(configuration);

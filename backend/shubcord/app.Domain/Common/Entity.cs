@@ -2,7 +2,7 @@ namespace app.Domain.Common;
 
 public abstract class Entity
 {
-    public IReadOnlyCollection<DomainEvent> DomainEvents => domainEvents.AsReadOnly();
+    public IReadOnlyCollection<DomainEvent> DomainEvents => domainEvents;
 
     private readonly List<DomainEvent> domainEvents = [];
 
