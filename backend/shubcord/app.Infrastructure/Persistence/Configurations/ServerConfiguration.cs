@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace app.Infrastructure.Persistence.Configurations;
 
-internal sealed class ServerConfiguration : IEntityTypeConfiguration<Server>
+internal sealed class ServerConfiguration : IAppEntityConfiguration, IEntityTypeConfiguration<Server>
 {
     public void Configure(EntityTypeBuilder<Server> builder)
     {

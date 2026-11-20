@@ -9,5 +9,5 @@ public interface IUserProfileCommands
         string issuer,
         string subject,
         string? displayName,
-        CancellationToken cancellationToken);
+        CancellationToken ct);
 }

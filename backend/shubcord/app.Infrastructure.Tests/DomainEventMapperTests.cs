@@ -23,17 +23,18 @@ public class DomainEventMapperTests
             new InviteCreated(_id, _otherId, _otherId, "CODE123456", _now, _now.AddDays(7)),
             new MemberJoined(_id, _otherId, "CODE123456", _now),
             new MemberLeft(_id, _otherId, _now),
-            new MessageCreated(_id, _otherId, _otherId, _otherId, "Hello", _now, null, null, 1),
-            new MessageEdited(_id, _otherId, _otherId, _otherId, "Edited", _now, _now, null, 2),
-            new MessageDeleted(_id, _otherId, _otherId, _otherId, null, _now, null, _now, 2)
+            new MessageCreated(_id, _otherId, _otherId, _otherId, "Hello", _now),
+            new MessageEdited(_id, _otherId, _otherId, _otherId, "Edited", _now, _now, 2),
+            new MessageDeleted(_id, _otherId, _otherId, _otherId, _now, null, _now, 2)
         ];
 
         foreach (var domainEvent in domainEvents)
         {
-            var mapped = DomainEventMapper.Map(domainEvent);
+            var mapped = DomainEventMapper.Map(domainEvent) as IntegrationEvents.IntegrationEvent;
 
-            Assert.That(mapped, Is.InstanceOf<IntegrationEvents.IntegrationEvent>());
-            Assert.That(mapped.GetType().Name, Is.EqualTo(domainEvent.GetType().Name));
+            Assert.That(mapped, Is.Not.Null);
+            Assert.That(mapped!.GetType().Name, Is.EqualTo(domainEvent.GetType().Name));
+            Assert.That(mapped.EventId, Is.EqualTo(domainEvent.EventId));
         }
 
         var concreteDomainEventTypes = typeof(DomainEvent).Assembly

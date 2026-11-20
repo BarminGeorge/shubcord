@@ -4,12 +4,7 @@ namespace app.Application.Abstractions.Repositories.Write;
 
 public interface IUserProfileRepository
 {
-    Task<UserProfile?> GetByIdAsync(Guid userId, CancellationToken cancellationToken);
-
-    Task<UserProfile?> GetByIdentityAsync(
-        string issuer,
-        string subject,
-        CancellationToken cancellationToken);
+    Task<UserProfile?> GetByIdentityAsync(string issuer, string subject, CancellationToken ct);
 
     void Add(UserProfile profile);
 }

@@ -6,19 +6,17 @@ namespace app.Domain.Servers;
 
 public static class ServerAccessPolicy
 {
-    public static Result EnsureMember(ServerMember? membership, Guid serverId) =>
-        membership is not null && membership.ServerId == serverId
+    public static Result EnsureMember(ServerMember? membership, Guid serverId)
+    {
+        return membership is not null && membership.ServerId == serverId
             ? Result.Ok()
             : Result.Fail(DomainErrors.MembershipRequired);
+    }
 
-    public static Result EnsureOwner(Server server, Guid userId) =>
-        server.IsOwner(userId) ? Result.Ok() : Result.Fail(DomainErrors.OwnerRequired);
-
-    public static Result EnsureCanCreateChannel(Server server, Guid userId) =>
-        EnsureOwner(server, userId);
-
-    public static Result EnsureCanCreateInvite(Server server, Guid userId) =>
-        EnsureOwner(server, userId);
+    public static Result EnsureOwner(Server server, Guid userId)
+    {
+        return server.IsOwner(userId) ? Result.Ok() : Result.Fail(DomainErrors.OwnerRequired);
+    }
 
     public static Result EnsureCanModifyMessage(Message message, ServerMember? membership)
     {

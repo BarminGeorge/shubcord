@@ -1,7 +1,9 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Repositories.Read;
 using app.Application.Abstractions.Repositories.Write;
+using app.Application.Errors;
 using app.Application.Models;
+using app.Application.Pagination;
 using app.Application.Queries;
 using app.Application.Services;
 using app.Domain.Errors;
@@ -20,7 +22,8 @@ public class ServerQueriesTests
     private IServerJournalReadRepository _journal = null!;
     private IServerChannelReadRepository _channelReads = null!;
     private IAccessService _access = null!;
-    private ICurrentUser _currentUser = null!;
+    private ICurrentUserProfile _currentUser = null!;
+    private readonly ICursorCodec _cursorCodec = new CursorCodec();
     private ServerQueries _queries = null!;
 
     private readonly Guid _userId = Guid.NewGuid();
@@ -35,9 +38,7 @@ public class ServerQueriesTests
         _memberReads = A.Fake<IServerMemberReadRepository>();
         _journal = A.Fake<IServerJournalReadRepository>();
         _channelReads = A.Fake<IServerChannelReadRepository>();
-        _currentUser = A.Fake<ICurrentUser>();
-
-        A.CallTo(() => _currentUser.UserId).Returns(_userId);
+        _currentUser = new StubCurrentUserProfile(_userId);
 
         _access = new AccessService(
             _servers,
@@ -50,23 +51,8 @@ public class ServerQueriesTests
             _journal,
             _channelReads,
             _access,
-            _currentUser);
-    }
-
-    [Test]
-    public async Task GetMineAsync_ReturnsUserServersFromReadRepository()
-    {
-        var records = new List<UserServerRecord>
-        {
-            new(_serverId, "Server 1", _now)
-        };
-        A.CallTo(() => _userServers.GetByUserIdAsync(_userId, A<CancellationToken>._)).Returns(records);
-
-        var result = await _queries.GetMineAsync(CancellationToken.None);
-
-        Assert.That(result.IsSuccess, Is.True);
-        Assert.That(result.Value.Count, Is.EqualTo(1));
-        Assert.That(result.Value[0].Name, Is.EqualTo("Server 1"));
+            _currentUser,
+            new CursorPageReader(_cursorCodec));
     }
 
     [Test]
@@ -74,7 +60,7 @@ public class ServerQueriesTests
     {
         var records = new List<UserServerRecord>
         {
-            new(_serverId, "Server 1", _now)
+            new(_serverId, "Server 1", _now, _userId, _now)
         };
         var channels = new List<ServerChannelRecord>
         {
@@ -99,7 +85,7 @@ public class ServerQueriesTests
     [Test]
     public async Task GetMembersAsync_WhenUserIsNotMember_ReturnsMembershipRequired()
     {
-        var server = Server.Create(_serverId, Guid.NewGuid(), "Server", Guid.NewGuid(), _now).Server;
+        var server = Server.Create(_serverId, Guid.NewGuid(), "Server", _now);
         A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
             .Returns(new ServerMembership(server, null));
 
@@ -112,7 +98,7 @@ public class ServerQueriesTests
     [Test]
     public async Task GetJournalAsync_WhenUserIsMember_ReturnsJournal()
     {
-        var server = Server.Create(_serverId, Guid.NewGuid(), "Server", Guid.NewGuid(), _now).Server;
+        var server = Server.Create(_serverId, Guid.NewGuid(), "Server", _now);
         var member = ServerMember.Create(_serverId, _userId, _now);
         var records = new List<ServerJournalRecord>
         {
@@ -121,12 +107,30 @@ public class ServerQueriesTests
 
         A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
             .Returns(new ServerMembership(server, member));
-        A.CallTo(() => _journal.GetByServerIdAsync(_serverId, A<CancellationToken>._)).Returns(records);
+        A.CallTo(() => _journal.GetByServerIdAsync(
+                _serverId,
+                A<CursorPageQuery>._))
+            .Returns(records);
 
-        var result = await _queries.GetJournalAsync(_serverId, CancellationToken.None);
+        var result = await _queries.GetJournalAsync(_serverId, null, 50, CancellationToken.None);
 
         Assert.That(result.IsSuccess, Is.True);
-        Assert.That(result.Value.Count, Is.EqualTo(1));
-        Assert.That(result.Value[0].Type, Is.EqualTo(ServerEventType.ServerCreated));
+        Assert.That(result.Value.Items.Count, Is.EqualTo(1));
+        Assert.That(result.Value.Items[0].Type, Is.EqualTo(ServerEventType.ServerCreated));
+    }
+
+    [Test]
+    public async Task GetJournalAsync_WhenCursorIsInvalid_ReturnsValidationError()
+    {
+        var server = Server.Create(_serverId, Guid.NewGuid(), "Server", _now);
+        var member = ServerMember.Create(_serverId, _userId, _now);
+
+        A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
+            .Returns(new ServerMembership(server, member));
+
+        var result = await _queries.GetJournalAsync(_serverId, "not-a-cursor", 50, CancellationToken.None);
+
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.InvalidCursor));
     }
 }

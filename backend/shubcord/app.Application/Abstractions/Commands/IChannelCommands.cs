@@ -5,5 +5,5 @@ namespace app.Application.Abstractions.Commands;
 
 public interface IChannelCommands
 {
-    Task<Result<Channel>> CreateAsync(Guid serverId, string name, CancellationToken cancellationToken);
+    Task<Result<Channel>> CreateAsync(Guid serverId, string name, CancellationToken ct);
 }

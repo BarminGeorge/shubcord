@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace app.Infrastructure.Persistence.Configurations;
 
-internal sealed class MessageConfiguration : IEntityTypeConfiguration<Message>
+internal sealed class MessageConfiguration : IAppEntityConfiguration, IEntityTypeConfiguration<Message>
 {
     public void Configure(EntityTypeBuilder<Message> builder)
     {

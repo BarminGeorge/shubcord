@@ -3,8 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace app.Infrastructure.Persistence.ReadModels;
 
-internal sealed class ReadModelDbContext(DbContextOptions<ReadModelDbContext> options)
-    : DbContext(options)
+internal sealed class ReadModelDbContext(DbContextOptions<ReadModelDbContext> options) : DbContext(options)
 {
     public DbSet<ServerEvent> ServerEvents => Set<ServerEvent>();
 

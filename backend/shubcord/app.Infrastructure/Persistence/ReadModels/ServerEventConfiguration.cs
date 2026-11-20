@@ -28,8 +28,16 @@ internal sealed class ServerEventConfiguration : IEntityTypeConfiguration<Server
         builder.Property(serverEvent => serverEvent.ActorId)
             .HasColumnName("actor_id");
 
+        builder.Property(serverEvent => serverEvent.ActorDisplayName)
+            .HasColumnName("actor_display_name")
+            .HasMaxLength(64);
+
         builder.Property(serverEvent => serverEvent.ChannelId)
             .HasColumnName("channel_id");
+
+        builder.Property(serverEvent => serverEvent.ChannelName)
+            .HasColumnName("channel_name")
+            .HasMaxLength(100);
 
         builder.Property(serverEvent => serverEvent.Payload)
             .HasColumnName("payload")

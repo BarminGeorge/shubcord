@@ -1,9 +1,10 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Repositories.Write;
 using app.Application.Commands;
-using app.Application.Exceptions;
+using app.Application.Errors;
 using app.Domain.UserProfiles;
 using FakeItEasy;
+using FluentResults;
 using NUnit.Framework;
 
 namespace app.Application.Tests;
@@ -51,10 +52,30 @@ public class UserProfileCommandsTests
     }
 
     [Test]
+    public async Task GetOrCreateAsync_WhenDisplayNameChanged_UpdatesExistingProfile()
+    {
+        var existing = UserProfile.Create(_userId, "https://idp", "sub-123", "Old", _now);
+        A.CallTo(() => _profiles.GetByIdentityAsync("https://idp", "sub-123", A<CancellationToken>._))
+            .Returns(existing);
+        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._)).Returns(Result.Ok());
+
+        var result = await _commands.GetOrCreateAsync(
+            "https://idp",
+            "sub-123",
+            "New",
+            CancellationToken.None);
+
+        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(existing.DisplayName, Is.EqualTo("New"));
+        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Test]
     public async Task GetOrCreateAsync_WhenProfileDoesNotExist_CreatesAndSaves()
     {
         A.CallTo(() => _profiles.GetByIdentityAsync("https://idp", "sub-456", A<CancellationToken>._))
             .Returns((UserProfile?)null);
+        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._)).Returns(Result.Ok());
 
         var result = await _commands.GetOrCreateAsync(
             "https://idp",
@@ -72,16 +93,12 @@ public class UserProfileCommandsTests
     }
 
     [Test]
-    public async Task GetOrCreateAsync_WhenConcurrentCreateWins_ReturnsExistingProfile()
+    public async Task GetOrCreateAsync_WhenConcurrentCreateWins_ReturnsCreationConflict()
     {
-        var existing = UserProfile.Create(_userId, "https://idp", "sub-789", "George", _now);
-
         A.CallTo(() => _profiles.GetByIdentityAsync("https://idp", "sub-789", A<CancellationToken>._))
-            .ReturnsNextFromSequence(null, existing);
+            .Returns((UserProfile?)null);
         A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._))
-            .Throws(new UniqueConstraintViolationException(
-                PersistenceConstraint.UserProfileIdentity,
-                new InvalidOperationException()));
+            .Returns(Result.Fail(new PersistenceConflictError(PersistenceConstraint.UserProfileIdentity)));
 
         var result = await _commands.GetOrCreateAsync(
             "https://idp",
@@ -89,8 +106,8 @@ public class UserProfileCommandsTests
             "George",
             CancellationToken.None);
 
-        Assert.That(result.IsSuccess, Is.True);
-        Assert.That(result.Value, Is.SameAs(existing));
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.UserProfileCreationConflict));
         A.CallTo(() => _profiles.Add(A<UserProfile>._)).MustHaveHappenedOnceExactly();
     }
 }

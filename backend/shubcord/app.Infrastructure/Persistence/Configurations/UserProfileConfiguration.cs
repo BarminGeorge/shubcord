@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace app.Infrastructure.Persistence.Configurations;
 
-internal sealed class UserProfileConfiguration : IEntityTypeConfiguration<UserProfile>
+internal sealed class UserProfileConfiguration : IAppEntityConfiguration, IEntityTypeConfiguration<UserProfile>
 {
     public void Configure(EntityTypeBuilder<UserProfile> builder)
     {

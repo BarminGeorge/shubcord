@@ -1,6 +1,7 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Repositories.Read;
 using app.Application.Abstractions.Repositories.Write;
+using app.Application.Errors;
 using app.Application.Models;
 using app.Application.Queries;
 using app.Application.Services;
@@ -17,7 +18,7 @@ public class ChannelQueriesTests
     private IServerRepository _servers = null!;
     private IServerChannelReadRepository _channelReads = null!;
     private IAccessService _access = null!;
-    private ICurrentUser _currentUser = null!;
+    private ICurrentUserProfile _currentUser = null!;
     private ChannelQueries _queries = null!;
 
     private readonly Guid _userId = Guid.NewGuid();
@@ -29,9 +30,7 @@ public class ChannelQueriesTests
     {
         _servers = A.Fake<IServerRepository>();
         _channelReads = A.Fake<IServerChannelReadRepository>();
-        _currentUser = A.Fake<ICurrentUser>();
-
-        A.CallTo(() => _currentUser.UserId).Returns(_userId);
+        _currentUser = new StubCurrentUserProfile(_userId);
 
         _access = new AccessService(
             _servers,
@@ -44,7 +43,7 @@ public class ChannelQueriesTests
     [Test]
     public async Task GetByServerIdAsync_WhenCallerIsNotMember_ReturnsMembershipRequired()
     {
-        var server = Server.Create(_serverId, Guid.NewGuid(), "Server", Guid.NewGuid(), _now).Server;
+        var server = Server.Create(_serverId, Guid.NewGuid(), "Server", _now);
         A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
             .Returns(new ServerMembership(server, null));
 
@@ -63,13 +62,13 @@ public class ChannelQueriesTests
         var result = await _queries.GetByServerIdAsync(_serverId, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
-        Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.ResourceNotFound));
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.ResourceNotFound));
     }
 
     [Test]
     public async Task GetByServerIdAsync_WhenCallerIsMember_ReturnsChannels()
     {
-        var server = Server.Create(_serverId, Guid.NewGuid(), "Server", Guid.NewGuid(), _now).Server;
+        var server = Server.Create(_serverId, Guid.NewGuid(), "Server", _now);
         var member = ServerMember.Create(_serverId, _userId, _now);
         var channel = new ServerChannelRecord(Guid.NewGuid(), _serverId, "general", _now);
 

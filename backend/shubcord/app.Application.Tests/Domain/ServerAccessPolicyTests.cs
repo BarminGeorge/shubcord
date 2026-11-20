@@ -36,7 +36,7 @@ public class ServerAccessPolicyTests
     [Test]
     public void EnsureOwner_WhenCallerIsNotOwner_ReturnsOwnerRequired()
     {
-        var server = Server.Create(_serverId, _ownerId, "Server", Guid.NewGuid(), _now).Server;
+        var server = Server.Create(_serverId, _ownerId, "Server", _now);
 
         var result = ServerAccessPolicy.EnsureOwner(server, _userId);
 

@@ -1,12 +1,13 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Repositories.Write;
 using app.Application.Commands;
-using app.Application.Exceptions;
+using app.Application.Errors;
 using app.Application.Services;
 using app.Domain.Errors;
 using app.Domain.Invites;
 using app.Domain.Servers;
 using FakeItEasy;
+using FluentResults;
 using NUnit.Framework;
 
 namespace app.Application.Tests;
@@ -18,7 +19,7 @@ public class InviteCommandsTests
     private IServerMemberRepository _members = null!;
     private IInviteRepository _invites = null!;
     private IAccessService _access = null!;
-    private ICurrentUser _currentUser = null!;
+    private ICurrentUserProfile _currentUser = null!;
     private TimeProvider _timeProvider = null!;
     private IUnitOfWork _unitOfWork = null!;
     private InviteCommands _commands = null!;
@@ -34,11 +35,10 @@ public class InviteCommandsTests
         _servers = A.Fake<IServerRepository>();
         _members = A.Fake<IServerMemberRepository>();
         _invites = A.Fake<IInviteRepository>();
-        _currentUser = A.Fake<ICurrentUser>();
+        _currentUser = new StubCurrentUserProfile(_userId);
         _timeProvider = A.Fake<TimeProvider>();
         _unitOfWork = A.Fake<IUnitOfWork>();
 
-        A.CallTo(() => _currentUser.UserId).Returns(_userId);
         A.CallTo(() => _timeProvider.GetUtcNow()).Returns(_now);
 
         _access = new AccessService(
@@ -58,7 +58,7 @@ public class InviteCommandsTests
     [Test]
     public async Task CreateAsync_WhenCallerIsNotOwner_ReturnsOwnerRequired()
     {
-        var server = Server.Create(_serverId, _ownerId, "Server", Guid.NewGuid(), _now).Server;
+        var server = Server.Create(_serverId, _ownerId, "Server", _now);
         A.CallTo(() => _servers.GetByIdAsync(_serverId, A<CancellationToken>._)).Returns(server);
 
         var result = await _commands.CreateAsync(_serverId, CancellationToken.None);
@@ -71,8 +71,9 @@ public class InviteCommandsTests
     [Test]
     public async Task CreateAsync_WhenCallerIsOwner_CreatesInviteWithCodeAndSaves()
     {
-        var server = Server.Create(_serverId, _userId, "Server", Guid.NewGuid(), _now).Server;
+        var server = Server.Create(_serverId, _userId, "Server", _now);
         A.CallTo(() => _servers.GetByIdAsync(_serverId, A<CancellationToken>._)).Returns(server);
+        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._)).Returns(Result.Ok());
 
         var result = await _commands.CreateAsync(_serverId, CancellationToken.None);
 
@@ -84,22 +85,19 @@ public class InviteCommandsTests
     }
 
     [Test]
-    public async Task CreateAsync_WhenCodeCollides_RetriesGeneration()
+    public async Task CreateAsync_WhenCodeCollides_ReturnsInviteCodeGenerationFailed()
     {
-        var server = Server.Create(_serverId, _userId, "Server", Guid.NewGuid(), _now).Server;
+        var server = Server.Create(_serverId, _userId, "Server", _now);
         A.CallTo(() => _servers.GetByIdAsync(_serverId, A<CancellationToken>._)).Returns(server);
         A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._))
-            .Throws(new UniqueConstraintViolationException(
-                PersistenceConstraint.InviteCode,
-                new InvalidOperationException()))
-            .Once()
-            .Then.Returns(Task.CompletedTask);
+            .Returns(Result.Fail(new PersistenceConflictError(PersistenceConstraint.InviteCode)));
 
         var result = await _commands.CreateAsync(_serverId, CancellationToken.None);
 
-        Assert.That(result.IsSuccess, Is.True);
-        A.CallTo(() => _invites.Add(A<Invite>._)).MustHaveHappenedTwiceExactly();
-        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._)).MustHaveHappenedTwiceExactly();
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.InviteCodeGenerationFailed));
+        A.CallTo(() => _invites.Add(A<Invite>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     [Test]
@@ -110,7 +108,7 @@ public class InviteCommandsTests
         var result = await _commands.JoinAsync("NOTFOUND12", CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
-        Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.InviteNotFound));
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.InviteNotFound));
     }
 
     [Test]
@@ -143,24 +141,20 @@ public class InviteCommandsTests
     }
 
     [Test]
-    public async Task JoinAsync_WhenConcurrentJoin_ReturnsExistingMembershipWithoutNewEventOrSave()
+    public async Task JoinAsync_WhenConcurrentJoin_ReturnsMembershipAlreadyExists()
     {
         var invite = Invite.Create(Guid.NewGuid(), _serverId, _ownerId, "VALIDCODE1", _now);
-        var existingFromConcurrent = ServerMember.Create(_serverId, _userId, _now);
 
         A.CallTo(() => _invites.GetByCodeAsync("VALIDCODE1", A<CancellationToken>._)).Returns(invite);
-        A.CallTo(() => _members.GetAsync(_serverId, _userId, A<CancellationToken>._))
-            .ReturnsNextFromSequence(null, existingFromConcurrent);
+        A.CallTo(() => _members.GetAsync(_serverId, _userId, A<CancellationToken>._)).Returns((ServerMember?)null);
         A.CallTo(() => _members.Add(A<ServerMember>._)).DoesNothing();
         A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._))
-            .Throws(new UniqueConstraintViolationException(
-                PersistenceConstraint.ServerMember,
-                new InvalidOperationException()));
+            .Returns(Result.Fail(new PersistenceConflictError(PersistenceConstraint.ServerMember)));
 
         var result = await _commands.JoinAsync("VALIDCODE1", CancellationToken.None);
 
-        Assert.That(result.IsSuccess, Is.True);
-        Assert.That(result.Value, Is.SameAs(existingFromConcurrent));
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.MembershipAlreadyExists));
         A.CallTo(() => _members.Add(A<ServerMember>._)).MustHaveHappenedOnceExactly();
         A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
@@ -172,6 +166,7 @@ public class InviteCommandsTests
 
         A.CallTo(() => _invites.GetByCodeAsync("VALIDCODE1", A<CancellationToken>._)).Returns(invite);
         A.CallTo(() => _members.GetAsync(_serverId, _userId, A<CancellationToken>._)).Returns((ServerMember?)null);
+        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._)).Returns(Result.Ok());
 
         var result = await _commands.JoinAsync("VALIDCODE1", CancellationToken.None);
 

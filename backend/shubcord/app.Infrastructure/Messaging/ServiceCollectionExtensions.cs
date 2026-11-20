@@ -7,15 +7,9 @@ namespace app.Infrastructure.Messaging;
 
 internal static class ServiceCollectionExtensions
 {
-    public static IServiceCollection AddMessaging(
-        this IServiceCollection services,
-        IConfiguration configuration)
+    public static IServiceCollection AddMessaging(this IServiceCollection services, IConfiguration configuration)
     {
-        var host = GetRequired(configuration, "RabbitMq:Host");
-        var username = GetRequired(configuration, "RabbitMq:Username");
-        var password = GetRequired(configuration, "RabbitMq:Password");
-        var port = ParsePort(configuration["RabbitMq:Port"]);
-        var virtualHost = configuration["RabbitMq:VirtualHost"] ?? "/";
+        var options = RabbitMqOptions.FromConfiguration(configuration);
 
         services.AddMassTransit(bus =>
         {
@@ -28,10 +22,10 @@ internal static class ServiceCollectionExtensions
 
             bus.UsingRabbitMq((context, rabbitMq) =>
             {
-                rabbitMq.Host(host, port, virtualHost, hostConfigurator =>
+                rabbitMq.Host(options.Host, options.Port, options.VirtualHost, host =>
                 {
-                    hostConfigurator.Username(username);
-                    hostConfigurator.Password(password);
+                    host.Username(options.Username);
+                    host.Password(options.Password);
                 });
 
                 rabbitMq.ConfigureEndpoints(context);
@@ -39,25 +33,5 @@ internal static class ServiceCollectionExtensions
         });
 
         return services;
-    }
-
-    private static string GetRequired(IConfiguration configuration, string key)
-    {
-        var value = configuration[key];
-
-        return string.IsNullOrWhiteSpace(value)
-            ? throw new InvalidOperationException($"Configuration value '{key}' is not set.")
-            : value;
-    }
-
-    private static ushort ParsePort(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return 5672;
-
-        return ushort.TryParse(value, out var port)
-            ? port
-            : throw new InvalidOperationException(
-                $"Configuration value 'RabbitMq:Port' is not a valid port: '{value}'.");
     }
 }

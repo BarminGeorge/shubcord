@@ -5,11 +5,7 @@ namespace app.Application.Abstractions.Commands;
 
 public interface IMessageCommands
 {
-    Task<Result<Message>> SendAsync(
-        Guid serverId,
-        Guid channelId,
-        string body,
-        CancellationToken cancellationToken);
+    Task<Result<Message>> SendAsync(Guid serverId, Guid channelId, string body, CancellationToken ct);
 
     Task<Result<Message>> EditAsync(
         Guid serverId,
@@ -17,12 +13,7 @@ public interface IMessageCommands
         Guid messageId,
         int expectedRevision,
         string body,
-        CancellationToken cancellationToken);
+        CancellationToken ct);
 
-    Task<Result> DeleteAsync(
-        Guid serverId,
-        Guid channelId,
-        Guid messageId,
-        int expectedRevision,
-        CancellationToken cancellationToken);
+    Task<Result> DeleteAsync(Guid serverId, Guid channelId, Guid messageId, int expectedRevision, CancellationToken ct);
 }

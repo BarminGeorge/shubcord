@@ -21,8 +21,10 @@ public sealed class ServerMember : Entity
         JoinedAt = joinedAt;
     }
 
-    public static ServerMember Create(Guid serverId, Guid userId, DateTimeOffset now) =>
-        Create(serverId, userId, null, now);
+    public static ServerMember Create(Guid serverId, Guid userId, DateTimeOffset now)
+    {
+        return Create(serverId, userId, null, now);
+    }
 
     public static ServerMember Create(Guid serverId, Guid userId, string? inviteCode, DateTimeOffset now)
     {
@@ -32,10 +34,7 @@ public sealed class ServerMember : Entity
         return member;
     }
 
-    public static Result<ServerMember> Join(
-        Invite invite,
-        Guid userId,
-        DateTimeOffset now)
+    public static Result<ServerMember> Join(Invite invite, Guid userId, DateTimeOffset now)
     {
         var usable = invite.EnsureUsable(now);
         if (usable.IsFailed)

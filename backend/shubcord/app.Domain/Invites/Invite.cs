@@ -40,8 +40,10 @@ public sealed class Invite : Entity
         return invite;
     }
 
-    public Result EnsureUsable(DateTimeOffset now) =>
-        now < ExpiresAt
+    public Result EnsureUsable(DateTimeOffset now)
+    {
+        return now < ExpiresAt
             ? Result.Ok()
             : Result.Fail(DomainErrors.InviteExpired);
+    }
 }

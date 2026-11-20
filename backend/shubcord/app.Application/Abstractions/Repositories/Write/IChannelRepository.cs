@@ -5,13 +5,9 @@ namespace app.Application.Abstractions.Repositories.Write;
 
 public interface IChannelRepository
 {
-    Task<Channel?> GetByIdAsync(Guid serverId, Guid channelId, CancellationToken cancellationToken);
+    Task<Channel?> GetByIdAsync(Guid serverId, Guid channelId, CancellationToken ct);
 
-    Task<ChannelAccess?> GetAccessAsync(
-        Guid serverId,
-        Guid channelId,
-        Guid userId,
-        CancellationToken cancellationToken);
+    Task<ChannelAccess?> GetAccessAsync(Guid serverId, Guid channelId, Guid userId, CancellationToken ct);
 
     void Add(Channel channel);
 }

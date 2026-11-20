@@ -1,20 +1,23 @@
-using app.Domain.Errors;
+using app.Application.Errors;
 using FluentResults;
 
 namespace app.Application.Abstractions.Repositories.Write;
 
 public static class UnitOfWorkExtensions
 {
-    public static async Task<Result<T>> SaveChangesAsync<T>(
+    public static async Task<Result<T>> SaveAsync<T>(
         this IUnitOfWork unitOfWork,
         T value,
-        CancellationToken cancellationToken,
-        DomainError concurrencyError)
+        CancellationToken ct)
     {
-        var result = await unitOfWork.SaveChangesAsync(cancellationToken, concurrencyError);
+        var result = await unitOfWork.SaveChangesAsync(ct);
+        if (result.IsSuccess)
+            return Result.Ok(value);
 
-        return result.IsFailed
+        var conflict = result.Errors.OfType<PersistenceConflictError>().FirstOrDefault();
+
+        return conflict is null
             ? Result.Fail<T>(result.Errors)
-            : Result.Ok(value);
+            : Result.Fail<T>(conflict.Constraint.ToDomainError());
     }
 }

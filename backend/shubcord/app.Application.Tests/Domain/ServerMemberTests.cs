@@ -41,7 +41,7 @@ public class ServerMemberTests
     [Test]
     public void Leave_WhenOwner_ReturnsOwnerCannotLeaveWithoutEvent()
     {
-        var server = Server.Create(_serverId, _ownerId, "Server", Guid.NewGuid(), _now).Server;
+        var server = Server.Create(_serverId, _ownerId, "Server", _now);
         var ownerMembership = ServerMember.Create(_serverId, _ownerId, _now);
         ownerMembership.ClearDomainEvents();
 
@@ -55,7 +55,7 @@ public class ServerMemberTests
     [Test]
     public void Leave_WhenRegularMember_RaisesMemberLeft()
     {
-        var server = Server.Create(_serverId, _ownerId, "Server", Guid.NewGuid(), _now).Server;
+        var server = Server.Create(_serverId, _ownerId, "Server", _now);
         var member = ServerMember.Create(_serverId, _userId, _now);
         member.ClearDomainEvents();
 

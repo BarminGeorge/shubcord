@@ -1,6 +1,7 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Repositories.Write;
 using app.Application.Commands;
+using app.Application.Errors;
 using app.Application.Models;
 using app.Application.Services;
 using app.Domain.Errors;
@@ -19,7 +20,7 @@ public class MessageCommandsTests
     private IChannelRepository _channels = null!;
     private IMessageRepository _messages = null!;
     private IAccessService _access = null!;
-    private ICurrentUser _currentUser = null!;
+    private ICurrentUserProfile _currentUser = null!;
     private TimeProvider _timeProvider = null!;
     private IUnitOfWork _unitOfWork = null!;
     private MessageCommands _commands = null!;
@@ -35,11 +36,10 @@ public class MessageCommandsTests
         _servers = A.Fake<IServerRepository>();
         _channels = A.Fake<IChannelRepository>();
         _messages = A.Fake<IMessageRepository>();
-        _currentUser = A.Fake<ICurrentUser>();
+        _currentUser = new StubCurrentUserProfile(_userId);
         _timeProvider = A.Fake<TimeProvider>();
         _unitOfWork = A.Fake<IUnitOfWork>();
 
-        A.CallTo(() => _currentUser.UserId).Returns(_userId);
         A.CallTo(() => _timeProvider.GetUtcNow()).Returns(_now);
 
         _access = new AccessService(_servers, _channels, _messages, _currentUser);
@@ -60,7 +60,7 @@ public class MessageCommandsTests
         var result = await _commands.SendAsync(_serverId, _channelId, "Hello", CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
-        Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.ResourceNotFound));
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.ResourceNotFound));
         A.CallTo(() => _messages.Add(A<Message>._)).MustNotHaveHappened();
     }
 
@@ -78,23 +78,11 @@ public class MessageCommandsTests
     }
 
     [Test]
-    public async Task SendAsync_WhenBodyIsEmpty_ReturnsValidationError()
-    {
-        A.CallTo(() => _channels.GetAccessAsync(_serverId, _channelId, _userId, A<CancellationToken>._))
-            .Returns(new ChannelAccess(IsMember: true));
-
-        var result = await _commands.SendAsync(_serverId, _channelId, "   ", CancellationToken.None);
-
-        Assert.That(result.IsFailed, Is.True);
-        Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MessageBodyInvalid));
-        A.CallTo(() => _messages.Add(A<Message>._)).MustNotHaveHappened();
-    }
-
-    [Test]
     public async Task SendAsync_WhenMember_CreatesAndSaves()
     {
         A.CallTo(() => _channels.GetAccessAsync(_serverId, _channelId, _userId, A<CancellationToken>._))
             .Returns(new ChannelAccess(IsMember: true));
+        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._)).Returns(Result.Ok());
 
         var result = await _commands.SendAsync(_serverId, _channelId, " Hello ", CancellationToken.None);
 
@@ -121,7 +109,7 @@ public class MessageCommandsTests
             CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
-        Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.ResourceNotFound));
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.ResourceNotFound));
     }
 
     [Test]
@@ -139,8 +127,7 @@ public class MessageCommandsTests
         A.CallTo(() => _messages.GetForModificationAsync(
                 _serverId, _channelId, message.Id, _userId, A<CancellationToken>._))
             .Returns(new MessageAccess(message, member));
-        A.CallTo(() => _unitOfWork.SaveChangesAsync(
-                A<CancellationToken>._, DomainErrors.MessageVersionConflict))
+        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._))
             .Returns(Result.Ok());
 
         var result = await _commands.EditAsync(
@@ -154,13 +141,12 @@ public class MessageCommandsTests
         Assert.That(result.IsSuccess, Is.True);
         Assert.That(result.Value.Body, Is.EqualTo("Edited"));
         A.CallTo(() => _messages.Update(message, 1)).MustHaveHappenedOnceExactly();
-        A.CallTo(() => _unitOfWork.SaveChangesAsync(
-                A<CancellationToken>._, DomainErrors.MessageVersionConflict))
+        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._))
             .MustHaveHappenedOnceExactly();
     }
 
     [Test]
-    public async Task EditAsync_WhenConcurrentUpdateWins_ReturnsVersionConflict()
+    public async Task EditAsync_WhenSaveFails_ReturnsSaveError()
     {
         var message = Message.Create(Guid.NewGuid(), _serverId, _channelId, _userId, "Hello", _now);
         var member = ServerMember.Create(_serverId, _userId, _now);
@@ -168,9 +154,8 @@ public class MessageCommandsTests
         A.CallTo(() => _messages.GetForModificationAsync(
                 _serverId, _channelId, message.Id, _userId, A<CancellationToken>._))
             .Returns(new MessageAccess(message, member));
-        A.CallTo(() => _unitOfWork.SaveChangesAsync(
-                A<CancellationToken>._, DomainErrors.MessageVersionConflict))
-            .Returns(Result.Fail(DomainErrors.MessageVersionConflict));
+        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._))
+            .Returns(Result.Fail(new ConcurrencyConflictError()));
 
         var result = await _commands.EditAsync(
             _serverId,
@@ -181,7 +166,7 @@ public class MessageCommandsTests
             CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
-        Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MessageVersionConflict));
+        Assert.That(result.Errors.OfType<ConcurrencyConflictError>().Any(), Is.True);
     }
 
     [Test]
@@ -193,8 +178,7 @@ public class MessageCommandsTests
         A.CallTo(() => _messages.GetForModificationAsync(
                 _serverId, _channelId, message.Id, _userId, A<CancellationToken>._))
             .Returns(new MessageAccess(message, member));
-        A.CallTo(() => _unitOfWork.SaveChangesAsync(
-                A<CancellationToken>._, DomainErrors.MessageVersionConflict))
+        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._))
             .Returns(Result.Ok());
 
         var result = await _commands.DeleteAsync(
@@ -207,13 +191,12 @@ public class MessageCommandsTests
         Assert.That(result.IsSuccess, Is.True);
         Assert.That(message.IsDeleted, Is.True);
         A.CallTo(() => _messages.Update(message, 1)).MustHaveHappenedOnceExactly();
-        A.CallTo(() => _unitOfWork.SaveChangesAsync(
-                A<CancellationToken>._, DomainErrors.MessageVersionConflict))
+        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._))
             .MustHaveHappenedOnceExactly();
     }
 
     [Test]
-    public async Task DeleteAsync_WhenConcurrentUpdateWins_ReturnsVersionConflict()
+    public async Task DeleteAsync_WhenSaveFails_ReturnsSaveError()
     {
         var message = Message.Create(Guid.NewGuid(), _serverId, _channelId, _userId, "Hello", _now);
         var member = ServerMember.Create(_serverId, _userId, _now);
@@ -221,9 +204,8 @@ public class MessageCommandsTests
         A.CallTo(() => _messages.GetForModificationAsync(
                 _serverId, _channelId, message.Id, _userId, A<CancellationToken>._))
             .Returns(new MessageAccess(message, member));
-        A.CallTo(() => _unitOfWork.SaveChangesAsync(
-                A<CancellationToken>._, DomainErrors.MessageVersionConflict))
-            .Returns(Result.Fail(DomainErrors.MessageVersionConflict));
+        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._))
+            .Returns(Result.Fail(new ConcurrencyConflictError()));
 
         var result = await _commands.DeleteAsync(
             _serverId,
@@ -233,6 +215,6 @@ public class MessageCommandsTests
             CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
-        Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MessageVersionConflict));
+        Assert.That(result.Errors.OfType<ConcurrencyConflictError>().Any(), Is.True);
     }
 }

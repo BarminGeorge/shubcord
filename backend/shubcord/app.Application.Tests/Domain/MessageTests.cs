@@ -91,7 +91,19 @@ public class MessageTests
 
         var deleted = message.DomainEvents.Last() as MessageDeleted;
         Assert.That(deleted, Is.Not.Null);
-        Assert.That(deleted!.Body, Is.Null);
+    }
+
+    [Test]
+    public void Delete_WhenAlreadyDeletedWithDifferentRevision_ReturnsOkWithoutNewEvent()
+    {
+        var message = Message.Create(_id, _serverId, _channelId, _authorId, "Hello", _now);
+        message.Delete(1, _now);
+
+        var result = message.Delete(99, _now.AddMinutes(1));
+
+        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(message.Revision, Is.EqualTo(2));
+        Assert.That(message.DomainEvents, Has.Count.EqualTo(2));
     }
 
     [Test]

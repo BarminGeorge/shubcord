@@ -4,10 +4,7 @@ namespace app.Domain.Events;
 
 public sealed record MemberLeft : DomainEvent
 {
-    public MemberLeft(
-        Guid serverId,
-        Guid userId,
-        DateTimeOffset leftAt)
+    public MemberLeft(Guid serverId, Guid userId, DateTimeOffset leftAt)
         : base(userId, leftAt)
     {
         ServerId = serverId;

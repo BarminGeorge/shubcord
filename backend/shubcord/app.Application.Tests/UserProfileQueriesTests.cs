@@ -1,5 +1,6 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Repositories.Read;
+using app.Application.Errors;
 using app.Application.Models;
 using app.Application.Queries;
 using app.Domain.Errors;
@@ -12,7 +13,7 @@ namespace app.Application.Tests;
 public class UserProfileQueriesTests
 {
     private IUserProfileReadRepository _profiles = null!;
-    private ICurrentUser _currentUser = null!;
+    private ICurrentUserProfile _currentUser = null!;
     private UserProfileQueries _queries = null!;
 
     private readonly Guid _userId = Guid.NewGuid();
@@ -22,9 +23,7 @@ public class UserProfileQueriesTests
     public void SetUp()
     {
         _profiles = A.Fake<IUserProfileReadRepository>();
-        _currentUser = A.Fake<ICurrentUser>();
-
-        A.CallTo(() => _currentUser.UserId).Returns(_userId);
+        _currentUser = new StubCurrentUserProfile(_userId);
 
         _queries = new UserProfileQueries(_profiles, _currentUser);
     }
@@ -38,7 +37,7 @@ public class UserProfileQueriesTests
         var result = await _queries.GetCurrentAsync(CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
-        Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.ResourceNotFound));
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.ResourceNotFound));
     }
 
     [Test]

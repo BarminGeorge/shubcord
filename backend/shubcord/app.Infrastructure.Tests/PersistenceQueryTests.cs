@@ -1,8 +1,12 @@
-using app.Application.Exceptions;
+using app.Application.Errors;
+using app.Application.Models;
+using app.Application.Pagination;
+using app.Domain.Invites;
 using app.Domain.Messages;
 using app.Domain.Servers;
 using app.Domain.UserProfiles;
 using app.Infrastructure.Persistence;
+using app.Infrastructure.Persistence.ReadModels;
 using app.Infrastructure.Persistence.Repositories;
 using FakeItEasy;
 using MassTransit;
@@ -38,6 +42,9 @@ public class PersistenceQueryTests
 
         await using var dbContext = CreateContext();
         await dbContext.Database.MigrateAsync();
+
+        await using var readModelDbContext = CreateReadModelContext();
+        await readModelDbContext.Database.MigrateAsync();
     }
 
     [OneTimeTearDown]
@@ -59,7 +66,7 @@ public class PersistenceQueryTests
 
         var owner = UserProfile.Create(_ownerId, "https://idp", $"owner-{_ownerId}", "Owner", Now);
         var other = UserProfile.Create(_otherUserId, "https://idp", $"other-{_otherUserId}", "Other", Now);
-        var serverCreation = Server.Create(_serverId, _ownerId, "Server", _channelId, Now);
+        var serverCreation = ServerFactory.Create(_serverId, _ownerId, "Server", _channelId, Now);
         var message = Message.Create(_messageId, _serverId, _channelId, _ownerId, "Hello", Now);
 
         dbContext.UserProfiles.AddRange(owner, other);
@@ -203,25 +210,136 @@ public class PersistenceQueryTests
     }
 
     [Test]
+    public async Task ServerMemberReadRepository_ReturnsOwnerFlagAndStableOrder()
+    {
+        await using var dbContext = CreateContext();
+        var repository = new ServerMemberReadRepository(dbContext);
+
+        var members = await repository.GetByServerIdAsync(_serverId, CancellationToken.None);
+
+        Assert.That(members, Has.Count.EqualTo(1));
+        Assert.That(members[0].UserId, Is.EqualTo(_ownerId));
+        Assert.That(members[0].DisplayName, Is.EqualTo("Owner"));
+        Assert.That(members[0].IsOwner, Is.True);
+    }
+
+    [Test]
+    public async Task UserServerReadRepository_ReturnsUserServers()
+    {
+        await using var dbContext = CreateContext();
+        var repository = new UserServerReadRepository(dbContext);
+
+        var servers = await repository.GetByUserIdAsync(_ownerId, CancellationToken.None);
+
+        Assert.That(servers, Has.Count.EqualTo(1));
+        Assert.That(servers[0].Id, Is.EqualTo(_serverId));
+        Assert.That(servers[0].Name, Is.EqualTo("Server"));
+    }
+
+    [Test]
+    public async Task ServerInviteReadRepository_ReturnsNewestInvitesFirst()
+    {
+        await using var dbContext = CreateContext();
+        var older = Invite.Create(Guid.NewGuid(), _serverId, _ownerId, "OLDERCODE1", Now.AddMinutes(-2));
+        var newer = Invite.Create(Guid.NewGuid(), _serverId, _ownerId, "NEWERCODE1", Now.AddMinutes(-1));
+        dbContext.Invites.AddRange(older, newer);
+        await dbContext.SaveChangesAsync();
+
+        var repository = new ServerInviteReadRepository(dbContext);
+        var invites = await repository.GetByServerIdAsync(_serverId, CancellationToken.None);
+
+        Assert.That(invites, Has.Count.EqualTo(2));
+        Assert.That(invites[0].Id, Is.EqualTo(newer.Id));
+        Assert.That(invites[0].CreatorDisplayName, Is.EqualTo("Owner"));
+    }
+
+    [Test]
+    public async Task ServerChannelReadRepository_ReturnsChannelsWithCounters()
+    {
+        await using var dbContext = CreateContext();
+        await using var readModelDbContext = CreateReadModelContext();
+
+        readModelDbContext.ChannelMessageCounters.Add(new ChannelMessageCounter
+        {
+            ChannelId = _channelId,
+            ServerId = _serverId,
+            TotalCount = 5,
+            ActiveCount = 4
+        });
+        await readModelDbContext.SaveChangesAsync();
+
+        var repository = new ServerChannelReadRepository(dbContext, readModelDbContext);
+        var channels = await repository.GetByServerIdsAsync([_serverId], CancellationToken.None);
+
+        Assert.That(channels, Has.Count.EqualTo(1));
+        Assert.That(channels[0].Id, Is.EqualTo(_channelId));
+        Assert.That(channels[0].TotalCount, Is.EqualTo(5));
+        Assert.That(channels[0].ActiveCount, Is.EqualTo(4));
+    }
+
+    [Test]
+    public async Task ServerJournalReadRepository_ReturnsEventsNewestFirstAndParsesPayload()
+    {
+        await using var readModelDbContext = CreateReadModelContext();
+
+        readModelDbContext.ServerEvents.AddRange(
+            new ServerEvent
+            {
+                EventId = Guid.NewGuid(),
+                ServerId = _serverId,
+                OccurredAt = Now.AddMinutes(-2),
+                Type = ServerEventType.ServerCreated,
+                ActorId = _ownerId,
+                ActorDisplayName = "Owner",
+                Payload = """{"value":1}"""
+            },
+            new ServerEvent
+            {
+                EventId = Guid.NewGuid(),
+                ServerId = _serverId,
+                OccurredAt = Now.AddMinutes(-1),
+                Type = ServerEventType.ChannelCreated,
+                ActorId = _ownerId,
+                ActorDisplayName = "Owner",
+                ChannelName = "general",
+                Payload = """{"value":2}"""
+            });
+        await readModelDbContext.SaveChangesAsync();
+
+        var repository = new ServerJournalReadRepository(readModelDbContext);
+        var journal = await repository.GetByServerIdAsync(
+            _serverId,
+            new CursorPageQuery(null, 100, CancellationToken.None));
+
+        Assert.That(journal, Has.Count.EqualTo(2));
+        Assert.That(journal[0].Type, Is.EqualTo(ServerEventType.ChannelCreated));
+        Assert.That(journal[1].Type, Is.EqualTo(ServerEventType.ServerCreated));
+        Assert.That(journal[0].ActorDisplayName, Is.EqualTo("Owner"));
+        Assert.That(journal[0].ChannelName, Is.EqualTo("general"));
+        Assert.That(journal[0].Payload?.GetProperty("value").GetInt32(), Is.EqualTo(2));
+    }
+
+    [Test]
     public async Task SaveChangesAsync_PublishesDomainEventsAndClearsThem()
     {
         await using var dbContext = CreateContext();
         var publishEndpoint = A.Fake<IPublishEndpoint>();
-        var unitOfWork = new UnitOfWork(dbContext, publishEndpoint);
+        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint));
         var serverId = Guid.NewGuid();
         var channelId = Guid.NewGuid();
         var ownerId = Guid.NewGuid();
 
         var owner = UserProfile.Create(ownerId, "https://idp", $"owner-{ownerId}", "Owner", Now);
-        var creation = Server.Create(serverId, ownerId, "Server", channelId, Now);
+        var creation = ServerFactory.Create(serverId, ownerId, "Server", channelId, Now);
 
         dbContext.UserProfiles.Add(owner);
         dbContext.Servers.Add(creation.Server);
         dbContext.ServerMembers.Add(creation.OwnerMembership);
         dbContext.Channels.Add(creation.DefaultChannel);
 
-        await unitOfWork.SaveChangesAsync(CancellationToken.None);
+        var result = await unitOfWork.SaveChangesAsync(CancellationToken.None);
 
+        Assert.That(result.IsSuccess, Is.True);
         A.CallTo(() => publishEndpoint.Publish(
                 A<object>._,
                 A<Type>._,
@@ -234,11 +352,11 @@ public class PersistenceQueryTests
     }
 
     [Test]
-    public async Task SaveChangesAsync_WhenUniqueConstraintViolated_ThrowsMappedExceptionAndClearsChanges()
+    public async Task SaveChangesAsync_WhenUniqueConstraintViolated_ReturnsMappedConflictAndClearsChanges()
     {
         await using var dbContext = CreateContext();
         var publishEndpoint = A.Fake<IPublishEndpoint>();
-        var unitOfWork = new UnitOfWork(dbContext, publishEndpoint);
+        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint));
         var issuer = $"issuer-{Guid.NewGuid()}";
         var subject = $"subject-{Guid.NewGuid()}";
 
@@ -249,11 +367,33 @@ public class PersistenceQueryTests
         var duplicate = UserProfile.Create(Guid.NewGuid(), issuer, subject, "Duplicate", Now);
         dbContext.UserProfiles.Add(duplicate);
 
-        var exception = Assert.ThrowsAsync<UniqueConstraintViolationException>(
-            async () => await unitOfWork.SaveChangesAsync(CancellationToken.None));
+        var result = await unitOfWork.SaveChangesAsync(CancellationToken.None);
 
-        Assert.That(exception, Is.Not.Null);
-        Assert.That(exception!.Constraint, Is.EqualTo(PersistenceConstraint.UserProfileIdentity));
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(
+            result.Errors.OfType<PersistenceConflictError>().Single().Constraint,
+            Is.EqualTo(PersistenceConstraint.UserProfileIdentity));
+        Assert.That(dbContext.ChangeTracker.Entries(), Is.Empty);
+    }
+
+    [Test]
+    public async Task SaveChangesAsync_WhenUniqueConstraintViolated_ClearsDomainEvents()
+    {
+        await using var dbContext = CreateContext();
+        var publishEndpoint = A.Fake<IPublishEndpoint>();
+        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint));
+
+        var first = Invite.Create(Guid.NewGuid(), _serverId, _ownerId, "DUPCODE123", Now);
+        dbContext.Invites.Add(first);
+        await unitOfWork.SaveChangesAsync(CancellationToken.None);
+
+        var duplicate = Invite.Create(Guid.NewGuid(), _serverId, _ownerId, "DUPCODE123", Now);
+        dbContext.Invites.Add(duplicate);
+
+        var result = await unitOfWork.SaveChangesAsync(CancellationToken.None);
+
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(duplicate.DomainEvents, Is.Empty);
         Assert.That(dbContext.ChangeTracker.Entries(), Is.Empty);
     }
 
@@ -264,5 +404,20 @@ public class PersistenceQueryTests
             .Options;
 
         return new AppDbContext(options);
+    }
+
+    private ReadModelDbContext CreateReadModelContext()
+    {
+        var options = new DbContextOptionsBuilder<ReadModelDbContext>()
+            .UseNpgsql(
+                _connectionString,
+                npgsql =>
+                {
+                    npgsql.MapEnum<ServerEventType>("server_event_type", "read_model");
+                    npgsql.MigrationsHistoryTable("__ef_migrations_history", "read_model");
+                })
+            .Options;
+
+        return new ReadModelDbContext(options);
     }
 }

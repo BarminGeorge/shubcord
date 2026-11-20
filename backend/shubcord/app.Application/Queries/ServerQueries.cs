@@ -2,7 +2,7 @@ using app.Application.Abstractions;
 using app.Application.Abstractions.Queries;
 using app.Application.Abstractions.Repositories.Read;
 using app.Application.Models;
-using app.Domain.Servers;
+using app.Application.Pagination;
 using FluentResults;
 
 namespace app.Application.Queries;
@@ -13,21 +13,18 @@ public sealed class ServerQueries(
     IServerJournalReadRepository journal,
     IServerChannelReadRepository channelReads,
     IAccessService accessService,
-    ICurrentUser currentUser) : IServerQueries
+    ICurrentUserProfile currentUser,
+    CursorPageReader cursorPageReader) : IServerQueries
 {
-    public async Task<Result<IReadOnlyList<UserServerRecord>>> GetMineAsync(CancellationToken cancellationToken)
-    {
-        var result = await userServers.GetByUserIdAsync(currentUser.UserId, cancellationToken);
-        return Result.Ok(result);
-    }
-
     public async Task<Result<IReadOnlyList<UserServerWithChannelsRecord>>> GetMineWithChannelsAsync(
-        CancellationToken cancellationToken)
+        CancellationToken ct)
     {
-        var servers = await userServers.GetByUserIdAsync(currentUser.UserId, cancellationToken);
-        var channels = await channelReads.GetByServerIdsAsync(
-            servers.Select(server => server.Id).ToArray(),
-            cancellationToken);
+        var user = await currentUser.GetUserIdAsync(ct);
+        if (user.IsFailed)
+            return Result.Fail<IReadOnlyList<UserServerWithChannelsRecord>>(user.Errors);
+
+        var servers = await userServers.GetByUserIdAsync(user.Value, ct);
+        var channels = await channelReads.GetByServerIdsAsync(servers.Select(server => server.Id).ToArray(), ct);
         var channelsByServer = channels.ToLookup(channel => channel.ServerId);
 
         var result = servers
@@ -43,30 +40,29 @@ public sealed class ServerQueries(
         return Result.Ok<IReadOnlyList<UserServerWithChannelsRecord>>(result);
     }
 
-    public Task<Result<Server>> GetByIdAsync(Guid serverId, CancellationToken cancellationToken) =>
-        accessService.GetServerForMemberAsync(serverId, cancellationToken);
-
-    public async Task<Result<IReadOnlyList<ServerMemberRecord>>> GetMembersAsync(
-        Guid serverId,
-        CancellationToken cancellationToken)
+    public async Task<Result<IReadOnlyList<ServerMemberRecord>>> GetMembersAsync(Guid serverId, CancellationToken ct)
     {
-        var access = await accessService.EnsureMemberAsync(serverId, cancellationToken);
+        var access = await accessService.EnsureMemberAsync(serverId, ct);
         if (access.IsFailed)
             return Result.Fail<IReadOnlyList<ServerMemberRecord>>(access.Errors);
 
-        var result = await members.GetByServerIdAsync(serverId, cancellationToken);
+        var result = await members.GetByServerIdAsync(serverId, ct);
         return Result.Ok(result);
     }
 
-    public async Task<Result<IReadOnlyList<ServerJournalRecord>>> GetJournalAsync(
+    public async Task<Result<CursorPagedResult<ServerJournalRecord>>> GetJournalAsync(
         Guid serverId,
-        CancellationToken cancellationToken)
+        string? cursor,
+        int limit,
+        CancellationToken ct)
     {
-        var access = await accessService.EnsureMemberAsync(serverId, cancellationToken);
+        var access = await accessService.EnsureMemberAsync(serverId, ct);
         if (access.IsFailed)
-            return Result.Fail<IReadOnlyList<ServerJournalRecord>>(access.Errors);
+            return Result.Fail<CursorPagedResult<ServerJournalRecord>>(access.Errors);
 
-        var result = await journal.GetByServerIdAsync(serverId, cancellationToken);
-        return Result.Ok(result);
+        return await cursorPageReader
+            .ReadPage(cursor, limit, DefaultPageSize.Journal)
+            .From(query => journal.GetByServerIdAsync(serverId, query))
+            .ToResultAsync(ct);
     }
 }

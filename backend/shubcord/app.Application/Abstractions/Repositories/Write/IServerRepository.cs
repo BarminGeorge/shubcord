@@ -5,14 +5,9 @@ namespace app.Application.Abstractions.Repositories.Write;
 
 public interface IServerRepository
 {
-    Task<Server?> GetByIdAsync(Guid serverId, CancellationToken cancellationToken);
+    Task<Server?> GetByIdAsync(Guid serverId, CancellationToken ct);
 
-    Task<ServerMembership?> GetWithMembershipAsync(
-        Guid serverId,
-        Guid userId,
-        CancellationToken cancellationToken);
+    Task<ServerMembership?> GetWithMembershipAsync(Guid serverId, Guid userId, CancellationToken ct);
 
     void Add(Server server);
-
-    void Update(Server server);
 }

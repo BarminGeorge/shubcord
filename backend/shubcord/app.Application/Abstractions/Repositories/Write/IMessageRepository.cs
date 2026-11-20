@@ -5,18 +5,12 @@ namespace app.Application.Abstractions.Repositories.Write;
 
 public interface IMessageRepository
 {
-    Task<Message?> GetByIdAsync(
-        Guid serverId,
-        Guid channelId,
-        Guid messageId,
-        CancellationToken cancellationToken);
-
     Task<MessageAccess?> GetForModificationAsync(
         Guid serverId,
         Guid channelId,
         Guid messageId,
         Guid userId,
-        CancellationToken cancellationToken);
+        CancellationToken ct);
 
     void Add(Message message);
 

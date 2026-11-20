@@ -1,58 +1,39 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Commands;
-using app.Application.Abstractions.Repositories.Read;
 using app.Application.Abstractions.Repositories.Write;
-using app.Application.Exceptions;
 using app.Domain.Channels;
-using app.Domain.Errors;
 using FluentResults;
 
 namespace app.Application.Commands;
 
 public sealed class ChannelCommands(
     IChannelRepository channels,
-    IServerChannelReadRepository channelReads,
     IAccessService accessService,
-    ICurrentUser currentUser,
+    ICurrentUserProfile currentUser,
     TimeProvider timeProvider,
     IUnitOfWork unitOfWork) : IChannelCommands
 {
-    public async Task<Result<Channel>> CreateAsync(
-        Guid serverId,
-        string name,
-        CancellationToken cancellationToken)
+    public async Task<Result<Channel>> CreateAsync(Guid serverId, string name, CancellationToken ct)
     {
-        var access = await accessService.EnsureCanCreateChannelAsync(serverId, cancellationToken);
+        var access = await accessService.EnsureOwnerAsync(serverId, ct);
         if (access.IsFailed)
             return Result.Fail<Channel>(access.Errors);
 
         var normalizedName = (name ?? string.Empty).Trim();
-        if (normalizedName.Length is 0 or > 100)
-            return Result.Fail<Channel>(DomainErrors.ChannelNameInvalid);
 
-        var exists = await channelReads.NameExistsAsync(serverId, normalizedName, cancellationToken);
-        if (exists)
-            return Result.Fail<Channel>(DomainErrors.ChannelNameTaken);
+        var user = await currentUser.GetUserIdAsync(ct);
+        if (user.IsFailed)
+            return Result.Fail<Channel>(user.Errors);
 
         var channel = Channel.Create(
             Guid.NewGuid(),
             serverId,
             normalizedName,
-            currentUser.UserId,
+            user.Value,
             timeProvider.GetUtcNow());
 
         channels.Add(channel);
 
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        catch (UniqueConstraintViolationException exception)
-            when (exception.Constraint == PersistenceConstraint.ChannelName)
-        {
-            return Result.Fail<Channel>(DomainErrors.ChannelNameTaken);
-        }
-
-        return Result.Ok(channel);
+        return await unitOfWork.SaveAsync(channel, ct);
     }
 }

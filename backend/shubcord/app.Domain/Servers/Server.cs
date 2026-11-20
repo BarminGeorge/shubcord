@@ -23,11 +23,7 @@ public sealed class Server : Entity
         CreatedAt = createdAt;
     }
 
-    public static Server Create(
-        Guid id,
-        Guid ownerId,
-        string name,
-        DateTimeOffset now)
+    public static Server Create(Guid id, Guid ownerId, string name, DateTimeOffset now)
     {
         var server = new Server(id, ownerId, name, now);
         server.Raise(new ServerCreated(id, ownerId, name, now));

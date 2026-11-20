@@ -17,7 +17,7 @@ public class InviteQueriesTests
     private IServerRepository _servers = null!;
     private IServerInviteReadRepository _inviteReads = null!;
     private IAccessService _access = null!;
-    private ICurrentUser _currentUser = null!;
+    private ICurrentUserProfile _currentUser = null!;
     private InviteQueries _queries = null!;
 
     private readonly Guid _userId = Guid.NewGuid();
@@ -29,9 +29,7 @@ public class InviteQueriesTests
     {
         _servers = A.Fake<IServerRepository>();
         _inviteReads = A.Fake<IServerInviteReadRepository>();
-        _currentUser = A.Fake<ICurrentUser>();
-
-        A.CallTo(() => _currentUser.UserId).Returns(_userId);
+        _currentUser = new StubCurrentUserProfile(_userId);
 
         _access = new AccessService(
             _servers,
@@ -44,7 +42,7 @@ public class InviteQueriesTests
     [Test]
     public async Task GetByServerIdAsync_WhenCallerIsNotOwner_ReturnsOwnerRequired()
     {
-        var server = Server.Create(_serverId, Guid.NewGuid(), "Server", Guid.NewGuid(), _now).Server;
+        var server = Server.Create(_serverId, Guid.NewGuid(), "Server", _now);
         A.CallTo(() => _servers.GetByIdAsync(_serverId, A<CancellationToken>._)).Returns(server);
 
         var result = await _queries.GetByServerIdAsync(_serverId, CancellationToken.None);
@@ -56,7 +54,7 @@ public class InviteQueriesTests
     [Test]
     public async Task GetByServerIdAsync_WhenCallerIsOwner_ReturnsInvites()
     {
-        var server = Server.Create(_serverId, _userId, "Server", Guid.NewGuid(), _now).Server;
+        var server = Server.Create(_serverId, _userId, "Server", _now);
         var invite = new ServerInviteRecord(Guid.NewGuid(), _serverId, _userId, "User", _now, _now.AddDays(7));
         A.CallTo(() => _servers.GetByIdAsync(_serverId, A<CancellationToken>._)).Returns(server);
         A.CallTo(() => _inviteReads.GetByServerIdAsync(_serverId, A<CancellationToken>._)).Returns(new List<ServerInviteRecord> { invite });

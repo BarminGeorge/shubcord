@@ -1,4 +1,5 @@
 using app.Application.Models;
+using app.Application.Pagination;
 using FluentResults;
 
 namespace app.Application.Abstractions.Queries;
@@ -10,5 +11,5 @@ public interface IMessageQueries
         Guid channelId,
         string? cursor,
         int limit,
-        CancellationToken cancellationToken);
+        CancellationToken ct);
 }

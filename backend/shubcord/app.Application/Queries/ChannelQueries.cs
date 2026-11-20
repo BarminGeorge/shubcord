@@ -10,15 +10,13 @@ public sealed class ChannelQueries(
     IServerChannelReadRepository channels,
     IAccessService accessService) : IChannelQueries
 {
-    public async Task<Result<IReadOnlyList<ServerChannelRecord>>> GetByServerIdAsync(
-        Guid serverId,
-        CancellationToken cancellationToken)
+    public async Task<Result<IReadOnlyList<ServerChannelRecord>>> GetByServerIdAsync(Guid serverId, CancellationToken ct)
     {
-        var access = await accessService.EnsureMemberAsync(serverId, cancellationToken);
+        var access = await accessService.EnsureMemberAsync(serverId, ct);
         if (access.IsFailed)
             return Result.Fail<IReadOnlyList<ServerChannelRecord>>(access.Errors);
 
-        var result = await channels.GetByServerIdAsync(serverId, cancellationToken);
+        var result = await channels.GetByServerIdAsync(serverId, ct);
         return Result.Ok(result);
     }
 }

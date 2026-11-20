@@ -1,11 +1,11 @@
+using app.Application.Errors;
 using app.Application.Models;
 using app.Application.Services;
 using app.Domain.Channels;
-using app.Domain.Errors;
 using app.Application.Abstractions;
+using app.Application.Abstractions.Repositories.Read;
 using app.Application.Abstractions.Repositories.Write;
 using app.Domain.Servers;
-using app.Domain.UserProfiles;
 using FakeItEasy;
 using NUnit.Framework;
 
@@ -14,9 +14,9 @@ namespace app.Application.Tests;
 [TestFixture]
 public class InternalApiServiceTests
 {
-    private IUserProfileRepository _profiles = null!;
+    private IUserProfileReadRepository _profiles = null!;
     private IServerRepository _servers = null!;
-    private IServerMemberRepository _members = null!;
+    private IServerMemberReadRepository _members = null!;
     private IChannelRepository _channels = null!;
     private InternalApiService _service = null!;
 
@@ -27,9 +27,9 @@ public class InternalApiServiceTests
     [SetUp]
     public void SetUp()
     {
-        _profiles = A.Fake<IUserProfileRepository>();
+        _profiles = A.Fake<IUserProfileReadRepository>();
         _servers = A.Fake<IServerRepository>();
-        _members = A.Fake<IServerMemberRepository>();
+        _members = A.Fake<IServerMemberReadRepository>();
         _channels = A.Fake<IChannelRepository>();
 
         _service = new InternalApiService(_profiles, _servers, _members, _channels);
@@ -39,18 +39,18 @@ public class InternalApiServiceTests
     public async Task ResolveUserAsync_WhenNotFound_ReturnsResourceNotFound()
     {
         A.CallTo(() => _profiles.GetByIdentityAsync("https://idp", "unknown", A<CancellationToken>._))
-            .Returns((UserProfile?)null);
+            .Returns((UserProfileRecord?)null);
 
         var result = await _service.ResolveUserAsync("https://idp", "unknown", CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
-        Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.ResourceNotFound));
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.ResourceNotFound));
     }
 
     [Test]
     public async Task ResolveUserAsync_WhenFound_ReturnsUserId()
     {
-        var profile = UserProfile.Create(_userId, "https://idp", "user-1", "Name", _now);
+        var profile = new UserProfileRecord(_userId, "https://idp", "user-1", "Name", _now);
         A.CallTo(() => _profiles.GetByIdentityAsync("https://idp", "user-1", A<CancellationToken>._))
             .Returns(profile);
 
@@ -63,7 +63,7 @@ public class InternalApiServiceTests
     [Test]
     public async Task GetMemberStatusAsync_ReturnsCorrectFlags()
     {
-        var server = Server.Create(_serverId, _userId, "Server", Guid.NewGuid(), _now).Server;
+        var server = Server.Create(_serverId, _userId, "Server", _now);
         var member = ServerMember.Create(_serverId, _userId, _now);
         A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
             .Returns(new ServerMembership(server, member));
@@ -76,16 +76,15 @@ public class InternalApiServiceTests
     }
 
     [Test]
-    public async Task GetMemberStatusAsync_WhenServerNotFound_ReturnsFalseFlags()
+    public async Task GetMemberStatusAsync_WhenServerNotFound_ReturnsResourceNotFound()
     {
         A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
             .Returns((ServerMembership?)null);
 
         var result = await _service.GetMemberStatusAsync(_serverId, _userId, CancellationToken.None);
 
-        Assert.That(result.IsSuccess, Is.True);
-        Assert.That(result.Value.IsMember, Is.False);
-        Assert.That(result.Value.IsOwner, Is.False);
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.ResourceNotFound));
     }
 
     [Test]

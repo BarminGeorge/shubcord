@@ -1,7 +1,5 @@
-using app.Application.Abstractions;
 using app.Application.Abstractions.Commands;
 using app.Application.Abstractions.Repositories.Write;
-using app.Application.Exceptions;
 using app.Domain.UserProfiles;
 using FluentResults;
 
@@ -16,35 +14,43 @@ public sealed class UserProfileCommands(
         string issuer,
         string subject,
         string? displayName,
-        CancellationToken cancellationToken)
+        CancellationToken ct)
     {
-        var existing = await profiles.GetByIdentityAsync(issuer, subject, cancellationToken);
+        var normalizedIssuer = (issuer ?? string.Empty).Trim();
+        var normalizedSubject = (subject ?? string.Empty).Trim();
+        var normalizedDisplayName = string.IsNullOrWhiteSpace(displayName)
+            ? null
+            : displayName.Trim();
+
+        var existing = await profiles.GetByIdentityAsync(normalizedIssuer, normalizedSubject, ct);
+
         if (existing is not null)
-            return Result.Ok(existing);
+            return await UpdateDisplayNameAsync(existing, normalizedDisplayName, ct);
 
         var profile = UserProfile.Create(
             Guid.NewGuid(),
-            issuer,
-            subject,
-            displayName,
+            normalizedIssuer,
+            normalizedSubject,
+            normalizedDisplayName,
             timeProvider.GetUtcNow());
 
         profiles.Add(profile);
 
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        catch (UniqueConstraintViolationException exception)
-            when (exception.Constraint == PersistenceConstraint.UserProfileIdentity)
-        {
-            var concurrentProfile = await profiles.GetByIdentityAsync(issuer, subject, cancellationToken);
-            if (concurrentProfile is not null)
-                return Result.Ok(concurrentProfile);
+        // Одновременное создание профиля одним пользователем маловероятно:
+        // при конфликте вернётся UserProfileCreationConflict без повторного чтения.
+        return await unitOfWork.SaveAsync(profile, ct);
+    }
 
-            throw;
-        }
+    private async Task<Result<UserProfile>> UpdateDisplayNameAsync(
+        UserProfile profile,
+        string? displayName,
+        CancellationToken ct)
+    {
+        if (displayName is null || profile.DisplayName == displayName)
+            return Result.Ok(profile);
 
-        return Result.Ok(profile);
+        profile.UpdateDisplayName(displayName);
+
+        return await unitOfWork.SaveAsync(profile, ct);
     }
 }

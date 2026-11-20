@@ -4,12 +4,7 @@ namespace app.Domain.Events;
 
 public sealed record ChannelCreated : DomainEvent
 {
-    public ChannelCreated(
-        Guid channelId,
-        Guid serverId,
-        string name,
-        Guid createdBy,
-        DateTimeOffset createdAt)
+    public ChannelCreated(Guid channelId, Guid serverId, string name, Guid createdBy, DateTimeOffset createdAt)
         : base(createdBy, createdAt)
     {
         ChannelId = channelId;

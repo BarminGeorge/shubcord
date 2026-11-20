@@ -1,7 +1,9 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Repositories.Read;
 using app.Application.Abstractions.Repositories.Write;
+using app.Application.Errors;
 using app.Application.Models;
+using app.Application.Pagination;
 using app.Application.Queries;
 using app.Application.Services;
 using app.Domain.Errors;
@@ -18,7 +20,8 @@ public class MessageQueriesTests
     private IMessageRepository _messageRepository = null!;
     private IChannelMessageReadRepository _messageReads = null!;
     private IAccessService _access = null!;
-    private ICurrentUser _currentUser = null!;
+    private ICurrentUserProfile _currentUser = null!;
+    private readonly ICursorCodec _cursorCodec = new CursorCodec();
     private MessageQueries _queries = null!;
 
     private readonly Guid _userId = Guid.NewGuid();
@@ -33,12 +36,10 @@ public class MessageQueriesTests
         _channels = A.Fake<IChannelRepository>();
         _messageRepository = A.Fake<IMessageRepository>();
         _messageReads = A.Fake<IChannelMessageReadRepository>();
-        _currentUser = A.Fake<ICurrentUser>();
-
-        A.CallTo(() => _currentUser.UserId).Returns(_userId);
+        _currentUser = new StubCurrentUserProfile(_userId);
 
         _access = new AccessService(_servers, _channels, _messageRepository, _currentUser);
-        _queries = new MessageQueries(_messageReads, _access);
+        _queries = new MessageQueries(_messageReads, _access, new CursorPageReader(_cursorCodec));
     }
 
     [Test]
@@ -46,19 +47,18 @@ public class MessageQueriesTests
     {
         var cursorId = Guid.NewGuid();
         var cursorTime = _now.AddMinutes(-5);
-        var cursor = CursorToken.Encode(cursorTime, cursorId);
+        var cursor = _cursorCodec.Encode((cursorTime, cursorId));
 
         A.CallTo(() => _channels.GetAccessAsync(_serverId, _channelId, _userId, A<CancellationToken>._))
             .Returns(new ChannelAccess(IsMember: true));
         A.CallTo(() => _messageReads.GetHistoryAsync(
                 _serverId,
                 _channelId,
-                A<(DateTimeOffset, Guid)?>.That.Matches(
-                    value => value.HasValue
-                        && value.Value.Item1 == cursorTime
-                        && value.Value.Item2 == cursorId),
-                51,
-                A<CancellationToken>._))
+                A<CursorPageQuery>.That.Matches(query =>
+                    query.After.HasValue
+                    && query.After.Value.CreatedAt == cursorTime
+                    && query.After.Value.Id == cursorId
+                    && query.Take == 51)))
             .Returns(Array.Empty<ChannelMessageRecord>());
 
         var result = await _queries.GetHistoryAsync(
@@ -96,9 +96,7 @@ public class MessageQueriesTests
         A.CallTo(() => _messageReads.GetHistoryAsync(
                 _serverId,
                 _channelId,
-                null,
-                51,
-                A<CancellationToken>._))
+                A<CursorPageQuery>.That.Matches(query => query.After == null && query.Take == 51)))
             .Returns(records);
 
         var result = await _queries.GetHistoryAsync(
@@ -113,7 +111,7 @@ public class MessageQueriesTests
         Assert.That(result.Value.HasMore, Is.True);
         Assert.That(result.Value.NextCursor, Is.Not.Null);
 
-        Assert.That(CursorToken.TryDecode(result.Value.NextCursor, out var next), Is.True);
+        Assert.That(_cursorCodec.TryDecode(result.Value.NextCursor, out var next), Is.True);
         Assert.That(next.CreatedAt, Is.EqualTo(records[49].CreatedAt));
         Assert.That(next.Id, Is.EqualTo(records[49].Id));
     }
@@ -132,9 +130,9 @@ public class MessageQueriesTests
             CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
-        Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.InvalidCursor));
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.InvalidCursor));
         A.CallTo(() => _messageReads.GetHistoryAsync(
-                A<Guid>._, A<Guid>._, A<(DateTimeOffset, Guid)?>._, A<int>._, A<CancellationToken>._))
+                A<Guid>._, A<Guid>._, A<CursorPageQuery>._))
             .MustNotHaveHappened();
     }
 
@@ -146,9 +144,7 @@ public class MessageQueriesTests
         A.CallTo(() => _messageReads.GetHistoryAsync(
                 _serverId,
                 _channelId,
-                null,
-                101,
-                A<CancellationToken>._))
+                A<CursorPageQuery>.That.Matches(query => query.After == null && query.Take == 101)))
             .Returns(Array.Empty<ChannelMessageRecord>());
 
         var result = await _queries.GetHistoryAsync(
@@ -160,7 +156,7 @@ public class MessageQueriesTests
 
         Assert.That(result.IsSuccess, Is.True);
         A.CallTo(() => _messageReads.GetHistoryAsync(
-                _serverId, _channelId, null, 101, A<CancellationToken>._))
+                _serverId, _channelId, A<CursorPageQuery>.That.Matches(query => query.Take == 101)))
             .MustHaveHappenedOnceExactly();
     }
 }

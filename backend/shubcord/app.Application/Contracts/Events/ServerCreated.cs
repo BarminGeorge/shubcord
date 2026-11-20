@@ -6,6 +6,5 @@ public sealed record ServerCreated(
     DateTimeOffset OccurredAt,
     Guid ActorId,
     Guid ServerId,
-    Guid OwnerId,
     string Name,
     DateTimeOffset CreatedAt) : IntegrationEvent(EventId, EventVersion, OccurredAt, ActorId);

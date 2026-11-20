@@ -27,13 +27,7 @@ public sealed class Message : Entity
 
     public bool IsDeleted => DeletedAt is not null;
 
-    private Message(
-        Guid id,
-        Guid serverId,
-        Guid channelId,
-        Guid authorId,
-        string body,
-        DateTimeOffset createdAt)
+    private Message(Guid id, Guid serverId, Guid channelId, Guid authorId, string body, DateTimeOffset createdAt)
     {
         Id = id;
         ServerId = serverId;
@@ -44,13 +38,7 @@ public sealed class Message : Entity
         Revision = 1;
     }
 
-    public static Message Create(
-        Guid id,
-        Guid serverId,
-        Guid channelId,
-        Guid authorId,
-        string body,
-        DateTimeOffset now)
+    public static Message Create(Guid id, Guid serverId, Guid channelId, Guid authorId, string body, DateTimeOffset now)
     {
         var message = new Message(id, serverId, channelId, authorId, body, now);
         message.Raise(new MessageCreated(

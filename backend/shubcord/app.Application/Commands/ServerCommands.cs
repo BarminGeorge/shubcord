@@ -12,36 +12,31 @@ public sealed class ServerCommands(
     IServerMemberRepository members,
     IChannelRepository channels,
     IAccessService accessService,
-    ICurrentUser currentUser,
+    ICurrentUserProfile currentUser,
     TimeProvider timeProvider,
     IUnitOfWork unitOfWork) : IServerCommands
 {
-    public async Task<Result<Server>> CreateAsync(string name, CancellationToken cancellationToken)
+    public async Task<Result<Server>> CreateAsync(string name, CancellationToken ct)
     {
         var normalizedName = (name ?? string.Empty).Trim();
-        if (normalizedName.Length is 0 or > 100)
-            return Result.Fail<Server>(DomainErrors.ServerNameInvalid);
+
+        var user = await currentUser.GetUserIdAsync(ct);
+        if (user.IsFailed)
+            return Result.Fail<Server>(user.Errors);
 
         var now = timeProvider.GetUtcNow();
-        var creation = Server.Create(
-            Guid.NewGuid(),
-            currentUser.UserId,
-            normalizedName,
-            Guid.NewGuid(),
-            now);
+        var creation = ServerFactory.Create(Guid.NewGuid(), user.Value, normalizedName, Guid.NewGuid(), now);
 
         servers.Add(creation.Server);
         members.Add(creation.OwnerMembership);
         channels.Add(creation.DefaultChannel);
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        return Result.Ok(creation.Server);
+        return await unitOfWork.SaveAsync(creation.Server, ct);
     }
 
-    public async Task<Result> LeaveAsync(Guid serverId, CancellationToken cancellationToken)
+    public async Task<Result> LeaveAsync(Guid serverId, CancellationToken ct)
     {
-        var access = await accessService.GetMembershipForLeaveAsync(serverId, cancellationToken);
+        var access = await accessService.GetMembershipForLeaveAsync(serverId, ct);
         if (access.IsFailed)
             return Result.Fail(access.Errors);
 
@@ -51,8 +46,7 @@ public sealed class ServerCommands(
             return leave;
 
         members.Remove(access.Value.Member);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Ok();
+        return await unitOfWork.SaveChangesAsync(ct);
     }
 }

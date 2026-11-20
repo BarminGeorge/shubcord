@@ -4,5 +4,5 @@ namespace app.Application.Abstractions.Repositories.Read;
 
 public interface IUserServerReadRepository
 {
-    Task<IReadOnlyList<UserServerRecord>> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<UserServerRecord>> GetByUserIdAsync(Guid userId, CancellationToken ct);
 }

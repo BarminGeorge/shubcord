@@ -4,11 +4,7 @@ namespace app.Domain.Events;
 
 public sealed record ServerCreated : DomainEvent
 {
-    public ServerCreated(
-        Guid serverId,
-        Guid ownerId,
-        string name,
-        DateTimeOffset createdAt)
+    public ServerCreated(Guid serverId, Guid ownerId, string name, DateTimeOffset createdAt)
         : base(ownerId, createdAt)
     {
         ServerId = serverId;
