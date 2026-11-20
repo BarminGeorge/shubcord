@@ -12,7 +12,6 @@ public static class DomainErrors
 
     public static readonly DomainError InviteNotFound = new("invite.not_found", "Приглашение не найдено", DomainErrorKind.NotFound);
     public static readonly DomainError InviteExpired = new("invite.expired", "Срок действия приглашения истёк", DomainErrorKind.Expired);
-    public static readonly DomainError InviteExhausted = new("invite.exhausted", "Лимит использований приглашения исчерпан", DomainErrorKind.InvalidState);
     public static readonly DomainError InviteCodeGenerationFailed = new("invite.code_generation_failed", "Не удалось сгенерировать код приглашения", DomainErrorKind.Unknown);
 
     public static readonly DomainError MessageVersionConflict = new("message.version_conflict", "Сообщение уже изменили", DomainErrorKind.VersionConflict);

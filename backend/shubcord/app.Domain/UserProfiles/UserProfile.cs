@@ -27,7 +27,7 @@ public sealed class UserProfile : Entity
 
     public static UserProfile Create(Guid id, string issuer, string subject, string? displayName, DateTimeOffset now)
     {
-        var name = string.IsNullOrWhiteSpace(displayName) ? DefaultDisplayName : displayName;
+        var name = string.IsNullOrWhiteSpace(displayName) ? DefaultDisplayName : displayName.Trim();
         return new UserProfile(id, issuer, subject, name, now);
     }
 }

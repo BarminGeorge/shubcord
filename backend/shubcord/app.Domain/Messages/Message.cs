@@ -59,10 +59,7 @@ public sealed class Message : Entity
             channelId,
             authorId,
             body,
-            now,
-            null,
-            null,
-            message.Revision));
+            now));
 
         return message;
     }
@@ -90,7 +87,6 @@ public sealed class Message : Entity
             newBody,
             CreatedAt,
             now,
-            DeletedAt,
             Revision));
 
         return Result.Ok();
@@ -98,11 +94,11 @@ public sealed class Message : Entity
 
     public Result Delete(int expectedRevision, DateTimeOffset now)
     {
-        if (Revision != expectedRevision)
-            return Result.Fail(DomainErrors.MessageVersionConflict);
-
         if (IsDeleted)
             return Result.Ok();
+
+        if (Revision != expectedRevision)
+            return Result.Fail(DomainErrors.MessageVersionConflict);
 
         Body = null;
         DeletedAt = now;
@@ -113,7 +109,6 @@ public sealed class Message : Entity
             ServerId,
             ChannelId,
             AuthorId,
-            Body,
             CreatedAt,
             EditedAt,
             now,
