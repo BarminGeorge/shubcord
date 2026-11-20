@@ -223,6 +223,31 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: traces-to-monitoring
+  labels:
+    app.kubernetes.io/part-of: shubcord
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [app, worker, realtime]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: vt-single
+      ports:
+        - protocol: TCP
+          port: 10428
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: rabbitmq
   labels:
     app.kubernetes.io/part-of: shubcord

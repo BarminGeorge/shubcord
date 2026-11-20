@@ -21,6 +21,11 @@ datasources:
         access: proxy
         url: http://victoria-metrics-victoria-metrics-single-server:8428
         isDefault: true
+      - name: VictoriaTraces
+        uid: victoria-traces
+        type: jaeger
+        access: proxy
+        url: http://victoria-traces:10428/select/jaeger
 
 dashboardProviders:
   dashboardproviders.yaml:

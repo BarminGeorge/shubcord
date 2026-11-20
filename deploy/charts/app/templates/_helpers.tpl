@@ -51,6 +51,23 @@ traefik/whoami:v1.12.0
       key: password
 {{- end }}
 
+{{- define "app.env.tracing" }}
+{{- $root := index . 0 }}
+{{- $name := index . 1 }}
+- name: OTEL_SERVICE_NAME
+  value: {{ $name }}
+- name: OTEL_RESOURCE_ATTRIBUTES
+  value: deployment.environment.name={{ $root.Release.Namespace }}
+- name: OTEL_EXPORTER_OTLP_ENDPOINT
+  value: {{ $root.Values.tracing.endpoint | quote }}
+- name: OTEL_EXPORTER_OTLP_PROTOCOL
+  value: http/protobuf
+- name: OTEL_TRACES_SAMPLER
+  value: parentbased_traceidratio
+- name: OTEL_TRACES_SAMPLER_ARG
+  value: {{ $root.Values.tracing.sampleRatio | quote }}
+{{- end }}
+
 {{- define "app.podSecurity" }}
 automountServiceAccountToken: false
 imagePullSecrets:
