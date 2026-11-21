@@ -1,10 +1,9 @@
 using app.Application.Abstractions.Repositories.Read;
 using app.Application.Models;
-using app.Infrastructure.Persistence;
 using app.Infrastructure.Persistence.ReadModels;
 using Microsoft.EntityFrameworkCore;
 
-namespace app.Infrastructure.Persistence.Repositories;
+namespace app.Infrastructure.Persistence.Repositories.Read;
 
 internal sealed class ServerChannelReadRepository(
     AppDbContext dbContext,
@@ -27,12 +26,21 @@ internal sealed class ServerChannelReadRepository(
             .Where(c => serverIds.Contains(c.ServerId))
             .OrderBy(c => c.CreatedAt)
             .ThenBy(c => c.Id)
+            .Select(c => new
+            {
+                c.Id,
+                c.ServerId,
+                c.Name,
+                c.CreatedAt
+            })
             .ToListAsync(ct);
 
-        var channelIds = channels.Select(c => c.Id).ToList();
+        if (channels.Count == 0)
+            return [];
+
         var counters = await readModelDbContext.ChannelMessageCounters
             .AsNoTracking()
-            .Where(c => channelIds.Contains(c.ChannelId))
+            .Where(c => serverIds.Contains(c.ServerId))
             .ToDictionaryAsync(c => c.ChannelId, ct);
 
         return channels.Select(c =>

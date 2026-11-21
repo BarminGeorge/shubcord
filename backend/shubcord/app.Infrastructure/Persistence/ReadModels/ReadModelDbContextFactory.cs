@@ -1,4 +1,3 @@
-using app.Application.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
@@ -9,18 +8,11 @@ internal sealed class ReadModelDbContextFactory : IDesignTimeDbContextFactory<Re
     public ReadModelDbContext CreateDbContext(string[] args)
     {
         var connectionString = Environment.GetEnvironmentVariable("ConnectionStrings__Postgres")
-            ?? "Host=localhost;Database=shubcord;Username=postgres;Password=postgres";
+            ?? AppDbContextFactory.DefaultDesignTimeConnectionString;
 
-        var options = new DbContextOptionsBuilder<ReadModelDbContext>()
-            .UseNpgsql(
-                connectionString,
-                npgsql =>
-                {
-                    npgsql.MapEnum<ServerEventType>("server_event_type", "read_model");
-                    npgsql.MigrationsHistoryTable("__ef_migrations_history", "read_model");
-                })
-            .Options;
+        var optionsBuilder = new DbContextOptionsBuilder<ReadModelDbContext>();
+        ReadModelDbContext.ConfigureNpgsql(optionsBuilder, connectionString);
 
-        return new ReadModelDbContext(options);
+        return new ReadModelDbContext(optionsBuilder.Options);
     }
 }

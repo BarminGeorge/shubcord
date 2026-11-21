@@ -1,9 +1,8 @@
 using app.Application.Abstractions.Repositories.Read;
 using app.Application.Models;
-using app.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
-namespace app.Infrastructure.Persistence.Repositories;
+namespace app.Infrastructure.Persistence.Repositories.Read;
 
 internal sealed class UserServerReadRepository(AppDbContext dbContext) : IUserServerReadRepository
 {

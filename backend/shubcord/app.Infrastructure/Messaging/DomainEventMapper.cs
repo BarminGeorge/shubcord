@@ -8,7 +8,7 @@ internal static class DomainEventMapper
 {
     private const int EventVersion = 1;
 
-    public static object Map(DomainEvent domainEvent) =>
+    public static IntegrationEvents.IntegrationEvent Map(DomainEvent domainEvent) =>
         domainEvent switch
         {
             MessageCreated domain => new IntegrationEvents.MessageCreated(

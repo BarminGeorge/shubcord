@@ -1,9 +1,8 @@
 using app.Application.Abstractions.Repositories.Write;
 using app.Domain.UserProfiles;
-using app.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
-namespace app.Infrastructure.Persistence.Repositories;
+namespace app.Infrastructure.Persistence.Repositories.Write;
 
 internal sealed class UserProfileRepository(AppDbContext dbContext) : IUserProfileRepository
 {

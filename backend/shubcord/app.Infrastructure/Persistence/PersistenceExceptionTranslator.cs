@@ -7,6 +7,11 @@ namespace app.Infrastructure.Persistence;
 
 internal static class PersistenceExceptionTranslator
 {
+    internal const string ChannelServerIdNameConstraint = "ux_channel_server_id_name";
+    internal const string InviteCodeConstraint = "ux_invite_code";
+    internal const string UserProfileIssuerSubjectConstraint = "ux_user_profile_issuer_subject";
+    internal const string ServerMemberPrimaryKeyConstraint = "PK_server_member";
+
     public static IError? Translate(Exception exception) =>
         exception switch
         {
@@ -24,10 +29,10 @@ internal static class PersistenceExceptionTranslator
     private static PersistenceConstraint MapConstraint(string? constraintName) =>
         constraintName switch
         {
-            "ux_channel_server_id_name" => PersistenceConstraint.ChannelName,
-            "ux_invite_code" => PersistenceConstraint.InviteCode,
-            "ux_user_profile_issuer_subject" => PersistenceConstraint.UserProfileIdentity,
-            "PK_server_member" => PersistenceConstraint.ServerMember,
+            ChannelServerIdNameConstraint => PersistenceConstraint.ChannelName,
+            InviteCodeConstraint => PersistenceConstraint.InviteCode,
+            UserProfileIssuerSubjectConstraint => PersistenceConstraint.UserProfileIdentity,
+            ServerMemberPrimaryKeyConstraint => PersistenceConstraint.ServerMember,
             _ => PersistenceConstraint.Other
         };
 }

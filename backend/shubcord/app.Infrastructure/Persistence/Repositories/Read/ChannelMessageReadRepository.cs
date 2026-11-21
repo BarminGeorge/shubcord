@@ -3,7 +3,7 @@ using app.Application.Models;
 using app.Application.Pagination;
 using Microsoft.EntityFrameworkCore;
 
-namespace app.Infrastructure.Persistence.Repositories;
+namespace app.Infrastructure.Persistence.Repositories.Read;
 
 internal sealed class ChannelMessageReadRepository(AppDbContext dbContext) : IChannelMessageReadRepository
 {

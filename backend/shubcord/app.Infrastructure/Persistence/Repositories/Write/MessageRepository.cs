@@ -1,10 +1,9 @@
 using app.Application.Abstractions.Repositories.Write;
 using app.Application.Models;
 using app.Domain.Messages;
-using app.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
-namespace app.Infrastructure.Persistence.Repositories;
+namespace app.Infrastructure.Persistence.Repositories.Write;
 
 internal sealed class MessageRepository(AppDbContext dbContext) : IMessageRepository
 {
@@ -25,7 +24,6 @@ internal sealed class MessageRepository(AppDbContext dbContext) : IMessageReposi
                     .FirstOrDefault(member =>
                         member.ServerId == serverId && member.UserId == userId),
                 Message = dbContext.Messages
-                    .AsNoTracking()
                     .FirstOrDefault(message =>
                         message.ServerId == serverId
                         && message.ChannelId == channelId
@@ -49,6 +47,6 @@ internal sealed class MessageRepository(AppDbContext dbContext) : IMessageReposi
             entry.State = EntityState.Modified;
         }
 
-        entry.OriginalValues[nameof(Message.Revision)] = expectedRevision;
+        entry.Property(m => m.Revision).OriginalValue = expectedRevision;
     }
 }

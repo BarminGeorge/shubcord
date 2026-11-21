@@ -1,10 +1,9 @@
 using app.Application.Abstractions.Repositories.Write;
 using app.Application.Models;
 using app.Domain.Servers;
-using app.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
-namespace app.Infrastructure.Persistence.Repositories;
+namespace app.Infrastructure.Persistence.Repositories.Write;
 
 internal sealed class ServerRepository(AppDbContext dbContext) : IServerRepository
 {
@@ -18,8 +17,8 @@ internal sealed class ServerRepository(AppDbContext dbContext) : IServerReposito
     public Task<ServerMembership?> GetWithMembershipAsync(Guid serverId, Guid userId, CancellationToken ct)
     {
         return GetWithMembershipAsync(
-            dbContext.Servers,
-            dbContext.ServerMembers,
+            dbContext.Servers.AsNoTracking(),
+            dbContext.ServerMembers.AsNoTracking(),
             serverId,
             userId,
             ct);

@@ -1,10 +1,9 @@
 using app.Application.Abstractions.Repositories.Write;
 using app.Application.Models;
 using app.Domain.Channels;
-using app.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
-namespace app.Infrastructure.Persistence.Repositories;
+namespace app.Infrastructure.Persistence.Repositories.Write;
 
 internal sealed class ChannelRepository(AppDbContext dbContext) : IChannelRepository
 {

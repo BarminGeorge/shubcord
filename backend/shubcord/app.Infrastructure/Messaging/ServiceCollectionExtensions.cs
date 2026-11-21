@@ -9,7 +9,8 @@ internal static class ServiceCollectionExtensions
 {
     public static IServiceCollection AddMessaging(this IServiceCollection services, IConfiguration configuration)
     {
-        var options = RabbitMqOptions.FromConfiguration(configuration);
+        services.AddSingleton(sp =>
+            RabbitMqOptions.FromConfiguration(sp.GetRequiredService<IConfiguration>()));
 
         services.AddMassTransit(bus =>
         {
@@ -22,6 +23,8 @@ internal static class ServiceCollectionExtensions
 
             bus.UsingRabbitMq((context, rabbitMq) =>
             {
+                var options = context.GetRequiredService<RabbitMqOptions>();
+
                 rabbitMq.Host(options.Host, options.Port, options.VirtualHost, host =>
                 {
                     host.Username(options.Username);

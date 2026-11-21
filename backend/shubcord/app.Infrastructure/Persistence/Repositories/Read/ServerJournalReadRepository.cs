@@ -4,10 +4,13 @@ using app.Application.Models;
 using app.Application.Pagination;
 using app.Infrastructure.Persistence.ReadModels;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
-namespace app.Infrastructure.Persistence.Repositories;
+namespace app.Infrastructure.Persistence.Repositories.Read;
 
-internal sealed class ServerJournalReadRepository(ReadModelDbContext dbContext)
+internal sealed class ServerJournalReadRepository(
+    ReadModelDbContext dbContext,
+    ILogger<ServerJournalReadRepository>? logger = null)
     : IServerJournalReadRepository
 {
     public async Task<IReadOnlyList<ServerJournalRecord>> GetByServerIdAsync(
@@ -38,13 +41,13 @@ internal sealed class ServerJournalReadRepository(ReadModelDbContext dbContext)
                 serverEvent.Type,
                 serverEvent.ActorId,
                 serverEvent.OccurredAt,
-                ParsePayload(serverEvent.Payload),
+                ParsePayload(serverEvent.Payload, serverEvent.ServerId, serverEvent.EventId),
                 serverEvent.ActorDisplayName,
                 serverEvent.ChannelName))
             .ToArray();
     }
 
-    private static JsonElement? ParsePayload(string? payload)
+    private JsonElement? ParsePayload(string? payload, Guid serverId, Guid eventId)
     {
         if (string.IsNullOrWhiteSpace(payload))
             return null;
@@ -54,8 +57,13 @@ internal sealed class ServerJournalReadRepository(ReadModelDbContext dbContext)
             using var document = JsonDocument.Parse(payload);
             return document.RootElement.Clone();
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
+            logger?.LogWarning(
+                exception,
+                "Failed to parse journal payload for event {EventId} on server {ServerId}.",
+                eventId,
+                serverId);
             return null;
         }
     }

@@ -23,14 +23,14 @@ internal static class CursorQueryExtensions
     private static Expression<Func<T, bool>> After<T>(
         Expression<Func<T, DateTimeOffset>> cursorAt,
         Expression<Func<T, Guid>> cursorId,
-        (DateTimeOffset CreatedAt, Guid Id) after)
+        (DateTimeOffset CursorAt, Guid Id) after)
     {
         var parameter = Expression.Parameter(typeof(T), "item");
 
         var cursorAtValue = ReplaceParameter(cursorAt.Body, cursorAt.Parameters[0], parameter);
         var cursorIdValue = ReplaceParameter(cursorId.Body, cursorId.Parameters[0], parameter);
 
-        var afterAt = Expression.Constant(after.CreatedAt, typeof(DateTimeOffset));
+        var afterAt = Expression.Constant(after.CursorAt, typeof(DateTimeOffset));
         var afterId = Expression.Constant(after.Id, typeof(Guid));
 
         var earlier = Expression.LessThan(cursorAtValue, afterAt);

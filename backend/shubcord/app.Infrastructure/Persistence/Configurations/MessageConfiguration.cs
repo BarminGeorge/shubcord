@@ -1,5 +1,5 @@
-using app.Domain.Messages;
 using app.Domain.Channels;
+using app.Domain.Messages;
 using app.Domain.Servers;
 using app.Domain.UserProfiles;
 using Microsoft.EntityFrameworkCore;
@@ -7,9 +7,9 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace app.Infrastructure.Persistence.Configurations;
 
-internal sealed class MessageConfiguration : IAppEntityConfiguration, IEntityTypeConfiguration<Message>
+internal sealed class MessageConfiguration : AppEntityConfiguration<Message>
 {
-    public void Configure(EntityTypeBuilder<Message> builder)
+    protected override void ConfigureEntity(EntityTypeBuilder<Message> builder)
     {
         builder.ToTable("message");
 
@@ -32,22 +32,18 @@ internal sealed class MessageConfiguration : IAppEntityConfiguration, IEntityTyp
             .HasColumnType("text");
 
         builder.Property(message => message.CreatedAt)
-            .HasColumnName("created_at")
-            .HasColumnType("timestamptz");
+            .HasColumnName("created_at");
 
         builder.Property(message => message.EditedAt)
-            .HasColumnName("edited_at")
-            .HasColumnType("timestamptz");
+            .HasColumnName("edited_at");
 
         builder.Property(message => message.DeletedAt)
-            .HasColumnName("deleted_at")
-            .HasColumnType("timestamptz");
+            .HasColumnName("deleted_at");
 
         builder.Property(message => message.Revision)
             .HasColumnName("revision")
             .IsConcurrencyToken();
 
-        builder.Ignore(message => message.DomainEvents);
         builder.Ignore(message => message.IsDeleted);
 
         builder.HasOne<Server>()

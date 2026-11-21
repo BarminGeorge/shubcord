@@ -1,10 +1,10 @@
 using app.Application.Abstractions.Repositories.Read;
 using app.Application.Abstractions.Repositories.Write;
-using app.Application.Models;
 using app.Infrastructure.Messaging;
 using app.Infrastructure.Persistence;
 using app.Infrastructure.Persistence.ReadModels;
-using app.Infrastructure.Persistence.Repositories;
+using app.Infrastructure.Persistence.Repositories.Read;
+using app.Infrastructure.Persistence.Repositories.Write;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,13 +30,8 @@ public static class ServiceCollectionExtensions
                 "Connection string 'Postgres' is not configured.");
 
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
-        services.AddDbContext<ReadModelDbContext>(options => options.UseNpgsql(
-            connectionString,
-            npgsql =>
-            {
-                npgsql.MapEnum<ServerEventType>("server_event_type", "read_model");
-                npgsql.MigrationsHistoryTable("__ef_migrations_history", "read_model");
-            }));
+        services.AddDbContext<ReadModelDbContext>(options =>
+            ReadModelDbContext.ConfigureNpgsql(options, connectionString));
 
         services.AddScoped<DomainEventPublisher>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
