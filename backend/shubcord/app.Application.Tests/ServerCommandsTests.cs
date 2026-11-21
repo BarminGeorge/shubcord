@@ -1,8 +1,8 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Repositories.Write;
 using app.Application.Commands;
+using app.Application.Errors;
 using app.Application.Models;
-using app.Application.Services;
 using app.Domain.Channels;
 using app.Domain.Errors;
 using app.Domain.Servers;
@@ -15,94 +15,133 @@ namespace app.Application.Tests;
 [TestFixture]
 public class ServerCommandsTests
 {
-    private IServerRepository _servers = null!;
-    private IServerMemberRepository _members = null!;
-    private IChannelRepository _channels = null!;
-    private IAccessService _access = null!;
-    private ICurrentUserProfile _currentUser = null!;
-    private TimeProvider _timeProvider = null!;
-    private IUnitOfWork _unitOfWork = null!;
-    private ServerCommands _commands = null!;
+    private IServerRepository servers = null!;
+    private IServerMemberRepository members = null!;
+    private IChannelRepository channels = null!;
+    private IAccessService access = null!;
+    private ICurrentUserProfile currentUser = null!;
+    private TimeProvider timeProvider = null!;
+    private IUnitOfWork unitOfWork = null!;
+    private ServerCommands commands = null!;
 
-    private readonly Guid _userId = Guid.NewGuid();
-    private readonly Guid _serverId = Guid.NewGuid();
-    private readonly DateTimeOffset _now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
+    private readonly Guid userId = Guid.NewGuid();
+    private readonly Guid serverId = Guid.NewGuid();
+    private readonly DateTimeOffset now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
 
     [SetUp]
     public void SetUp()
     {
-        _servers = A.Fake<IServerRepository>();
-        _members = A.Fake<IServerMemberRepository>();
-        _channels = A.Fake<IChannelRepository>();
-        _currentUser = new StubCurrentUserProfile(_userId);
-        _timeProvider = A.Fake<TimeProvider>();
-        _unitOfWork = A.Fake<IUnitOfWork>();
+        servers = A.Fake<IServerRepository>();
+        members = A.Fake<IServerMemberRepository>();
+        channels = A.Fake<IChannelRepository>();
+        access = A.Fake<IAccessService>();
+        currentUser = new StubCurrentUserProfile(userId);
+        timeProvider = A.Fake<TimeProvider>();
+        unitOfWork = A.Fake<IUnitOfWork>();
 
-        A.CallTo(() => _timeProvider.GetUtcNow()).Returns(_now);
+        A.CallTo(() => timeProvider.GetUtcNow()).Returns(now);
 
-        _access = new AccessService(
-            _servers,
-            A.Fake<IChannelRepository>(),
-            A.Fake<IMessageRepository>(),
-            _currentUser);
-        _commands = new ServerCommands(
-            _servers,
-            _members,
-            _channels,
-            _access,
-            _currentUser,
-            _timeProvider,
-            _unitOfWork);
+        commands = new ServerCommands(
+            servers,
+            members,
+            channels,
+            access,
+            currentUser,
+            timeProvider,
+            unitOfWork);
     }
 
     [Test]
-    public async Task CreateAsync_CreatesServerMemberAndChannel_AndSaves()
+    public async Task CreateAsync_WhenCurrentUserFails_ReturnsUserError()
     {
-        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._)).Returns(Result.Ok());
+        var failingCommands = new ServerCommands(
+            servers,
+            members,
+            channels,
+            access,
+            StubCurrentUserProfile.Failed(ApplicationErrors.UserProfileCreationConflict),
+            timeProvider,
+            unitOfWork);
 
-        var result = await _commands.CreateAsync("My Server", CancellationToken.None);
+        var result = await failingCommands.CreateAsync("My Server", CancellationToken.None);
+
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.UserProfileCreationConflict));
+        A.CallTo(() => servers.Add(A<Server>._)).MustNotHaveHappened();
+    }
+
+    [Test]
+    public async Task CreateAsync_TrimsNameCreatesServerMemberAndChannel_AndSaves()
+    {
+        A.CallTo(() => unitOfWork.SaveChangesAsync(A<CancellationToken>._)).Returns(Result.Ok());
+
+        var result = await commands.CreateAsync("  My Server  ", CancellationToken.None);
 
         Assert.That(result.IsSuccess, Is.True);
-        Assert.That(result.Value.OwnerId, Is.EqualTo(_userId));
+        Assert.That(result.Value.OwnerId, Is.EqualTo(userId));
         Assert.That(result.Value.Name, Is.EqualTo("My Server"));
 
-        A.CallTo(() => _servers.Add(A<Server>._)).MustHaveHappenedOnceExactly();
-        A.CallTo(() => _members.Add(A<ServerMember>._)).MustHaveHappenedOnceExactly();
-        A.CallTo(() => _channels.Add(A<Channel>._)).MustHaveHappenedOnceExactly();
-        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => servers.Add(A<Server>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => members.Add(A<ServerMember>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => channels.Add(A<Channel>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => unitOfWork.SaveChangesAsync(A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Test]
+    public async Task CreateAsync_WhenNameIsNull_NormalizesToEmptyString()
+    {
+        A.CallTo(() => unitOfWork.SaveChangesAsync(A<CancellationToken>._)).Returns(Result.Ok());
+
+        var result = await commands.CreateAsync(null!, CancellationToken.None);
+
+        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Value.Name, Is.EqualTo(string.Empty));
+    }
+
+    [Test]
+    public async Task LeaveAsync_WhenAccessFails_ReturnsAccessError()
+    {
+        A.CallTo(() => access.GetMembershipForLeaveAsync(serverId, A<CancellationToken>._))
+            .Returns(Result.Fail<ServerLeaveAccess>(DomainErrors.MembershipRequired));
+
+        var result = await commands.LeaveAsync(serverId, CancellationToken.None);
+
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MembershipRequired));
+        A.CallTo(() => members.Remove(A<ServerMember>._)).MustNotHaveHappened();
     }
 
     [Test]
     public async Task LeaveAsync_WhenOwnerTriesToLeave_ReturnsOwnerCannotLeave()
     {
-        var server = Server.Create(_serverId, _userId, "Owner Server", _now);
-        var member = ServerMember.Create(_serverId, _userId, _now);
+        var server = Server.Create(serverId, userId, "Owner Server", now);
+        var member = ServerMember.Create(serverId, userId, now);
 
-        A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
-            .Returns(new ServerMembership(server, member));
+        A.CallTo(() => access.GetMembershipForLeaveAsync(serverId, A<CancellationToken>._))
+            .Returns(Result.Ok(new ServerLeaveAccess(server, member)));
 
-        var result = await _commands.LeaveAsync(_serverId, CancellationToken.None);
+        var result = await commands.LeaveAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.OwnerCannotLeave));
-        A.CallTo(() => _members.Remove(A<ServerMember>._)).MustNotHaveHappened();
+        A.CallTo(() => members.Remove(A<ServerMember>._)).MustNotHaveHappened();
     }
 
     [Test]
     public async Task LeaveAsync_WhenMemberLeaves_RemovesAndSaves()
     {
         var ownerId = Guid.NewGuid();
-        var server = Server.Create(_serverId, ownerId, "Server", _now);
-        var member = ServerMember.Create(_serverId, _userId, _now);
+        var server = Server.Create(serverId, ownerId, "Server", now);
+        var member = ServerMember.Create(serverId, userId, now);
 
-        A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
-            .Returns(new ServerMembership(server, member));
-        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._)).Returns(Result.Ok());
+        A.CallTo(() => access.GetMembershipForLeaveAsync(serverId, A<CancellationToken>._))
+            .Returns(Result.Ok(new ServerLeaveAccess(server, member)));
+        A.CallTo(() => unitOfWork.SaveChangesAsync(A<CancellationToken>._)).Returns(Result.Ok());
 
-        var result = await _commands.LeaveAsync(_serverId, CancellationToken.None);
+        var result = await commands.LeaveAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsSuccess, Is.True);
-        A.CallTo(() => _members.Remove(member)).MustHaveHappenedOnceExactly();
-        A.CallTo(() => _unitOfWork.SaveChangesAsync(A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => members.Remove(member)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => unitOfWork.SaveChangesAsync(A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 }

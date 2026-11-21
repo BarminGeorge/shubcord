@@ -1,7 +1,6 @@
 using app.Domain.Common;
 using app.Domain.Events;
 using app.Infrastructure.Messaging;
-using IntegrationEvents = app.Application.Contracts.Events;
 using NUnit.Framework;
 
 namespace app.Infrastructure.Tests;
@@ -9,32 +8,38 @@ namespace app.Infrastructure.Tests;
 [TestFixture]
 public class DomainEventMapperTests
 {
-    private readonly Guid _id = Guid.NewGuid();
-    private readonly Guid _otherId = Guid.NewGuid();
-    private readonly DateTimeOffset _now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
+    private readonly Guid id = Guid.NewGuid();
+    private readonly Guid otherId = Guid.NewGuid();
+    private readonly DateTimeOffset now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
+
+    private sealed record UnsupportedDomainEvent(Guid ActorId, DateTimeOffset OccurredAt)
+        : DomainEvent(ActorId, OccurredAt);
 
     [Test]
     public void Map_AllDomainEvents_ReturnsMatchingIntegrationEvents()
     {
         DomainEvent[] domainEvents =
         [
-            new ServerCreated(_id, _otherId, "Server", _now),
-            new ChannelCreated(_id, _otherId, "general", _otherId, _now),
-            new InviteCreated(_id, _otherId, _otherId, "CODE123456", _now, _now.AddDays(7)),
-            new MemberJoined(_id, _otherId, "CODE123456", _now),
-            new MemberLeft(_id, _otherId, _now),
-            new MessageCreated(_id, _otherId, _otherId, _otherId, "Hello", _now),
-            new MessageEdited(_id, _otherId, _otherId, _otherId, "Edited", _now, _now, 2),
-            new MessageDeleted(_id, _otherId, _otherId, _otherId, _now, null, _now, 2)
+            new ServerCreated(id, otherId, "Server", now),
+            new ChannelCreated(id, otherId, "general", otherId, now),
+            new InviteCreated(id, otherId, otherId, "CODE123456", now, now.AddDays(7)),
+            new MemberJoined(id, otherId, "CODE123456", now),
+            new MemberLeft(id, otherId, now),
+            new MessageCreated(id, otherId, otherId, otherId, "Hello", now),
+            new MessageEdited(id, otherId, otherId, otherId, "Edited", now, now, 2),
+            new MessageDeleted(id, otherId, otherId, otherId, now, null, now, 2)
         ];
 
         foreach (var domainEvent in domainEvents)
         {
-            var mapped = DomainEventMapper.Map(domainEvent) as IntegrationEvents.IntegrationEvent;
+            var mapped = DomainEventMapper.Map(domainEvent);
 
             Assert.That(mapped, Is.Not.Null);
-            Assert.That(mapped!.GetType().Name, Is.EqualTo(domainEvent.GetType().Name));
+            Assert.That(mapped.GetType().Name, Is.EqualTo(domainEvent.GetType().Name));
             Assert.That(mapped.EventId, Is.EqualTo(domainEvent.EventId));
+            Assert.That(mapped.EventVersion, Is.EqualTo(1));
+            Assert.That(mapped.OccurredAt, Is.EqualTo(domainEvent.OccurredAt));
+            Assert.That(mapped.ActorId, Is.EqualTo(domainEvent.ActorId));
         }
 
         var concreteDomainEventTypes = typeof(DomainEvent).Assembly
@@ -51,5 +56,15 @@ public class DomainEventMapperTests
             .ToArray();
 
         Assert.That(concreteDomainEventTypes, Is.EqualTo(coveredTypes));
+    }
+
+    [Test]
+    public void Map_WhenDomainEventIsUnsupported_ThrowsNotSupportedException()
+    {
+        var unsupported = new UnsupportedDomainEvent(otherId, now);
+
+        Assert.That(
+            () => DomainEventMapper.Map(unsupported),
+            Throws.TypeOf<NotSupportedException>());
     }
 }

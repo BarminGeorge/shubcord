@@ -47,4 +47,43 @@ public class CursorQueryExtensionsTests
         Assert.That(result, Has.Length.EqualTo(1));
         Assert.That(result[0], Is.EqualTo(older));
     }
+
+    [Test]
+    public void ApplyCursorPage_WhenTimestampsAreEqual_UsesIdTieBreaker()
+    {
+        var at = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var oldestId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var cursorId = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        var newestId = Guid.Parse("00000000-0000-0000-0000-000000000003");
+        var oldest = new Item(oldestId, at);
+        var cursor = new Item(cursorId, at);
+        var newest = new Item(newestId, at);
+
+        var result = new[] { oldest, cursor, newest }
+            .AsQueryable()
+            .ApplyCursorPage(
+                new CursorPageQuery((at, cursorId), 10, CancellationToken.None),
+                item => item.At,
+                item => item.Id)
+            .ToArray();
+
+        Assert.That(result, Has.Length.EqualTo(1));
+        Assert.That(result[0], Is.EqualTo(oldest));
+    }
+
+    [Test]
+    public void ApplyCursorPage_WhenTakeIsNegative_ReturnsEmpty()
+    {
+        var item = new Item(Guid.NewGuid(), new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+
+        var result = new[] { item }
+            .AsQueryable()
+            .ApplyCursorPage(
+                new CursorPageQuery(null, -5, CancellationToken.None),
+                entry => entry.At,
+                entry => entry.Id)
+            .ToArray();
+
+        Assert.That(result, Is.Empty);
+    }
 }

@@ -4,6 +4,7 @@ using app.Domain.Events;
 using app.Domain.Invites;
 using app.Domain.Messages;
 using app.Domain.Servers;
+using app.Domain.UserProfiles;
 using NUnit.Framework;
 
 namespace app.Application.Tests.Domain;
@@ -11,59 +12,111 @@ namespace app.Application.Tests.Domain;
 [TestFixture]
 public class DomainEventInvariantTests
 {
-    private readonly Guid _serverId = Guid.NewGuid();
-    private readonly Guid _userId = Guid.NewGuid();
-    private readonly Guid _channelId = Guid.NewGuid();
-    private readonly DateTimeOffset _now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
+    private readonly Guid serverId = Guid.NewGuid();
+    private readonly Guid userId = Guid.NewGuid();
+    private readonly Guid channelId = Guid.NewGuid();
+    private readonly DateTimeOffset now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
 
     [Test]
     public void ServerCreated_UsesOwnerAsActorAndCreationAsOccurrence()
     {
-        var server = Server.Create(_serverId, _userId, "Server", _now);
+        var server = Server.Create(serverId, userId, "Server", now);
         var domainEvent = Single<ServerCreated>(server);
 
-        Assert.That(domainEvent.ActorId, Is.EqualTo(_userId));
+        Assert.That(domainEvent.EventId, Is.Not.EqualTo(Guid.Empty));
+        Assert.That(domainEvent.ActorId, Is.EqualTo(userId));
         Assert.That(domainEvent.OccurredAt, Is.EqualTo(domainEvent.CreatedAt));
     }
 
     [Test]
     public void ChannelCreated_UsesCreatorAsActorAndCreationAsOccurrence()
     {
-        var channel = Channel.Create(_channelId, _serverId, "general", _userId, _now);
+        var channel = Channel.Create(channelId, serverId, "general", userId, now);
         var domainEvent = Single<ChannelCreated>(channel);
 
-        Assert.That(domainEvent.ActorId, Is.EqualTo(_userId));
+        Assert.That(domainEvent.EventId, Is.Not.EqualTo(Guid.Empty));
+        Assert.That(domainEvent.ActorId, Is.EqualTo(userId));
         Assert.That(domainEvent.OccurredAt, Is.EqualTo(domainEvent.CreatedAt));
     }
 
     [Test]
     public void InviteCreated_UsesCreatorAsActorAndCreationAsOccurrence()
     {
-        var invite = Invite.Create(Guid.NewGuid(), _serverId, _userId, "CODE123456", _now);
+        var invite = Invite.Create(Guid.NewGuid(), serverId, userId, "CODE123456", now);
         var domainEvent = Single<InviteCreated>(invite);
 
-        Assert.That(domainEvent.ActorId, Is.EqualTo(_userId));
+        Assert.That(domainEvent.EventId, Is.Not.EqualTo(Guid.Empty));
+        Assert.That(domainEvent.ActorId, Is.EqualTo(userId));
         Assert.That(domainEvent.OccurredAt, Is.EqualTo(domainEvent.CreatedAt));
     }
 
     [Test]
-    public void MessageCreated_UsesAuthorAsActorAndCreationAsOccurrence()
+    public void MessageEvents_UseAuthorAsActorAndActionTimestampAsOccurrence()
     {
-        var message = Message.Create(Guid.NewGuid(), _serverId, _channelId, _userId, "Hello", _now);
-        var domainEvent = Single<MessageCreated>(message);
+        var message = Message.Create(Guid.NewGuid(), serverId, channelId, userId, "Hello", now);
+        var created = Single<MessageCreated>(message);
 
-        Assert.That(domainEvent.ActorId, Is.EqualTo(_userId));
-        Assert.That(domainEvent.OccurredAt, Is.EqualTo(domainEvent.CreatedAt));
+        Assert.That(created.ActorId, Is.EqualTo(userId));
+        Assert.That(created.OccurredAt, Is.EqualTo(created.CreatedAt));
+
+        var editedAt = now.AddMinutes(1);
+        message.Edit(1, "Edited", editedAt);
+        var edited = message.DomainEvents.OfType<MessageEdited>().Single();
+
+        Assert.That(edited.ActorId, Is.EqualTo(userId));
+        Assert.That(edited.OccurredAt, Is.EqualTo(editedAt));
+
+        var deletedAt = now.AddMinutes(2);
+        message.Delete(2, deletedAt);
+        var deleted = message.DomainEvents.OfType<MessageDeleted>().Single();
+
+        Assert.That(deleted.ActorId, Is.EqualTo(userId));
+        Assert.That(deleted.OccurredAt, Is.EqualTo(deletedAt));
     }
 
     [Test]
-    public void MemberJoined_UsesUserAsActorAndJoinTimeAsOccurrence()
+    public void MemberJoinedAndLeft_UseUserAsActorAndActionTimestampAsOccurrence()
     {
-        var member = ServerMember.Create(_serverId, _userId, _now);
-        var domainEvent = Single<MemberJoined>(member);
+        var server = Server.Create(serverId, Guid.NewGuid(), "Server", now);
+        var member = ServerMember.Create(serverId, userId, "INVITE1234", now);
+        var joined = Single<MemberJoined>(member);
 
-        Assert.That(domainEvent.ActorId, Is.EqualTo(_userId));
-        Assert.That(domainEvent.OccurredAt, Is.EqualTo(domainEvent.JoinedAt));
+        Assert.That(joined.ActorId, Is.EqualTo(userId));
+        Assert.That(joined.InviteCode, Is.EqualTo("INVITE1234"));
+        Assert.That(joined.OccurredAt, Is.EqualTo(joined.JoinedAt));
+
+        var leftAt = now.AddMinutes(5);
+        member.Leave(server, leftAt);
+        var left = member.DomainEvents.OfType<MemberLeft>().Single();
+
+        Assert.That(left.ActorId, Is.EqualTo(userId));
+        Assert.That(left.OccurredAt, Is.EqualTo(leftAt));
+    }
+
+    [Test]
+    public void ServerFactory_Create_BuildsServerOwnerMembershipAndDefaultChannel()
+    {
+        var creation = ServerFactory.Create(serverId, userId, "My Server", channelId, now);
+
+        Assert.That(creation.Server.Id, Is.EqualTo(serverId));
+        Assert.That(creation.Server.OwnerId, Is.EqualTo(userId));
+        Assert.That(creation.Server.Name, Is.EqualTo("My Server"));
+        Assert.That(creation.OwnerMembership.ServerId, Is.EqualTo(serverId));
+        Assert.That(creation.OwnerMembership.UserId, Is.EqualTo(userId));
+        Assert.That(creation.DefaultChannel.Id, Is.EqualTo(channelId));
+        Assert.That(creation.DefaultChannel.Name, Is.EqualTo(Server.DefaultChannelName));
+    }
+
+    [Test]
+    public void UserProfile_CreateAndUpdateDisplayName_NormalizesAndUpdatesName()
+    {
+        var defaultProfile = UserProfile.Create(userId, "https://idp", "sub-1", "   ", now);
+        var namedProfile = UserProfile.Create(userId, "https://idp", "sub-2", "  Alice  ", now);
+
+        namedProfile.UpdateDisplayName("Bob");
+
+        Assert.That(defaultProfile.DisplayName, Is.EqualTo(UserProfile.DefaultDisplayName));
+        Assert.That(namedProfile.DisplayName, Is.EqualTo("Bob"));
     }
 
     private static TEvent Single<TEvent>(Entity entity)

@@ -8,15 +8,15 @@ namespace app.Application.Tests.Domain;
 [TestFixture]
 public class ServerAccessPolicyTests
 {
-    private readonly Guid _serverId = Guid.NewGuid();
-    private readonly Guid _userId = Guid.NewGuid();
-    private readonly Guid _ownerId = Guid.NewGuid();
-    private readonly DateTimeOffset _now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
+    private readonly Guid serverId = Guid.NewGuid();
+    private readonly Guid userId = Guid.NewGuid();
+    private readonly Guid ownerId = Guid.NewGuid();
+    private readonly DateTimeOffset now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
 
     [Test]
     public void EnsureMember_WhenMembershipMissing_ReturnsMembershipRequired()
     {
-        var result = ServerAccessPolicy.EnsureMember(null, _serverId);
+        var result = ServerAccessPolicy.EnsureMember(null, serverId);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MembershipRequired));
@@ -25,30 +25,61 @@ public class ServerAccessPolicyTests
     [Test]
     public void EnsureMember_WhenMembershipBelongsToAnotherServer_ReturnsMembershipRequired()
     {
-        var membership = ServerMember.Create(Guid.NewGuid(), _userId, _now);
+        var membership = ServerMember.Create(Guid.NewGuid(), userId, now);
 
-        var result = ServerAccessPolicy.EnsureMember(membership, _serverId);
+        var result = ServerAccessPolicy.EnsureMember(membership, serverId);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MembershipRequired));
     }
 
     [Test]
+    public void EnsureMember_WhenMembershipMatchesServer_ReturnsOk()
+    {
+        var membership = ServerMember.Create(serverId, userId, now);
+
+        var result = ServerAccessPolicy.EnsureMember(membership, serverId);
+
+        Assert.That(result.IsSuccess, Is.True);
+    }
+
+    [Test]
     public void EnsureOwner_WhenCallerIsNotOwner_ReturnsOwnerRequired()
     {
-        var server = Server.Create(_serverId, _ownerId, "Server", _now);
+        var server = Server.Create(serverId, ownerId, "Server", now);
 
-        var result = ServerAccessPolicy.EnsureOwner(server, _userId);
+        var result = ServerAccessPolicy.EnsureOwner(server, userId);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.OwnerRequired));
     }
 
     [Test]
+    public void EnsureOwner_WhenCallerIsOwner_ReturnsOk()
+    {
+        var server = Server.Create(serverId, ownerId, "Server", now);
+
+        var result = ServerAccessPolicy.EnsureOwner(server, ownerId);
+
+        Assert.That(result.IsSuccess, Is.True);
+    }
+
+    [Test]
+    public void EnsureCanModifyMessage_WhenNotMember_ReturnsMembershipRequired()
+    {
+        var message = Message.Create(Guid.NewGuid(), serverId, Guid.NewGuid(), userId, "Hello", now);
+
+        var result = ServerAccessPolicy.EnsureCanModifyMessage(message, null);
+
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MembershipRequired));
+    }
+
+    [Test]
     public void EnsureCanModifyMessage_WhenNotAuthor_ReturnsMessageNotAuthor()
     {
-        var message = Message.Create(Guid.NewGuid(), _serverId, Guid.NewGuid(), _ownerId, "Hello", _now);
-        var membership = ServerMember.Create(_serverId, _userId, _now);
+        var message = Message.Create(Guid.NewGuid(), serverId, Guid.NewGuid(), ownerId, "Hello", now);
+        var membership = ServerMember.Create(serverId, userId, now);
 
         var result = ServerAccessPolicy.EnsureCanModifyMessage(message, membership);
 
@@ -59,8 +90,8 @@ public class ServerAccessPolicyTests
     [Test]
     public void EnsureCanModifyMessage_WhenAuthorAndMember_ReturnsOk()
     {
-        var message = Message.Create(Guid.NewGuid(), _serverId, Guid.NewGuid(), _userId, "Hello", _now);
-        var membership = ServerMember.Create(_serverId, _userId, _now);
+        var message = Message.Create(Guid.NewGuid(), serverId, Guid.NewGuid(), userId, "Hello", now);
+        var membership = ServerMember.Create(serverId, userId, now);
 
         var result = ServerAccessPolicy.EnsureCanModifyMessage(message, membership);
 

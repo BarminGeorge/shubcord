@@ -7,6 +7,7 @@ using app.Domain.Errors;
 using app.Domain.Messages;
 using app.Domain.Servers;
 using FakeItEasy;
+using FluentResults;
 using NUnit.Framework;
 
 namespace app.Application.Tests;
@@ -14,38 +15,49 @@ namespace app.Application.Tests;
 [TestFixture]
 public class AccessServiceTests
 {
-    private IServerRepository _servers = null!;
-    private IChannelRepository _channels = null!;
-    private IMessageRepository _messages = null!;
-    private ICurrentUserProfile _currentUser = null!;
-    private AccessService _access = null!;
+    private IServerRepository servers = null!;
+    private IChannelRepository channels = null!;
+    private IMessageRepository messages = null!;
+    private ICurrentUserProfile currentUser = null!;
+    private AccessService access = null!;
 
-    private readonly Guid _userId = Guid.NewGuid();
-    private readonly Guid _ownerId = Guid.NewGuid();
-    private readonly Guid _serverId = Guid.NewGuid();
-    private readonly Guid _channelId = Guid.NewGuid();
-    private readonly DateTimeOffset _now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
+    private readonly Guid userId = Guid.NewGuid();
+    private readonly Guid ownerId = Guid.NewGuid();
+    private readonly Guid serverId = Guid.NewGuid();
+    private readonly Guid channelId = Guid.NewGuid();
+    private readonly DateTimeOffset now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
 
     [SetUp]
     public void SetUp()
     {
-        _servers = A.Fake<IServerRepository>();
-        _channels = A.Fake<IChannelRepository>();
-        _messages = A.Fake<IMessageRepository>();
-        _currentUser = new StubCurrentUserProfile(_userId);
+        servers = A.Fake<IServerRepository>();
+        channels = A.Fake<IChannelRepository>();
+        messages = A.Fake<IMessageRepository>();
+        currentUser = new StubCurrentUserProfile(userId);
 
-        _access = new AccessService(_servers, _channels, _messages, _currentUser);
+        access = new AccessService(servers, channels, messages, currentUser);
+    }
+
+    [Test]
+    public async Task EnsureMemberAsync_WhenCurrentUserFails_ReturnsUserError()
+    {
+        var failingAccess = CreateWithFailingUser(ApplicationErrors.UserProfileCreationConflict);
+
+        var result = await failingAccess.EnsureMemberAsync(serverId, CancellationToken.None);
+
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.UserProfileCreationConflict));
     }
 
     [Test]
     public async Task EnsureMemberAsync_WhenUserIsMember_ReturnsOk()
     {
-        var server = Server.Create(_serverId, _ownerId, "Server", _now);
-        var member = ServerMember.Create(_serverId, _userId, _now);
-        A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
+        var server = Server.Create(serverId, ownerId, "Server", now);
+        var member = ServerMember.Create(serverId, userId, now);
+        A.CallTo(() => servers.GetWithMembershipAsync(serverId, userId, A<CancellationToken>._))
             .Returns(new ServerMembership(server, member));
 
-        var result = await _access.EnsureMemberAsync(_serverId, CancellationToken.None);
+        var result = await access.EnsureMemberAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsSuccess, Is.True);
     }
@@ -53,10 +65,10 @@ public class AccessServiceTests
     [Test]
     public async Task EnsureMemberAsync_WhenServerNotFound_ReturnsResourceNotFound()
     {
-        A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
+        A.CallTo(() => servers.GetWithMembershipAsync(serverId, userId, A<CancellationToken>._))
             .Returns((ServerMembership?)null);
 
-        var result = await _access.EnsureMemberAsync(_serverId, CancellationToken.None);
+        var result = await access.EnsureMemberAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.ResourceNotFound));
@@ -65,22 +77,33 @@ public class AccessServiceTests
     [Test]
     public async Task EnsureMemberAsync_WhenServerExistsButNotMember_ReturnsMembershipRequired()
     {
-        var server = Server.Create(_serverId, _ownerId, "Server", _now);
-        A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
+        var server = Server.Create(serverId, ownerId, "Server", now);
+        A.CallTo(() => servers.GetWithMembershipAsync(serverId, userId, A<CancellationToken>._))
             .Returns(new ServerMembership(server, null));
 
-        var result = await _access.EnsureMemberAsync(_serverId, CancellationToken.None);
+        var result = await access.EnsureMemberAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MembershipRequired));
     }
 
     [Test]
+    public async Task EnsureOwnerAsync_WhenCurrentUserFails_ReturnsUserError()
+    {
+        var failingAccess = CreateWithFailingUser(ApplicationErrors.UserProfileCreationConflict);
+
+        var result = await failingAccess.EnsureOwnerAsync(serverId, CancellationToken.None);
+
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.UserProfileCreationConflict));
+    }
+
+    [Test]
     public async Task EnsureOwnerAsync_WhenServerNotFound_ReturnsResourceNotFound()
     {
-        A.CallTo(() => _servers.GetByIdAsync(_serverId, A<CancellationToken>._)).Returns((Server?)null);
+        A.CallTo(() => servers.GetByIdAsync(serverId, A<CancellationToken>._)).Returns((Server?)null);
 
-        var result = await _access.EnsureOwnerAsync(_serverId, CancellationToken.None);
+        var result = await access.EnsureOwnerAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.ResourceNotFound));
@@ -89,10 +112,10 @@ public class AccessServiceTests
     [Test]
     public async Task EnsureOwnerAsync_WhenCallerIsNotOwner_ReturnsOwnerRequired()
     {
-        var server = Server.Create(_serverId, _ownerId, "Server", _now);
-        A.CallTo(() => _servers.GetByIdAsync(_serverId, A<CancellationToken>._)).Returns(server);
+        var server = Server.Create(serverId, ownerId, "Server", now);
+        A.CallTo(() => servers.GetByIdAsync(serverId, A<CancellationToken>._)).Returns(server);
 
-        var result = await _access.EnsureOwnerAsync(_serverId, CancellationToken.None);
+        var result = await access.EnsureOwnerAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.OwnerRequired));
@@ -101,21 +124,32 @@ public class AccessServiceTests
     [Test]
     public async Task EnsureOwnerAsync_WhenCallerIsOwner_ReturnsOk()
     {
-        var server = Server.Create(_serverId, _userId, "Server", _now);
-        A.CallTo(() => _servers.GetByIdAsync(_serverId, A<CancellationToken>._)).Returns(server);
+        var server = Server.Create(serverId, userId, "Server", now);
+        A.CallTo(() => servers.GetByIdAsync(serverId, A<CancellationToken>._)).Returns(server);
 
-        var result = await _access.EnsureOwnerAsync(_serverId, CancellationToken.None);
+        var result = await access.EnsureOwnerAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsSuccess, Is.True);
     }
 
     [Test]
+    public async Task GetMembershipForLeaveAsync_WhenCurrentUserFails_ReturnsUserError()
+    {
+        var failingAccess = CreateWithFailingUser(ApplicationErrors.UserProfileCreationConflict);
+
+        var result = await failingAccess.GetMembershipForLeaveAsync(serverId, CancellationToken.None);
+
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.UserProfileCreationConflict));
+    }
+
+    [Test]
     public async Task GetMembershipForLeaveAsync_WhenServerNotFound_ReturnsResourceNotFound()
     {
-        A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
+        A.CallTo(() => servers.GetWithMembershipAsync(serverId, userId, A<CancellationToken>._))
             .Returns((ServerMembership?)null);
 
-        var result = await _access.GetMembershipForLeaveAsync(_serverId, CancellationToken.None);
+        var result = await access.GetMembershipForLeaveAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.ResourceNotFound));
@@ -124,11 +158,11 @@ public class AccessServiceTests
     [Test]
     public async Task GetMembershipForLeaveAsync_WhenNotMember_ReturnsMembershipRequired()
     {
-        var server = Server.Create(_serverId, _ownerId, "Server", _now);
-        A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
+        var server = Server.Create(serverId, ownerId, "Server", now);
+        A.CallTo(() => servers.GetWithMembershipAsync(serverId, userId, A<CancellationToken>._))
             .Returns(new ServerMembership(server, null));
 
-        var result = await _access.GetMembershipForLeaveAsync(_serverId, CancellationToken.None);
+        var result = await access.GetMembershipForLeaveAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MembershipRequired));
@@ -137,12 +171,12 @@ public class AccessServiceTests
     [Test]
     public async Task GetMembershipForLeaveAsync_WhenCallerIsMember_ReturnsServerAndMembership()
     {
-        var server = Server.Create(_serverId, _ownerId, "Server", _now);
-        var member = ServerMember.Create(_serverId, _userId, _now);
-        A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
+        var server = Server.Create(serverId, ownerId, "Server", now);
+        var member = ServerMember.Create(serverId, userId, now);
+        A.CallTo(() => servers.GetWithMembershipAsync(serverId, userId, A<CancellationToken>._))
             .Returns(new ServerMembership(server, member));
 
-        var result = await _access.GetMembershipForLeaveAsync(_serverId, CancellationToken.None);
+        var result = await access.GetMembershipForLeaveAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsSuccess, Is.True);
         Assert.That(result.Value.Server, Is.SameAs(server));
@@ -150,12 +184,23 @@ public class AccessServiceTests
     }
 
     [Test]
+    public async Task EnsureChannelMemberAsync_WhenCurrentUserFails_ReturnsUserError()
+    {
+        var failingAccess = CreateWithFailingUser(ApplicationErrors.UserProfileCreationConflict);
+
+        var result = await failingAccess.EnsureChannelMemberAsync(serverId, channelId, CancellationToken.None);
+
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.UserProfileCreationConflict));
+    }
+
+    [Test]
     public async Task EnsureChannelMemberAsync_WhenChannelNotFound_ReturnsResourceNotFound()
     {
-        A.CallTo(() => _channels.GetAccessAsync(_serverId, _channelId, _userId, A<CancellationToken>._))
+        A.CallTo(() => channels.GetAccessAsync(serverId, channelId, userId, A<CancellationToken>._))
             .Returns((ChannelAccess?)null);
 
-        var result = await _access.EnsureChannelMemberAsync(_serverId, _channelId, CancellationToken.None);
+        var result = await access.EnsureChannelMemberAsync(serverId, channelId, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.ResourceNotFound));
@@ -164,10 +209,10 @@ public class AccessServiceTests
     [Test]
     public async Task EnsureChannelMemberAsync_WhenNotMember_ReturnsMembershipRequired()
     {
-        A.CallTo(() => _channels.GetAccessAsync(_serverId, _channelId, _userId, A<CancellationToken>._))
+        A.CallTo(() => channels.GetAccessAsync(serverId, channelId, userId, A<CancellationToken>._))
             .Returns(new ChannelAccess(IsMember: false));
 
-        var result = await _access.EnsureChannelMemberAsync(_serverId, _channelId, CancellationToken.None);
+        var result = await access.EnsureChannelMemberAsync(serverId, channelId, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MembershipRequired));
@@ -176,23 +221,35 @@ public class AccessServiceTests
     [Test]
     public async Task EnsureChannelMemberAsync_WhenMember_ReturnsOk()
     {
-        A.CallTo(() => _channels.GetAccessAsync(_serverId, _channelId, _userId, A<CancellationToken>._))
+        A.CallTo(() => channels.GetAccessAsync(serverId, channelId, userId, A<CancellationToken>._))
             .Returns(new ChannelAccess(IsMember: true));
 
-        var result = await _access.EnsureChannelMemberAsync(_serverId, _channelId, CancellationToken.None);
+        var result = await access.EnsureChannelMemberAsync(serverId, channelId, CancellationToken.None);
 
         Assert.That(result.IsSuccess, Is.True);
     }
 
     [Test]
+    public async Task GetMessageForModificationAsync_WhenCurrentUserFails_ReturnsUserError()
+    {
+        var failingAccess = CreateWithFailingUser(ApplicationErrors.UserProfileCreationConflict);
+
+        var result = await failingAccess.GetMessageForModificationAsync(
+            serverId, channelId, Guid.NewGuid(), CancellationToken.None);
+
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.UserProfileCreationConflict));
+    }
+
+    [Test]
     public async Task GetMessageForModificationAsync_WhenChannelNotFound_ReturnsResourceNotFound()
     {
-        A.CallTo(() => _messages.GetForModificationAsync(
-                _serverId, _channelId, A<Guid>._, _userId, A<CancellationToken>._))
+        A.CallTo(() => messages.GetForModificationAsync(
+                serverId, channelId, A<Guid>._, userId, A<CancellationToken>._))
             .Returns((MessageAccess?)null);
 
-        var result = await _access.GetMessageForModificationAsync(
-            _serverId, _channelId, Guid.NewGuid(), CancellationToken.None);
+        var result = await access.GetMessageForModificationAsync(
+            serverId, channelId, Guid.NewGuid(), CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.ResourceNotFound));
@@ -201,13 +258,13 @@ public class AccessServiceTests
     [Test]
     public async Task GetMessageForModificationAsync_WhenNotMember_ReturnsMembershipRequired()
     {
-        var message = Message.Create(Guid.NewGuid(), _serverId, _channelId, _userId, "Hello", _now);
-        A.CallTo(() => _messages.GetForModificationAsync(
-                _serverId, _channelId, message.Id, _userId, A<CancellationToken>._))
+        var message = Message.Create(Guid.NewGuid(), serverId, channelId, userId, "Hello", now);
+        A.CallTo(() => messages.GetForModificationAsync(
+                serverId, channelId, message.Id, userId, A<CancellationToken>._))
             .Returns(new MessageAccess(message, null));
 
-        var result = await _access.GetMessageForModificationAsync(
-            _serverId, _channelId, message.Id, CancellationToken.None);
+        var result = await access.GetMessageForModificationAsync(
+            serverId, channelId, message.Id, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MembershipRequired));
@@ -217,28 +274,44 @@ public class AccessServiceTests
     public async Task GetMessageForModificationAsync_WhenNotMemberAndMessageMissing_DoesNotLeakExistence()
     {
         var messageId = Guid.NewGuid();
-        A.CallTo(() => _messages.GetForModificationAsync(
-                _serverId, _channelId, messageId, _userId, A<CancellationToken>._))
+        A.CallTo(() => messages.GetForModificationAsync(
+                serverId, channelId, messageId, userId, A<CancellationToken>._))
             .Returns(new MessageAccess(null, null));
 
-        var result = await _access.GetMessageForModificationAsync(
-            _serverId, _channelId, messageId, CancellationToken.None);
+        var result = await access.GetMessageForModificationAsync(
+            serverId, channelId, messageId, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MembershipRequired));
     }
 
     [Test]
+    public async Task GetMessageForModificationAsync_WhenMemberAndMessageMissing_ReturnsResourceNotFound()
+    {
+        var messageId = Guid.NewGuid();
+        var member = ServerMember.Create(serverId, userId, now);
+        A.CallTo(() => messages.GetForModificationAsync(
+                serverId, channelId, messageId, userId, A<CancellationToken>._))
+            .Returns(new MessageAccess(null, member));
+
+        var result = await access.GetMessageForModificationAsync(
+            serverId, channelId, messageId, CancellationToken.None);
+
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.ResourceNotFound));
+    }
+
+    [Test]
     public async Task GetMessageForModificationAsync_WhenNotAuthor_ReturnsMessageNotAuthor()
     {
-        var message = Message.Create(Guid.NewGuid(), _serverId, _channelId, _ownerId, "Hello", _now);
-        var member = ServerMember.Create(_serverId, _userId, _now);
-        A.CallTo(() => _messages.GetForModificationAsync(
-                _serverId, _channelId, message.Id, _userId, A<CancellationToken>._))
+        var message = Message.Create(Guid.NewGuid(), serverId, channelId, ownerId, "Hello", now);
+        var member = ServerMember.Create(serverId, userId, now);
+        A.CallTo(() => messages.GetForModificationAsync(
+                serverId, channelId, message.Id, userId, A<CancellationToken>._))
             .Returns(new MessageAccess(message, member));
 
-        var result = await _access.GetMessageForModificationAsync(
-            _serverId, _channelId, message.Id, CancellationToken.None);
+        var result = await access.GetMessageForModificationAsync(
+            serverId, channelId, message.Id, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MessageNotAuthor));
@@ -247,16 +320,19 @@ public class AccessServiceTests
     [Test]
     public async Task GetMessageForModificationAsync_WhenAuthorAndMember_ReturnsMessage()
     {
-        var message = Message.Create(Guid.NewGuid(), _serverId, _channelId, _userId, "Hello", _now);
-        var member = ServerMember.Create(_serverId, _userId, _now);
-        A.CallTo(() => _messages.GetForModificationAsync(
-                _serverId, _channelId, message.Id, _userId, A<CancellationToken>._))
+        var message = Message.Create(Guid.NewGuid(), serverId, channelId, userId, "Hello", now);
+        var member = ServerMember.Create(serverId, userId, now);
+        A.CallTo(() => messages.GetForModificationAsync(
+                serverId, channelId, message.Id, userId, A<CancellationToken>._))
             .Returns(new MessageAccess(message, member));
 
-        var result = await _access.GetMessageForModificationAsync(
-            _serverId, _channelId, message.Id, CancellationToken.None);
+        var result = await access.GetMessageForModificationAsync(
+            serverId, channelId, message.Id, CancellationToken.None);
 
         Assert.That(result.IsSuccess, Is.True);
         Assert.That(result.Value, Is.SameAs(message));
     }
+
+    private AccessService CreateWithFailingUser(IError error) =>
+        new(servers, channels, messages, StubCurrentUserProfile.Failed(error));
 }

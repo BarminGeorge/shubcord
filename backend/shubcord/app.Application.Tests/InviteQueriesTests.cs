@@ -1,12 +1,10 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Repositories.Read;
-using app.Application.Abstractions.Repositories.Write;
 using app.Application.Models;
 using app.Application.Queries;
-using app.Application.Services;
 using app.Domain.Errors;
-using app.Domain.Servers;
 using FakeItEasy;
+using FluentResults;
 using NUnit.Framework;
 
 namespace app.Application.Tests;
@@ -14,38 +12,30 @@ namespace app.Application.Tests;
 [TestFixture]
 public class InviteQueriesTests
 {
-    private IServerRepository _servers = null!;
-    private IServerInviteReadRepository _inviteReads = null!;
-    private IAccessService _access = null!;
-    private ICurrentUserProfile _currentUser = null!;
-    private InviteQueries _queries = null!;
+    private IServerInviteReadRepository inviteReads = null!;
+    private IAccessService access = null!;
+    private InviteQueries queries = null!;
 
-    private readonly Guid _userId = Guid.NewGuid();
-    private readonly Guid _serverId = Guid.NewGuid();
-    private readonly DateTimeOffset _now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
+    private readonly Guid userId = Guid.NewGuid();
+    private readonly Guid serverId = Guid.NewGuid();
+    private readonly DateTimeOffset now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
 
     [SetUp]
     public void SetUp()
     {
-        _servers = A.Fake<IServerRepository>();
-        _inviteReads = A.Fake<IServerInviteReadRepository>();
-        _currentUser = new StubCurrentUserProfile(_userId);
+        inviteReads = A.Fake<IServerInviteReadRepository>();
+        access = A.Fake<IAccessService>();
 
-        _access = new AccessService(
-            _servers,
-            A.Fake<IChannelRepository>(),
-            A.Fake<IMessageRepository>(),
-            _currentUser);
-        _queries = new InviteQueries(_inviteReads, _access);
+        queries = new InviteQueries(inviteReads, access);
     }
 
     [Test]
     public async Task GetByServerIdAsync_WhenCallerIsNotOwner_ReturnsOwnerRequired()
     {
-        var server = Server.Create(_serverId, Guid.NewGuid(), "Server", _now);
-        A.CallTo(() => _servers.GetByIdAsync(_serverId, A<CancellationToken>._)).Returns(server);
+        A.CallTo(() => access.EnsureOwnerAsync(serverId, A<CancellationToken>._))
+            .Returns(Result.Fail(DomainErrors.OwnerRequired));
 
-        var result = await _queries.GetByServerIdAsync(_serverId, CancellationToken.None);
+        var result = await queries.GetByServerIdAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.OwnerRequired));
@@ -54,14 +44,16 @@ public class InviteQueriesTests
     [Test]
     public async Task GetByServerIdAsync_WhenCallerIsOwner_ReturnsInvites()
     {
-        var server = Server.Create(_serverId, _userId, "Server", _now);
-        var invite = new ServerInviteRecord(Guid.NewGuid(), _serverId, _userId, "User", _now, _now.AddDays(7));
-        A.CallTo(() => _servers.GetByIdAsync(_serverId, A<CancellationToken>._)).Returns(server);
-        A.CallTo(() => _inviteReads.GetByServerIdAsync(_serverId, A<CancellationToken>._)).Returns(new List<ServerInviteRecord> { invite });
+        var invite = new ServerInviteRecord(Guid.NewGuid(), serverId, userId, "User", now, now.AddDays(7));
+        A.CallTo(() => access.EnsureOwnerAsync(serverId, A<CancellationToken>._))
+            .Returns(Result.Ok());
+        A.CallTo(() => inviteReads.GetByServerIdAsync(serverId, A<CancellationToken>._))
+            .Returns([invite]);
 
-        var result = await _queries.GetByServerIdAsync(_serverId, CancellationToken.None);
+        var result = await queries.GetByServerIdAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsSuccess, Is.True);
-        Assert.That(result.Value.Count, Is.EqualTo(1));
+        Assert.That(result.Value, Has.Count.EqualTo(1));
+        Assert.That(result.Value[0], Is.EqualTo(invite));
     }
 }

@@ -11,38 +11,38 @@ namespace app.Application.Tests;
 [TestFixture]
 public class CurrentUserProfileTests
 {
-    private readonly Guid _userId = Guid.NewGuid();
-    private readonly DateTimeOffset _now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
+    private readonly Guid userId = Guid.NewGuid();
+    private readonly DateTimeOffset now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
 
-    private ICurrentUser _currentUser = null!;
-    private IUserProfileCommands _commands = null!;
-    private CurrentUserProfile _service = null!;
+    private ICurrentUser currentUser = null!;
+    private IUserProfileCommands commands = null!;
+    private CurrentUserProfile service = null!;
 
     [SetUp]
     public void SetUp()
     {
-        _currentUser = A.Fake<ICurrentUser>();
-        _commands = A.Fake<IUserProfileCommands>();
-        A.CallTo(() => _currentUser.Issuer).Returns("https://idp");
-        A.CallTo(() => _currentUser.Subject).Returns("sub-123");
-        _service = new CurrentUserProfile(_currentUser, _commands);
+        currentUser = A.Fake<ICurrentUser>();
+        commands = A.Fake<IUserProfileCommands>();
+        A.CallTo(() => currentUser.Issuer).Returns("https://idp");
+        A.CallTo(() => currentUser.Subject).Returns("sub-123");
+        service = new CurrentUserProfile(currentUser, commands);
     }
 
     [Test]
     public async Task GetUserIdAsync_ReturnsProfileIdAndCachesIt()
     {
-        var profile = UserProfile.Create(_userId, "https://idp", "sub-123", null, _now);
-        A.CallTo(() => _commands.GetOrCreateAsync(
+        var profile = UserProfile.Create(userId, "https://idp", "sub-123", null, now);
+        A.CallTo(() => commands.GetOrCreateAsync(
                 "https://idp", "sub-123", null, A<CancellationToken>._))
             .Returns(Result.Ok(profile));
 
-        var first = await _service.GetUserIdAsync(CancellationToken.None);
-        var second = await _service.GetUserIdAsync(CancellationToken.None);
+        var first = await service.GetUserIdAsync(CancellationToken.None);
+        var second = await service.GetUserIdAsync(CancellationToken.None);
 
         Assert.That(first.IsSuccess, Is.True);
-        Assert.That(first.Value, Is.EqualTo(_userId));
-        Assert.That(second.Value, Is.EqualTo(_userId));
-        A.CallTo(() => _commands.GetOrCreateAsync(
+        Assert.That(first.Value, Is.EqualTo(userId));
+        Assert.That(second.Value, Is.EqualTo(userId));
+        A.CallTo(() => commands.GetOrCreateAsync(
                 "https://idp", "sub-123", null, A<CancellationToken>._))
             .MustHaveHappenedOnceExactly();
     }
@@ -50,16 +50,16 @@ public class CurrentUserProfileTests
     [Test]
     public async Task GetUserIdAsync_WhenProfileResolutionFails_DoesNotCacheFailure()
     {
-        A.CallTo(() => _commands.GetOrCreateAsync(
+        A.CallTo(() => commands.GetOrCreateAsync(
                 "https://idp", "sub-123", null, A<CancellationToken>._))
             .Returns(Result.Fail<UserProfile>(new Error("failed")));
 
-        var first = await _service.GetUserIdAsync(CancellationToken.None);
-        var second = await _service.GetUserIdAsync(CancellationToken.None);
+        var first = await service.GetUserIdAsync(CancellationToken.None);
+        var second = await service.GetUserIdAsync(CancellationToken.None);
 
         Assert.That(first.IsFailed, Is.True);
         Assert.That(second.IsFailed, Is.True);
-        A.CallTo(() => _commands.GetOrCreateAsync(
+        A.CallTo(() => commands.GetOrCreateAsync(
                 "https://idp", "sub-123", null, A<CancellationToken>._))
             .MustHaveHappenedTwiceExactly();
     }

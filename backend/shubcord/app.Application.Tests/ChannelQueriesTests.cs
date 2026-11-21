@@ -1,13 +1,11 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Repositories.Read;
-using app.Application.Abstractions.Repositories.Write;
 using app.Application.Errors;
 using app.Application.Models;
 using app.Application.Queries;
-using app.Application.Services;
 using app.Domain.Errors;
-using app.Domain.Servers;
 using FakeItEasy;
+using FluentResults;
 using NUnit.Framework;
 
 namespace app.Application.Tests;
@@ -15,39 +13,29 @@ namespace app.Application.Tests;
 [TestFixture]
 public class ChannelQueriesTests
 {
-    private IServerRepository _servers = null!;
-    private IServerChannelReadRepository _channelReads = null!;
-    private IAccessService _access = null!;
-    private ICurrentUserProfile _currentUser = null!;
-    private ChannelQueries _queries = null!;
+    private IServerChannelReadRepository channelReads = null!;
+    private IAccessService access = null!;
+    private ChannelQueries queries = null!;
 
-    private readonly Guid _userId = Guid.NewGuid();
-    private readonly Guid _serverId = Guid.NewGuid();
-    private readonly DateTimeOffset _now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
+    private readonly Guid serverId = Guid.NewGuid();
+    private readonly DateTimeOffset now = new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
 
     [SetUp]
     public void SetUp()
     {
-        _servers = A.Fake<IServerRepository>();
-        _channelReads = A.Fake<IServerChannelReadRepository>();
-        _currentUser = new StubCurrentUserProfile(_userId);
+        channelReads = A.Fake<IServerChannelReadRepository>();
+        access = A.Fake<IAccessService>();
 
-        _access = new AccessService(
-            _servers,
-            A.Fake<IChannelRepository>(),
-            A.Fake<IMessageRepository>(),
-            _currentUser);
-        _queries = new ChannelQueries(_channelReads, _access);
+        queries = new ChannelQueries(channelReads, access);
     }
 
     [Test]
     public async Task GetByServerIdAsync_WhenCallerIsNotMember_ReturnsMembershipRequired()
     {
-        var server = Server.Create(_serverId, Guid.NewGuid(), "Server", _now);
-        A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
-            .Returns(new ServerMembership(server, null));
+        A.CallTo(() => access.EnsureMemberAsync(serverId, A<CancellationToken>._))
+            .Returns(Result.Fail(DomainErrors.MembershipRequired));
 
-        var result = await _queries.GetByServerIdAsync(_serverId, CancellationToken.None);
+        var result = await queries.GetByServerIdAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MembershipRequired));
@@ -56,10 +44,10 @@ public class ChannelQueriesTests
     [Test]
     public async Task GetByServerIdAsync_WhenServerNotFound_ReturnsResourceNotFound()
     {
-        A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
-            .Returns((ServerMembership?)null);
+        A.CallTo(() => access.EnsureMemberAsync(serverId, A<CancellationToken>._))
+            .Returns(Result.Fail(ApplicationErrors.ResourceNotFound));
 
-        var result = await _queries.GetByServerIdAsync(_serverId, CancellationToken.None);
+        var result = await queries.GetByServerIdAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.ResourceNotFound));
@@ -68,18 +56,17 @@ public class ChannelQueriesTests
     [Test]
     public async Task GetByServerIdAsync_WhenCallerIsMember_ReturnsChannels()
     {
-        var server = Server.Create(_serverId, Guid.NewGuid(), "Server", _now);
-        var member = ServerMember.Create(_serverId, _userId, _now);
-        var channel = new ServerChannelRecord(Guid.NewGuid(), _serverId, "general", _now);
+        var channel = new ServerChannelRecord(Guid.NewGuid(), serverId, "general", now);
 
-        A.CallTo(() => _servers.GetWithMembershipAsync(_serverId, _userId, A<CancellationToken>._))
-            .Returns(new ServerMembership(server, member));
-        A.CallTo(() => _channelReads.GetByServerIdAsync(_serverId, A<CancellationToken>._))
-            .Returns(new List<ServerChannelRecord> { channel });
+        A.CallTo(() => access.EnsureMemberAsync(serverId, A<CancellationToken>._))
+            .Returns(Result.Ok());
+        A.CallTo(() => channelReads.GetByServerIdAsync(serverId, A<CancellationToken>._))
+            .Returns([channel]);
 
-        var result = await _queries.GetByServerIdAsync(_serverId, CancellationToken.None);
+        var result = await queries.GetByServerIdAsync(serverId, CancellationToken.None);
 
         Assert.That(result.IsSuccess, Is.True);
-        Assert.That(result.Value.Count, Is.EqualTo(1));
+        Assert.That(result.Value, Has.Count.EqualTo(1));
+        Assert.That(result.Value[0], Is.EqualTo(channel));
     }
 }

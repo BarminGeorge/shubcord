@@ -1,16 +1,21 @@
 using app.Application.Errors;
 using app.Application.Models;
 using app.Application.Pagination;
+using app.Domain.Channels;
 using app.Domain.Invites;
 using app.Domain.Messages;
 using app.Domain.Servers;
 using app.Domain.UserProfiles;
 using app.Infrastructure.Persistence;
 using app.Infrastructure.Persistence.ReadModels;
-using app.Infrastructure.Persistence.Repositories;
+using app.Infrastructure.Persistence.Repositories.Read;
+using app.Infrastructure.Persistence.Repositories.Write;
 using FakeItEasy;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using Testcontainers.PostgreSql;
 
@@ -20,25 +25,25 @@ namespace app.Infrastructure.Tests;
 [Category("Integration")]
 public class PersistenceQueryTests
 {
-    private PostgreSqlContainer _container = null!;
-    private string _connectionString = null!;
+    private PostgreSqlContainer container = null!;
+    private string connectionString = null!;
 
-    private Guid _serverId;
-    private Guid _channelId;
-    private Guid _ownerId;
-    private Guid _otherUserId;
-    private Guid _messageId;
+    private Guid serverId;
+    private Guid channelId;
+    private Guid ownerId;
+    private Guid otherUserId;
+    private Guid messageId;
 
-    private static readonly DateTimeOffset Now =
+    private readonly DateTimeOffset now =
         new(2026, 11, 15, 12, 0, 0, TimeSpan.Zero);
 
     [OneTimeSetUp]
     public async Task StartPostgresAsync()
     {
-        _container = new PostgreSqlBuilder("postgres:16-alpine").Build();
+        container = new PostgreSqlBuilder("postgres:16-alpine").Build();
 
-        await _container.StartAsync();
-        _connectionString = _container.GetConnectionString();
+        await container.StartAsync();
+        connectionString = container.GetConnectionString();
 
         await using var dbContext = CreateContext();
         await dbContext.Database.MigrateAsync();
@@ -50,24 +55,24 @@ public class PersistenceQueryTests
     [OneTimeTearDown]
     public async Task StopPostgresAsync()
     {
-        await _container.DisposeAsync();
+        await container.DisposeAsync();
     }
 
     [SetUp]
     public async Task SeedAsync()
     {
-        _serverId = Guid.NewGuid();
-        _channelId = Guid.NewGuid();
-        _ownerId = Guid.NewGuid();
-        _otherUserId = Guid.NewGuid();
-        _messageId = Guid.NewGuid();
+        serverId = Guid.NewGuid();
+        channelId = Guid.NewGuid();
+        ownerId = Guid.NewGuid();
+        otherUserId = Guid.NewGuid();
+        messageId = Guid.NewGuid();
 
         await using var dbContext = CreateContext();
 
-        var owner = UserProfile.Create(_ownerId, "https://idp", $"owner-{_ownerId}", "Owner", Now);
-        var other = UserProfile.Create(_otherUserId, "https://idp", $"other-{_otherUserId}", "Other", Now);
-        var serverCreation = ServerFactory.Create(_serverId, _ownerId, "Server", _channelId, Now);
-        var message = Message.Create(_messageId, _serverId, _channelId, _ownerId, "Hello", Now);
+        var owner = UserProfile.Create(ownerId, "https://idp", $"owner-{ownerId}", "Owner", now);
+        var other = UserProfile.Create(otherUserId, "https://idp", $"other-{otherUserId}", "Other", now);
+        var serverCreation = ServerFactory.Create(serverId, ownerId, "Server", channelId, now);
+        var message = Message.Create(messageId, serverId, channelId, ownerId, "Hello", now);
 
         dbContext.UserProfiles.AddRange(owner, other);
         dbContext.Servers.Add(serverCreation.Server);
@@ -79,15 +84,33 @@ public class PersistenceQueryTests
     }
 
     [Test]
+    public async Task ChannelRepository_GetByIdAndAdd_PersistsAndLoadsChannel()
+    {
+        await using var dbContext = CreateContext();
+        var repository = new ChannelRepository(dbContext);
+        var newChannel = Channel.Create(Guid.NewGuid(), serverId, "announcements", ownerId, now);
+
+        repository.Add(newChannel);
+        await dbContext.SaveChangesAsync();
+
+        var loaded = await repository.GetByIdAsync(serverId, newChannel.Id, CancellationToken.None);
+        var missing = await repository.GetByIdAsync(serverId, Guid.NewGuid(), CancellationToken.None);
+
+        Assert.That(loaded, Is.Not.Null);
+        Assert.That(loaded!.Name, Is.EqualTo("announcements"));
+        Assert.That(missing, Is.Null);
+    }
+
+    [Test]
     public async Task GetAccessAsync_WhenMember_ReturnsTrue()
     {
         await using var dbContext = CreateContext();
         var repository = new ChannelRepository(dbContext);
 
         var access = await repository.GetAccessAsync(
-            _serverId,
-            _channelId,
-            _ownerId,
+            serverId,
+            channelId,
+            ownerId,
             CancellationToken.None);
 
         Assert.That(access, Is.Not.Null);
@@ -101,9 +124,9 @@ public class PersistenceQueryTests
         var repository = new ChannelRepository(dbContext);
 
         var access = await repository.GetAccessAsync(
-            _serverId,
-            _channelId,
-            _otherUserId,
+            serverId,
+            channelId,
+            otherUserId,
             CancellationToken.None);
 
         Assert.That(access, Is.Not.Null);
@@ -117,9 +140,25 @@ public class PersistenceQueryTests
         var repository = new ChannelRepository(dbContext);
 
         var access = await repository.GetAccessAsync(
-            _serverId,
+            serverId,
             Guid.NewGuid(),
-            _ownerId,
+            ownerId,
+            CancellationToken.None);
+
+        Assert.That(access, Is.Null);
+    }
+
+    [Test]
+    public async Task GetForModificationAsync_WhenChannelMissing_ReturnsNull()
+    {
+        await using var dbContext = CreateContext();
+        var repository = new MessageRepository(dbContext);
+
+        var access = await repository.GetForModificationAsync(
+            serverId,
+            Guid.NewGuid(),
+            messageId,
+            ownerId,
             CancellationToken.None);
 
         Assert.That(access, Is.Null);
@@ -132,10 +171,10 @@ public class PersistenceQueryTests
         var repository = new MessageRepository(dbContext);
 
         var access = await repository.GetForModificationAsync(
-            _serverId,
-            _channelId,
-            _messageId,
-            _ownerId,
+            serverId,
+            channelId,
+            messageId,
+            ownerId,
             CancellationToken.None);
 
         Assert.That(access, Is.Not.Null);
@@ -150,10 +189,10 @@ public class PersistenceQueryTests
         var repository = new MessageRepository(dbContext);
 
         var access = await repository.GetForModificationAsync(
-            _serverId,
-            _channelId,
-            _messageId,
-            _otherUserId,
+            serverId,
+            channelId,
+            messageId,
+            otherUserId,
             CancellationToken.None);
 
         Assert.That(access, Is.Not.Null);
@@ -168,15 +207,33 @@ public class PersistenceQueryTests
         var repository = new MessageRepository(dbContext);
 
         var access = await repository.GetForModificationAsync(
-            _serverId,
-            _channelId,
+            serverId,
+            channelId,
             Guid.NewGuid(),
-            _otherUserId,
+            otherUserId,
             CancellationToken.None);
 
         Assert.That(access, Is.Not.Null);
         Assert.That(access!.Message, Is.Null);
         Assert.That(access.Membership, Is.Null);
+    }
+
+    [Test]
+    public async Task ServerRepository_GetByIdAndAdd_PersistsAndLoadsServer()
+    {
+        await using var dbContext = CreateContext();
+        var repository = new ServerRepository(dbContext);
+        var newServer = Server.Create(Guid.NewGuid(), ownerId, "New Server", now);
+
+        repository.Add(newServer);
+        await dbContext.SaveChangesAsync();
+
+        var loaded = await repository.GetByIdAsync(newServer.Id, CancellationToken.None);
+        var missing = await repository.GetByIdAsync(Guid.NewGuid(), CancellationToken.None);
+
+        Assert.That(loaded, Is.Not.Null);
+        Assert.That(loaded!.Name, Is.EqualTo("New Server"));
+        Assert.That(missing, Is.Null);
     }
 
     [Test]
@@ -186,13 +243,29 @@ public class PersistenceQueryTests
         var repository = new ServerRepository(dbContext);
 
         var access = await repository.GetWithMembershipAsync(
-            _serverId,
-            _ownerId,
+            serverId,
+            ownerId,
             CancellationToken.None);
 
         Assert.That(access, Is.Not.Null);
-        Assert.That(access!.Server.Id, Is.EqualTo(_serverId));
+        Assert.That(access!.Server.Id, Is.EqualTo(serverId));
         Assert.That(access.Member, Is.Not.Null);
+    }
+
+    [Test]
+    public async Task GetWithMembershipAsync_WhenNotMember_ReturnsServerAndNullMembership()
+    {
+        await using var dbContext = CreateContext();
+        var repository = new ServerRepository(dbContext);
+
+        var access = await repository.GetWithMembershipAsync(
+            serverId,
+            otherUserId,
+            CancellationToken.None);
+
+        Assert.That(access, Is.Not.Null);
+        Assert.That(access!.Server.Id, Is.EqualTo(serverId));
+        Assert.That(access.Member, Is.Null);
     }
 
     [Test]
@@ -203,24 +276,51 @@ public class PersistenceQueryTests
 
         var access = await repository.GetWithMembershipAsync(
             Guid.NewGuid(),
-            _ownerId,
+            ownerId,
             CancellationToken.None);
 
         Assert.That(access, Is.Null);
     }
 
     [Test]
-    public async Task ServerMemberReadRepository_ReturnsOwnerFlagAndStableOrder()
+    public async Task ServerMemberRepository_AddGetAndRemove_ManagesMembership()
     {
         await using var dbContext = CreateContext();
+        var repository = new ServerMemberRepository(dbContext);
+        var member = ServerMember.Create(serverId, otherUserId, now);
+
+        repository.Add(member);
+        await dbContext.SaveChangesAsync();
+
+        var loaded = await repository.GetAsync(serverId, otherUserId, CancellationToken.None);
+        Assert.That(loaded, Is.Not.Null);
+
+        repository.Remove(loaded!);
+        await dbContext.SaveChangesAsync();
+
+        var afterRemove = await repository.GetAsync(serverId, otherUserId, CancellationToken.None);
+        Assert.That(afterRemove, Is.Null);
+    }
+
+    [Test]
+    public async Task ServerMemberReadRepository_ReturnsOwnerFlagServerIdsAndStableOrder()
+    {
+        await using var dbContext = CreateContext();
+        dbContext.ServerMembers.Add(ServerMember.Create(serverId, otherUserId, now.AddMinutes(1)));
+        await dbContext.SaveChangesAsync();
+
         var repository = new ServerMemberReadRepository(dbContext);
 
-        var members = await repository.GetByServerIdAsync(_serverId, CancellationToken.None);
+        var members = await repository.GetByServerIdAsync(serverId, CancellationToken.None);
+        var serverIds = await repository.GetServerIdsAsync(ownerId, CancellationToken.None);
 
-        Assert.That(members, Has.Count.EqualTo(1));
-        Assert.That(members[0].UserId, Is.EqualTo(_ownerId));
+        Assert.That(members, Has.Count.EqualTo(2));
+        Assert.That(members[0].UserId, Is.EqualTo(ownerId));
         Assert.That(members[0].DisplayName, Is.EqualTo("Owner"));
         Assert.That(members[0].IsOwner, Is.True);
+        Assert.That(members[1].UserId, Is.EqualTo(otherUserId));
+        Assert.That(members[1].IsOwner, Is.False);
+        Assert.That(serverIds, Is.EqualTo(new[] { serverId }));
     }
 
     [Test]
@@ -229,10 +329,10 @@ public class PersistenceQueryTests
         await using var dbContext = CreateContext();
         var repository = new UserServerReadRepository(dbContext);
 
-        var servers = await repository.GetByUserIdAsync(_ownerId, CancellationToken.None);
+        var servers = await repository.GetByUserIdAsync(ownerId, CancellationToken.None);
 
         Assert.That(servers, Has.Count.EqualTo(1));
-        Assert.That(servers[0].Id, Is.EqualTo(_serverId));
+        Assert.That(servers[0].Id, Is.EqualTo(serverId));
         Assert.That(servers[0].Name, Is.EqualTo("Server"));
     }
 
@@ -240,13 +340,13 @@ public class PersistenceQueryTests
     public async Task ServerInviteReadRepository_ReturnsNewestInvitesFirst()
     {
         await using var dbContext = CreateContext();
-        var older = Invite.Create(Guid.NewGuid(), _serverId, _ownerId, "OLDERCODE1", Now.AddMinutes(-2));
-        var newer = Invite.Create(Guid.NewGuid(), _serverId, _ownerId, "NEWERCODE1", Now.AddMinutes(-1));
+        var older = Invite.Create(Guid.NewGuid(), serverId, ownerId, "OLDERCODE1", now.AddMinutes(-2));
+        var newer = Invite.Create(Guid.NewGuid(), serverId, ownerId, "NEWERCODE1", now.AddMinutes(-1));
         dbContext.Invites.AddRange(older, newer);
         await dbContext.SaveChangesAsync();
 
         var repository = new ServerInviteReadRepository(dbContext);
-        var invites = await repository.GetByServerIdAsync(_serverId, CancellationToken.None);
+        var invites = await repository.GetByServerIdAsync(serverId, CancellationToken.None);
 
         Assert.That(invites, Has.Count.EqualTo(2));
         Assert.That(invites[0].Id, Is.EqualTo(newer.Id));
@@ -254,69 +354,87 @@ public class PersistenceQueryTests
     }
 
     [Test]
-    public async Task ServerChannelReadRepository_ReturnsChannelsWithCounters()
+    public async Task ServerChannelReadRepository_ReturnsChannelsWithCountersAndHandlesEmptyInputs()
     {
         await using var dbContext = CreateContext();
         await using var readModelDbContext = CreateReadModelContext();
 
         readModelDbContext.ChannelMessageCounters.Add(new ChannelMessageCounter
         {
-            ChannelId = _channelId,
-            ServerId = _serverId,
+            ChannelId = channelId,
+            ServerId = serverId,
             TotalCount = 5,
             ActiveCount = 4
         });
         await readModelDbContext.SaveChangesAsync();
 
         var repository = new ServerChannelReadRepository(dbContext, readModelDbContext);
-        var channels = await repository.GetByServerIdsAsync([_serverId], CancellationToken.None);
+        var channels = await repository.GetByServerIdAsync(serverId, CancellationToken.None);
+        var emptyIds = await repository.GetByServerIdsAsync([], CancellationToken.None);
+        var missingServer = await repository.GetByServerIdsAsync([Guid.NewGuid()], CancellationToken.None);
 
         Assert.That(channels, Has.Count.EqualTo(1));
-        Assert.That(channels[0].Id, Is.EqualTo(_channelId));
+        Assert.That(channels[0].Id, Is.EqualTo(channelId));
         Assert.That(channels[0].TotalCount, Is.EqualTo(5));
         Assert.That(channels[0].ActiveCount, Is.EqualTo(4));
+        Assert.That(emptyIds, Is.Empty);
+        Assert.That(missingServer, Is.Empty);
     }
 
     [Test]
-    public async Task ServerJournalReadRepository_ReturnsEventsNewestFirstAndParsesPayload()
+    public async Task ServerJournalReadRepository_ReturnsEventsNewestFirstAndHandlesPayloads()
     {
         await using var readModelDbContext = CreateReadModelContext();
+        var logger = NullLogger<ServerJournalReadRepository>.Instance;
 
         readModelDbContext.ServerEvents.AddRange(
             new ServerEvent
             {
                 EventId = Guid.NewGuid(),
-                ServerId = _serverId,
-                OccurredAt = Now.AddMinutes(-2),
-                Type = ServerEventType.ServerCreated,
-                ActorId = _ownerId,
+                ServerId = serverId,
+                OccurredAt = now.AddMinutes(-3),
+                Type = ServerEventType.MemberLeft,
+                ActorId = ownerId,
                 ActorDisplayName = "Owner",
-                Payload = """{"value":1}"""
+                Payload = string.Empty
             },
             new ServerEvent
             {
                 EventId = Guid.NewGuid(),
-                ServerId = _serverId,
-                OccurredAt = Now.AddMinutes(-1),
+                ServerId = serverId,
+                OccurredAt = now.AddMinutes(-2),
+                Type = ServerEventType.ServerCreated,
+                ActorId = ownerId,
+                ActorDisplayName = "Owner",
+                Payload = "{invalid-json"
+            },
+            new ServerEvent
+            {
+                EventId = Guid.NewGuid(),
+                ServerId = serverId,
+                OccurredAt = now.AddMinutes(-1),
                 Type = ServerEventType.ChannelCreated,
-                ActorId = _ownerId,
+                ActorId = ownerId,
                 ActorDisplayName = "Owner",
                 ChannelName = "general",
                 Payload = """{"value":2}"""
             });
         await readModelDbContext.SaveChangesAsync();
 
-        var repository = new ServerJournalReadRepository(readModelDbContext);
+        var repository = new ServerJournalReadRepository(readModelDbContext, logger);
         var journal = await repository.GetByServerIdAsync(
-            _serverId,
+            serverId,
             new CursorPageQuery(null, 100, CancellationToken.None));
 
-        Assert.That(journal, Has.Count.EqualTo(2));
+        Assert.That(journal, Has.Count.EqualTo(3));
         Assert.That(journal[0].Type, Is.EqualTo(ServerEventType.ChannelCreated));
-        Assert.That(journal[1].Type, Is.EqualTo(ServerEventType.ServerCreated));
         Assert.That(journal[0].ActorDisplayName, Is.EqualTo("Owner"));
         Assert.That(journal[0].ChannelName, Is.EqualTo("general"));
         Assert.That(journal[0].Payload?.GetProperty("value").GetInt32(), Is.EqualTo(2));
+        Assert.That(journal[1].Type, Is.EqualTo(ServerEventType.ServerCreated));
+        Assert.That(journal[1].Payload, Is.Null);
+        Assert.That(journal[2].Type, Is.EqualTo(ServerEventType.MemberLeft));
+        Assert.That(journal[2].Payload, Is.Null);
     }
 
     [Test]
@@ -325,12 +443,12 @@ public class PersistenceQueryTests
         await using var dbContext = CreateContext();
         var publishEndpoint = A.Fake<IPublishEndpoint>();
         var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint));
-        var serverId = Guid.NewGuid();
-        var channelId = Guid.NewGuid();
-        var ownerId = Guid.NewGuid();
+        var newServerId = Guid.NewGuid();
+        var newChannelId = Guid.NewGuid();
+        var newOwnerId = Guid.NewGuid();
 
-        var owner = UserProfile.Create(ownerId, "https://idp", $"owner-{ownerId}", "Owner", Now);
-        var creation = ServerFactory.Create(serverId, ownerId, "Server", channelId, Now);
+        var owner = UserProfile.Create(newOwnerId, "https://idp", $"owner-{newOwnerId}", "Owner", now);
+        var creation = ServerFactory.Create(newServerId, newOwnerId, "Server", newChannelId, now);
 
         dbContext.UserProfiles.Add(owner);
         dbContext.Servers.Add(creation.Server);
@@ -360,11 +478,11 @@ public class PersistenceQueryTests
         var issuer = $"issuer-{Guid.NewGuid()}";
         var subject = $"subject-{Guid.NewGuid()}";
 
-        var first = UserProfile.Create(Guid.NewGuid(), issuer, subject, "First", Now);
+        var first = UserProfile.Create(Guid.NewGuid(), issuer, subject, "First", now);
         dbContext.UserProfiles.Add(first);
         await dbContext.SaveChangesAsync();
 
-        var duplicate = UserProfile.Create(Guid.NewGuid(), issuer, subject, "Duplicate", Now);
+        var duplicate = UserProfile.Create(Guid.NewGuid(), issuer, subject, "Duplicate", now);
         dbContext.UserProfiles.Add(duplicate);
 
         var result = await unitOfWork.SaveChangesAsync(CancellationToken.None);
@@ -383,11 +501,11 @@ public class PersistenceQueryTests
         var publishEndpoint = A.Fake<IPublishEndpoint>();
         var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint));
 
-        var first = Invite.Create(Guid.NewGuid(), _serverId, _ownerId, "DUPCODE123", Now);
+        var first = Invite.Create(Guid.NewGuid(), serverId, ownerId, "DUPCODE123", now);
         dbContext.Invites.Add(first);
         await unitOfWork.SaveChangesAsync(CancellationToken.None);
 
-        var duplicate = Invite.Create(Guid.NewGuid(), _serverId, _ownerId, "DUPCODE123", Now);
+        var duplicate = Invite.Create(Guid.NewGuid(), serverId, ownerId, "DUPCODE123", now);
         dbContext.Invites.Add(duplicate);
 
         var result = await unitOfWork.SaveChangesAsync(CancellationToken.None);
@@ -397,10 +515,163 @@ public class PersistenceQueryTests
         Assert.That(dbContext.ChangeTracker.Entries(), Is.Empty);
     }
 
+    [Test]
+    public async Task SaveChangesAsync_WhenForeignKeyViolated_RethrowsAndClearsDomainEvents()
+    {
+        await using var dbContext = CreateContext();
+        var publishEndpoint = A.Fake<IPublishEndpoint>();
+        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint));
+        var invalidChannel = Channel.Create(Guid.NewGuid(), Guid.NewGuid(), "orphan", ownerId, now);
+
+        dbContext.Channels.Add(invalidChannel);
+
+        Assert.ThrowsAsync<DbUpdateException>(() =>
+            unitOfWork.SaveChangesAsync(CancellationToken.None));
+        Assert.That(invalidChannel.DomainEvents, Is.Empty);
+    }
+
+    [Test]
+    public async Task ChannelMessageReadRepository_ReturnsCursorPagedHistoryWithAuthorDisplayName()
+    {
+        await using var dbContext = CreateContext();
+        var secondMessageId = Guid.NewGuid();
+        var secondMessage = Message.Create(
+            secondMessageId,
+            serverId,
+            channelId,
+            ownerId,
+            "Second",
+            now.AddMinutes(1));
+        dbContext.Messages.Add(secondMessage);
+        await dbContext.SaveChangesAsync();
+
+        var repository = new ChannelMessageReadRepository(dbContext);
+
+        var firstPage = await repository.GetHistoryAsync(
+            serverId,
+            channelId,
+            new CursorPageQuery(null, 1, CancellationToken.None));
+
+        Assert.That(firstPage, Has.Count.EqualTo(1));
+        Assert.That(firstPage[0].Id, Is.EqualTo(secondMessageId));
+        Assert.That(firstPage[0].AuthorDisplayName, Is.EqualTo("Owner"));
+
+        var secondPage = await repository.GetHistoryAsync(
+            serverId,
+            channelId,
+            new CursorPageQuery((firstPage[0].CreatedAt, firstPage[0].Id), 10, CancellationToken.None));
+
+        Assert.That(secondPage, Has.Count.EqualTo(1));
+        Assert.That(secondPage[0].Id, Is.EqualTo(messageId));
+    }
+
+    [Test]
+    public async Task MessageRepository_AddAndUpdateDetachedEntity_PersistsChanges()
+    {
+        await using var dbContext = CreateContext();
+        var repository = new MessageRepository(dbContext);
+        var newMessage = Message.Create(Guid.NewGuid(), serverId, channelId, ownerId, "Detached", now);
+
+        repository.Add(newMessage);
+        await dbContext.SaveChangesAsync();
+        dbContext.ChangeTracker.Clear();
+
+        newMessage.Edit(1, "Detached Updated", now.AddMinutes(1));
+        repository.Update(newMessage, expectedRevision: 1);
+        await dbContext.SaveChangesAsync();
+
+        var reloaded = await dbContext.Messages.AsNoTracking().SingleAsync(m => m.Id == newMessage.Id);
+        Assert.That(reloaded.Body, Is.EqualTo("Detached Updated"));
+        Assert.That(reloaded.Revision, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task MessageRepository_Update_WhenRevisionStale_ReturnsConcurrencyConflictError()
+    {
+        await using var dbContext = CreateContext();
+        var publishEndpoint = A.Fake<IPublishEndpoint>();
+        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint));
+        var repository = new MessageRepository(dbContext);
+
+        var access = await repository.GetForModificationAsync(
+            serverId,
+            channelId,
+            messageId,
+            ownerId,
+            CancellationToken.None);
+
+        Assert.That(access?.Message, Is.Not.Null);
+        var message = access!.Message!;
+        var editResult = message.Edit(message.Revision, "Updated", now.AddMinutes(1));
+        Assert.That(editResult.IsSuccess, Is.True);
+
+        repository.Update(message, expectedRevision: message.Revision + 10);
+
+        var saveResult = await unitOfWork.SaveChangesAsync(CancellationToken.None);
+
+        Assert.That(saveResult.IsFailed, Is.True);
+        Assert.That(saveResult.Errors.OfType<ConcurrencyConflictError>(), Is.Not.Empty);
+        Assert.That(message.DomainEvents, Is.Empty);
+        Assert.That(dbContext.ChangeTracker.Entries(), Is.Empty);
+    }
+
+    [Test]
+    public async Task UserProfileAndInviteRepositories_ReturnAndPersistExpectedEntities()
+    {
+        await using var dbContext = CreateContext();
+        var inviteRepository = new InviteRepository(dbContext);
+        var profileWriteRepository = new UserProfileRepository(dbContext);
+        var profileReadRepository = new UserProfileReadRepository(dbContext);
+
+        var newProfile = UserProfile.Create(Guid.NewGuid(), "https://idp", $"user-{Guid.NewGuid()}", "Initial", now);
+        profileWriteRepository.Add(newProfile);
+
+        var invite = Invite.Create(Guid.NewGuid(), serverId, ownerId, "LOOKUPCODE", now);
+        inviteRepository.Add(invite);
+        await dbContext.SaveChangesAsync();
+
+        var trackedProfile = await profileWriteRepository.GetByIdentityAsync(
+            newProfile.Issuer,
+            newProfile.Subject,
+            CancellationToken.None);
+        var profileById = await profileReadRepository.GetByIdAsync(ownerId, CancellationToken.None);
+        var profileByIdentity = await profileReadRepository.GetByIdentityAsync(
+            "https://idp",
+            $"owner-{ownerId}",
+            CancellationToken.None);
+        var loadedInvite = await inviteRepository.GetByCodeAsync("LOOKUPCODE", CancellationToken.None);
+
+        Assert.That(trackedProfile?.Id, Is.EqualTo(newProfile.Id));
+        Assert.That(profileById, Is.Not.Null);
+        Assert.That(profileByIdentity?.Id, Is.EqualTo(ownerId));
+        Assert.That(loadedInvite?.Id, Is.EqualTo(invite.Id));
+    }
+
+    [Test]
+    public async Task ReadModelMigrationHostedService_WhenDevelopment_MigratesBothContexts()
+    {
+        var services = new ServiceCollection();
+        services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
+        services.AddDbContext<ReadModelDbContext>(options =>
+            ReadModelDbContext.ConfigureNpgsql(options, connectionString));
+
+        await using var provider = services.BuildServiceProvider();
+        var environment = A.Fake<IHostEnvironment>();
+        var logger = NullLogger<ReadModelMigrationHostedService>.Instance;
+        A.CallTo(() => environment.EnvironmentName).Returns(Environments.Development);
+
+        var hostedService = new ReadModelMigrationHostedService(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            environment,
+            logger);
+
+        await hostedService.StartAsync(CancellationToken.None);
+    }
+
     private AppDbContext CreateContext()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql(_connectionString)
+            .UseNpgsql(connectionString)
             .Options;
 
         return new AppDbContext(options);
@@ -408,16 +679,9 @@ public class PersistenceQueryTests
 
     private ReadModelDbContext CreateReadModelContext()
     {
-        var options = new DbContextOptionsBuilder<ReadModelDbContext>()
-            .UseNpgsql(
-                _connectionString,
-                npgsql =>
-                {
-                    npgsql.MapEnum<ServerEventType>("server_event_type", "read_model");
-                    npgsql.MigrationsHistoryTable("__ef_migrations_history", "read_model");
-                })
-            .Options;
+        var optionsBuilder = new DbContextOptionsBuilder<ReadModelDbContext>();
+        ReadModelDbContext.ConfigureNpgsql(optionsBuilder, connectionString);
 
-        return new ReadModelDbContext(options);
+        return new ReadModelDbContext(optionsBuilder.Options);
     }
 }
