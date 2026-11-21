@@ -1,106 +1,48 @@
-# ADR-014: Пагинация списков и истории сообщений (Keyset Pagination)
+# ADR-014: Курсорная пагинация истории сообщений и журнала событий
 
 ## Контекст
 
-В сервисе есть потоки данных большого объёма: история сообщений каналов
-(`GET .../channels/{cid}/messages`) и журнал событий сервера (`GET .../journal`).
-Сообщения и события непрерывно добавляются. Для истории сообщений на клиенте
-требуется бесконечная прокрутка (infinite scroll) с подгрузкой более старых
-сообщений вверх и возможной дозагрузкой свежих сообщений.
+История сообщений канала (`GET /api/v1/servers/{id}/channels/{cid}/messages`) и журнал событий сервера (`GET /api/v1/servers/{id}/journal`) постоянно пополняются новыми записями и читаются постранично от новых к старым.
 
-В [docs/db.md](../../db.md) уже спроектирован составной индекс
-`ix_channel_message_channel_id_created_at` на
-`(channel_id, created_at DESC, message_id DESC)`.
+В схеме БД (`docs/db.md`) под это заложены составные индексы:
+- `ix_message_channel_id_created_at_id` на `(channel_id, created_at DESC, id DESC)`;
+- `ix_server_event_server_id_occurred_at_event_id` на `(server_id, occurred_at DESC, event_id DESC)`.
 
-Требуется выбрать подход и готовое решение для пагинации, чтобы:
-1. Запросы выполнялись за стабильное время $O(1)$ по индексу даже при миллионах
-   сообщений в канале.
-2. Новые сообщения не вызывали «дребезга» страниц (пропуска или дублирования
-   сообщений на клиенте).
-3. Избежать написания сложной самописной логики разворота деревьев выражений LINQ
-   для составных ключей в репозиториях.
-4. Контракт API был удобным для фронтенда и скрывал внутреннее устройство ключей БД.
+Нужен единый механизм пагинации без смещения страниц при вставке новых записей и без протаскивания деталей БД в HTTP-контракт.
 
 ## Альтернативы
 
 | Вариант | Почему нет |
 |---|---|
-| Offset-пагинация (`OFFSET / LIMIT`, `page` + `pageSize`, библиотеки `X.PagedList`) | Сдвиг данных: при вставке новых сообщений границы страниц плывут, клиент получает дубликаты. `OFFSET N` деградирует до $O(N)$, заставляя PostgreSQL сканировать и отбрасывать тысячи строк. В чатах нет перехода по номерам страниц. |
-| Ручная реализация LINQ-предикатов кортежей (`m.CreatedAt < c.CreatedAt \|\| ...`) | Громоздко и чревато ошибками при смене направлений обхода (вверх/вниз по истории) и поддержке tie-breaker. Дублирует нетривиальный код построения выражений в каждом репозитории. |
-| Передача только `before={messageId}` (стиль Discord) без времени | В Discord ID — это Snowflake (время зашито в ID). В нашей схеме ID — случайный UUIDv4. Для `before={id}` серверу пришлось бы делать дополнительный запрос к БД (`SELECT created_at FROM messages WHERE id = @id`), чтобы узнать точку отсчёта. |
-| GraphQL Cursor Connections (`HotChocolate`) | Избыточный оверхед и новый сетевой стек. Архитектура проекта построена на REST API + SignalR. |
-| `MR.EntityFrameworkCore.KeysetPagination` | **Выбрано**: готовая библиотека для EF Core 8, рекомендованная официальной документацией Microsoft EF Core. Автоматически строит эффективные SQL-предикаты без `OFFSET`, поддерживает составные ключи и направления обхода. |
+| Offset-пагинация (`OFFSET / LIMIT`) | При появлении новых сообщений границы страниц смещаются (дубли на клиенте), а большой `OFFSET` требует сканирования и отбрасывания строк |
+| Курсор только по `id` (`before={id}`) | Идентификаторы — случайные UUIDv4 без встроенного времени; для фильтрации пришлось бы делать дополнительный запрос за временем записи |
+| Внешняя библиотека (`MR.EntityFrameworkCore.KeysetPagination`) | Для одного направления обхода (`(CursorAt, Id) DESC`) даёт лишнюю зависимость там, где достаточно одного компактного метода расширения `IQueryable<T>` |
 
 ## Решение
 
-1. **Тип пагинации:**
-   Для истории сообщений и журнала событий принимается **Keyset Pagination**
-   (курсорная пагинация по композитному ключу `(CreatedAt, Id)`).
-   Простые плоские списки малого объёма (серверы пользователя, каналы одного сервера)
-   в рамках ограничений MVP отдаются целиком без пагинации.
+1. **Keyset pagination по паре `(CursorAt, Id)`:**
+   Записи сортируются по времени убыванию и `Id` убыванию (tie-breaker при совпадении timestamp). Следующая страница выбирается предикатом:
+   `cursorAt < after.CursorAt || (cursorAt == after.CursorAt && cursorId < after.Id)`.
+   Плоские списки малого объёма (серверы пользователя, каналы, участники, инвайты) в MVP возвращаются без пагинации.
 
-2. **Готовая библиотека для слоя доступа к данным (EF Core):**
-   Используем NuGet-пакет **`MR.EntityFrameworkCore.KeysetPagination`** (для `net8.0` / EF Core 8)
-   в проекте `app.Infrastructure`.
-   Запрос истории строится декларативно:
-   ```csharp
-   var result = await dbContext.Messages
-       .AsNoTracking()
-       .Where(m => m.ServerId == serverId && m.ChannelId == channelId)
-       .OrderByDescending(m => m.CreatedAt)
-       .ThenByDescending(m => m.Id)
-       .KeysetPaginateAsync(
-           b => b.Descending(m => m.CreatedAt).Descending(m => m.Id),
-           direction: KeysetPaginationDirection.Forward,
-           reference: cursorMessage,
-           take: limit,
-           cancellationToken: cancellationToken);
-   ```
-   Библиотека транслирует выборку в оптимальный предикат индекса PostgreSQL
-   и запрашивает `limit + 1` элемент для вычисления флагов `HasPrevious` / `HasNext`.
+2. **Непрозрачный Base64Url-курсор (`ICursorCodec` / `CursorCodec`):**
+   В query-параметре `?cursor={token}&limit={limit}` передаётся Base64Url-кодированный JSON `CursorPayload(Version, CursorAt, Id)` (текущая версия — `1`, лимит длины токена — `1024` символа). Некорректный токен возвращает ошибку валидации `cursor.invalid`.
 
-3. **Формат курсора в HTTP API (Opaque Cursor Token):**
-   На транспортном уровне курсор передаётся как непрозрачный Base64Url-токен
-   параметром строки запроса `?cursor={token}&limit={limit}` (по умолчанию `limit = 50`, максимум `100`).
-   Внутри токена сериализуется пара значений `(DateTimeOffset CreatedAt, Guid Id)`.
-   Фронтенд не разбирает токен и не зависит от формата дат и ключей.
+3. **Чтение страницы с `limit + 1` (`CursorPageReader`):**
+   - `DefaultPageSize` нормализует `limit`: для сообщений `Default = 50, Max = 100`, для журнала `Default = 25, Max = 100`.
+   - `CursorPageReader` запрашивает у репозитория `Take = size + 1`. Если вернулось больше `size` записей, `HasMore = true`, лишний элемент отбрасывается, а `NextCursor` кодируется по последнему элементу страницы (`ICursorItem.CursorAt`, `ICursorItem.CursorId`). Иначе `HasMore = false`, `NextCursor = null`.
 
-4. **Формат ответа API:**
-   Для пагинированных списков используется единая структура ответа:
-   ```json
-   {
-     "items": [ ... ],
-     "nextCursor": "eyJDcmVhdGVkQXQiOiIyMDI2LTExLTE4VDE0...",
-     "hasMore": true
-   }
-   ```
-   Если `hasMore == false`, `nextCursor` возвращается как `null`.
-
-5. **Направление истории чата:**
-   По умолчанию запрос без `cursor` возвращает последние `limit` сообщений канала
-   (начиная с самых свежих). Клиент отображает их в хронологическом порядке.
-   Для дозагрузки истории при скролле вверх клиент передаёт `cursor=nextCursor`
-   из предыдущего ответа, получая предшествующую пачку сообщений.
+4. **Применение курсора в EF Core (`CursorQueryExtensions.ApplyCursorPage`):**
+   В `app.Infrastructure.Persistence` общий метод расширения `ApplyCursorPage` строит LINQ-выражение по селекторам времени и идентификатора, применяет `OrderByDescending(...).ThenByDescending(...)` и `Take(...)`.
 
 ## Почему
 
-- **Производительность:** Поиск следующей страницы выполняется за время $O(1)$
-  через `INDEX RANGE SCAN` по существующему составному индексу
-  `ix_channel_message_channel_id_created_at`.
-- **Консистентность:** Приход новых сообщений в реальном времени не сдвигает
-  позицию курсора и не приводит к дублям или пропускам в истории.
-- **Готовое проверенное решение:** Библиотека `MR.EntityFrameworkCore.KeysetPagination`
-  избавляет от костыльного написания деревьев выражений LINQ, корректно обрабатывает
-  краевые случаи и рекомендована командой Microsoft EF Core.
-- **Чистота контрактов:** Opaque cursor в Base64 скрывает детали структуры БД от
-  клиента и оставляет возможность эволюции формата ключей без ломки API.
+- Запросы используют составные индексы PostgreSQL без `OFFSET` и без дополнительных чтений по `Id`.
+- Приход новых сообщений или событий не сдвигает уже открытую историю при дозагрузке вверх.
+- Логика курсора и расчёта `HasMore` / `NextCursor` изолирована в `app.Application.Pagination`, а EF-предикат переиспользуется между `ChannelMessageReadRepository` и `ServerJournalReadRepository` без сторонних пакетов.
 
 ## Последствия
 
-- В проект `app.Infrastructure` добавляется пакет `MR.EntityFrameworkCore.KeysetPagination`.
-- В `app.Application` добавляется универсальная модель ответа `CursorPagedResult<T>(IReadOnlyList<T> Items, string? NextCursor, bool HasMore)`.
-- В `app.WebAPI` добавляется утилита кодирования/декодирования курсора (`CursorToken`).
-- Метод `GET /api/v1/servers/{id}/channels/{cid}/messages` переводится на схему
-  ответа с `items`, `nextCursor`, `hasMore`.
-- Документация REST API в [docs/app/api.md](../../app/api.md) обновляется с учётом
-  параметров `cursor`, `limit` и формата ответа.
+- В `app.Application.Pagination` живут `ICursorCodec`, `CursorCodec`, `CursorPageReader`, `CursorPageQuery`, `CursorPagedResult<T>`, `ICursorItem` и `DefaultPageSize`.
+- В `app.Infrastructure.Persistence` живёт `CursorQueryExtensions.ApplyCursorPage`.
+- Ответы пагинированных эндпоинтов возвращают `{ items, nextCursor, hasMore }`.
