@@ -5,7 +5,7 @@ namespace app.Application.Pagination;
 
 public sealed class CursorPageReader(ICursorCodec codec)
 {
-    public CursorPageBuilder ReadPage(string? cursor, int limit, DefaultPageSize size)
+    internal CursorPageBuilder ReadPage(string? cursor, int limit, DefaultPageSize size)
     {
         return new CursorPageBuilder(this, new CursorPageRequest(cursor, limit, size));
     }
@@ -16,8 +16,8 @@ public sealed class CursorPageReader(ICursorCodec codec)
         CancellationToken ct)
         where T : ICursorItem
     {
-        (DateTimeOffset CreatedAt, Guid Id)? decodedCursor = null;
-        if (request.Cursor is not null)
+        (DateTimeOffset CursorAt, Guid Id)? decodedCursor = null;
+        if (!string.IsNullOrWhiteSpace(request.Cursor))
         {
             if (!codec.TryDecode(request.Cursor, out var decoded))
                 return Result.Fail<CursorPagedResult<T>>(ApplicationErrors.InvalidCursor);
@@ -41,7 +41,7 @@ public sealed class CursorPageReader(ICursorCodec codec)
     }
 }
 
-public sealed class CursorPageBuilder(CursorPageReader reader, CursorPageRequest request)
+internal sealed class CursorPageBuilder(CursorPageReader reader, CursorPageRequest request)
 {
     public CursorPageFetcher<T> From<T>(Func<CursorPageQuery, Task<IReadOnlyList<T>>> fetchAsync)
         where T : ICursorItem
@@ -50,7 +50,7 @@ public sealed class CursorPageBuilder(CursorPageReader reader, CursorPageRequest
     }
 }
 
-public sealed class CursorPageFetcher<T>(
+internal sealed class CursorPageFetcher<T>(
     CursorPageReader reader,
     CursorPageRequest request,
     Func<CursorPageQuery, Task<IReadOnlyList<T>>> fetchAsync)

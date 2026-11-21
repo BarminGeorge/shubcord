@@ -1,6 +1,6 @@
 namespace app.Application.Pagination;
 
-public sealed record DefaultPageSize(int Default, int Max)
+internal sealed record DefaultPageSize(int Default, int Max)
 {
     public static DefaultPageSize Messages { get; } = new(50, 100);
 

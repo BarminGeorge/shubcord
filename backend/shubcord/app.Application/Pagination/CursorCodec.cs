@@ -8,17 +8,17 @@ public sealed class CursorCodec : ICursorCodec
     private const int CurrentVersion = 1;
     private const int MaxTokenLength = 1024;
 
-    public string Encode((DateTimeOffset CreatedAt, Guid Id) cursor)
+    public string Encode((DateTimeOffset CursorAt, Guid Id) cursor)
     {
         var payload = JsonSerializer.Serialize(new CursorPayload(
             CurrentVersion,
-            cursor.CreatedAt,
+            cursor.CursorAt,
             cursor.Id));
 
         return ToBase64Url(Encoding.UTF8.GetBytes(payload));
     }
 
-    public bool TryDecode(string? cursor, out (DateTimeOffset CreatedAt, Guid Id) decoded)
+    public bool TryDecode(string? cursor, out (DateTimeOffset CursorAt, Guid Id) decoded)
     {
         decoded = default;
 
@@ -36,7 +36,7 @@ public sealed class CursorCodec : ICursorCodec
                 return false;
             }
 
-            decoded = (payload.CreatedAt, payload.Id);
+            decoded = (payload.CursorAt, payload.Id);
             return true;
         }
         catch (Exception exception)
@@ -68,5 +68,5 @@ public sealed class CursorCodec : ICursorCodec
         return Convert.FromBase64String(normalized);
     }
 
-    private sealed record CursorPayload(int Version, DateTimeOffset CreatedAt, Guid Id);
+    private sealed record CursorPayload(int Version, DateTimeOffset CursorAt, Guid Id);
 }
