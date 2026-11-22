@@ -25,7 +25,7 @@ public class DomainEventMapperTests
             new InviteCreated(id, otherId, otherId, "CODE123456", now, now.AddDays(7)),
             new MemberJoined(id, otherId, "CODE123456", now),
             new MemberLeft(id, otherId, now),
-            new MessageCreated(id, otherId, otherId, otherId, "Hello", now),
+            new MessageCreated(id, otherId, otherId, otherId, "Hello", now, null, null, 1),
             new MessageEdited(id, otherId, otherId, otherId, "Edited", now, now, 2),
             new MessageDeleted(id, otherId, otherId, otherId, now, null, now, 2)
         ];

@@ -13,7 +13,11 @@ public sealed class CurrentUserProfile(ICurrentUser currentUser, IUserProfileCom
         if (userId is not null)
             return Result.Ok(userId.Value);
 
-        var profile = await commands.GetOrCreateAsync(currentUser.Issuer, currentUser.Subject, null, ct);
+        var subject = currentUser.IsAuthenticated
+            ? currentUser.Subject
+            : currentUser.UserId.ToString();
+
+        var profile = await commands.GetOrCreateAsync(currentUser.Issuer, subject, null, ct);
 
         if (profile.IsFailed)
             return Result.Fail<Guid>(profile.Errors);

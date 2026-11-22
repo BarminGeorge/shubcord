@@ -217,7 +217,7 @@ public class MessageCommandsTests
     }
 
     [Test]
-    public async Task EditAsync_WhenSaveFails_ReturnsSaveError()
+    public async Task EditAsync_WhenSaveConflicts_ReturnsVersionConflict()
     {
         var message = Message.Create(Guid.NewGuid(), serverId, channelId, userId, "Hello", now);
 
@@ -236,7 +236,30 @@ public class MessageCommandsTests
             CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
-        Assert.That(result.Errors.OfType<ConcurrencyConflictError>(), Is.Not.Empty);
+        Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MessageVersionConflict));
+    }
+
+    [Test]
+    public async Task EditAsync_WhenBodyIsUnchanged_DoesNotUpdateOrSave()
+    {
+        var message = Message.Create(Guid.NewGuid(), serverId, channelId, userId, "Hello", now);
+
+        A.CallTo(() => access.GetMessageForModificationAsync(
+                serverId, channelId, message.Id, A<CancellationToken>._))
+            .Returns(Result.Ok(message));
+
+        var result = await commands.EditAsync(
+            serverId,
+            channelId,
+            message.Id,
+            1,
+            "Hello",
+            CancellationToken.None);
+
+        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Value.Revision, Is.EqualTo(1));
+        A.CallTo(() => messages.Update(A<Message>._, A<int>._)).MustNotHaveHappened();
+        A.CallTo(() => unitOfWork.SaveChangesAsync(A<CancellationToken>._)).MustNotHaveHappened();
     }
 
     [Test]
@@ -306,7 +329,7 @@ public class MessageCommandsTests
     }
 
     [Test]
-    public async Task DeleteAsync_WhenSaveFails_ReturnsSaveError()
+    public async Task DeleteAsync_WhenSaveConflicts_ReturnsVersionConflict()
     {
         var message = Message.Create(Guid.NewGuid(), serverId, channelId, userId, "Hello", now);
 
@@ -324,6 +347,29 @@ public class MessageCommandsTests
             CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
-        Assert.That(result.Errors.OfType<ConcurrencyConflictError>(), Is.Not.Empty);
+        Assert.That(result.Errors[0], Is.EqualTo(DomainErrors.MessageVersionConflict));
+    }
+
+    [Test]
+    public async Task DeleteAsync_WhenAlreadyDeleted_DoesNotUpdateOrSave()
+    {
+        var message = Message.Create(Guid.NewGuid(), serverId, channelId, userId, "Hello", now);
+        message.Delete(1, now);
+
+        A.CallTo(() => access.GetMessageForModificationAsync(
+                serverId, channelId, message.Id, A<CancellationToken>._))
+            .Returns(Result.Ok(message));
+
+        var result = await commands.DeleteAsync(
+            serverId,
+            channelId,
+            message.Id,
+            1,
+            CancellationToken.None);
+
+        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(message.Revision, Is.EqualTo(2));
+        A.CallTo(() => messages.Update(A<Message>._, A<int>._)).MustNotHaveHappened();
+        A.CallTo(() => unitOfWork.SaveChangesAsync(A<CancellationToken>._)).MustNotHaveHappened();
     }
 }

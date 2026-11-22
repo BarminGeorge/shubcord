@@ -125,10 +125,11 @@ public class UserProfileCommandsTests
     }
 
     [Test]
-    public async Task GetOrCreateAsync_WhenConcurrentCreateWins_ReturnsCreationConflict()
+    public async Task GetOrCreateAsync_WhenConcurrentCreateWins_ReturnsStoredProfile()
     {
+        var winner = UserProfile.Create(Guid.NewGuid(), "https://idp", "sub-789", "George", now);
         A.CallTo(() => profiles.GetByIdentityAsync("https://idp", "sub-789", A<CancellationToken>._))
-            .Returns((UserProfile?)null);
+            .ReturnsNextFromSequence(null, winner);
         A.CallTo(() => unitOfWork.SaveChangesAsync(A<CancellationToken>._))
             .Returns(Result.Fail(new PersistenceConflictError(PersistenceConstraint.UserProfileIdentity)));
 
@@ -138,8 +139,27 @@ public class UserProfileCommandsTests
             "George",
             CancellationToken.None);
 
+        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Value, Is.SameAs(winner));
+        A.CallTo(() => profiles.Add(A<UserProfile>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => unitOfWork.SaveChangesAsync(A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Test]
+    public async Task GetOrCreateAsync_WhenConcurrentCreateWinsButProfileIsMissing_ReturnsCreationConflict()
+    {
+        A.CallTo(() => profiles.GetByIdentityAsync("https://idp", "sub-790", A<CancellationToken>._))
+            .Returns((UserProfile?)null);
+        A.CallTo(() => unitOfWork.SaveChangesAsync(A<CancellationToken>._))
+            .Returns(Result.Fail(new PersistenceConflictError(PersistenceConstraint.UserProfileIdentity)));
+
+        var result = await commands.GetOrCreateAsync(
+            "https://idp",
+            "sub-790",
+            "George",
+            CancellationToken.None);
+
         Assert.That(result.IsFailed, Is.True);
         Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.UserProfileCreationConflict));
-        A.CallTo(() => profiles.Add(A<UserProfile>._)).MustHaveHappenedOnceExactly();
     }
 }

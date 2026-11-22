@@ -47,7 +47,10 @@ public sealed class Message : Entity
             channelId,
             authorId,
             body,
-            now));
+            now,
+            null,
+            null,
+            message.Revision));
 
         return message;
     }

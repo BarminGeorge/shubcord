@@ -30,8 +30,9 @@ internal static class CursorQueryExtensions
         var cursorAtValue = ReplaceParameter(cursorAt.Body, cursorAt.Parameters[0], parameter);
         var cursorIdValue = ReplaceParameter(cursorId.Body, cursorId.Parameters[0], parameter);
 
-        var afterAt = Expression.Constant(after.CursorAt, typeof(DateTimeOffset));
-        var afterId = Expression.Constant(after.Id, typeof(Guid));
+        var values = Expression.Constant(new CursorValues(after.CursorAt, after.Id));
+        var afterAt = Expression.Property(values, nameof(CursorValues.CursorAt));
+        var afterId = Expression.Property(values, nameof(CursorValues.Id));
 
         var earlier = Expression.LessThan(cursorAtValue, afterAt);
         var sameTime = Expression.Equal(cursorAtValue, afterAt);
@@ -58,4 +59,6 @@ internal static class CursorQueryExtensions
             return node == source ? target : base.VisitParameter(node);
         }
     }
+
+    private sealed record CursorValues(DateTimeOffset CursorAt, Guid Id);
 }

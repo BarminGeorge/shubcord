@@ -10,14 +10,21 @@ public sealed record MessageCreated : DomainEvent
         Guid channelId,
         Guid authorId,
         string body,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        DateTimeOffset? editedAt,
+        DateTimeOffset? deletedAt,
+        int revision)
         : base(authorId, createdAt)
     {
         MessageId = messageId;
         ServerId = serverId;
         ChannelId = channelId;
+        AuthorId = authorId;
         Body = body;
         CreatedAt = createdAt;
+        EditedAt = editedAt;
+        DeletedAt = deletedAt;
+        Revision = revision;
     }
 
     public Guid MessageId { get; }
@@ -26,7 +33,15 @@ public sealed record MessageCreated : DomainEvent
 
     public Guid ChannelId { get; }
 
+    public Guid AuthorId { get; }
+
     public string Body { get; }
 
     public DateTimeOffset CreatedAt { get; }
+
+    public DateTimeOffset? EditedAt { get; }
+
+    public DateTimeOffset? DeletedAt { get; }
+
+    public int Revision { get; }
 }

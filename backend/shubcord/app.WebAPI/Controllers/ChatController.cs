@@ -13,8 +13,7 @@ public class ChatController(
     IChannelQueries channelQueries,
     IMessageCommands messageCommands,
     IMessageQueries messageQueries,
-    IUserProfileCommands userProfileCommands,
-    ICurrentUser currentUser) : ControllerBase
+    ICurrentUserProfile currentUserProfile) : ControllerBase
 {
     public record CreateServerRequest(string Name);
 
@@ -22,11 +21,7 @@ public class ChatController(
 
     private async Task EnsureUserAsync(CancellationToken cancellationToken)
     {
-        await userProfileCommands.GetOrCreateAsync(
-            currentUser.Issuer,
-            currentUser.Subject,
-            null,
-            cancellationToken);
+        await currentUserProfile.GetUserIdAsync(cancellationToken);
     }
 
     [HttpPost("servers")]

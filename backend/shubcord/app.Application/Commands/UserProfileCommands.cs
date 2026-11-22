@@ -1,5 +1,7 @@
 using app.Application.Abstractions.Commands;
 using app.Application.Abstractions.Repositories.Write;
+using app.Application.Errors;
+using app.Domain.Errors;
 using app.Domain.UserProfiles;
 using FluentResults;
 
@@ -36,9 +38,22 @@ public sealed class UserProfileCommands(
 
         profiles.Add(profile);
 
-        // Одновременное создание профиля одним пользователем маловероятно:
-        // при конфликте вернётся UserProfileCreationConflict без повторного чтения.
-        return await unitOfWork.SaveAsync(profile, ct);
+        var saved = await unitOfWork.SaveAsync(profile, ct);
+        if (saved.IsSuccess)
+            return saved;
+
+        var isCreationConflict = saved.Errors
+            .OfType<DomainError>()
+            .Any(error => error.Code == ApplicationErrors.UserProfileCreationConflict.Code);
+
+        if (!isCreationConflict)
+            return saved;
+
+        var winner = await profiles.GetByIdentityAsync(normalizedIssuer, normalizedSubject, ct);
+
+        return winner is null
+            ? saved
+            : Result.Ok(winner);
     }
 
     private async Task<Result<UserProfile>> UpdateDisplayNameAsync(

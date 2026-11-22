@@ -1,6 +1,8 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Commands;
 using app.Application.Abstractions.Repositories.Write;
+using app.Application.Errors;
+using app.Domain.Errors;
 using app.Domain.Messages;
 using FluentResults;
 
@@ -52,17 +54,19 @@ public sealed class MessageCommands(
 
         var message = access.Value;
         var normalizedBody = (body ?? string.Empty).Trim();
+        var revisionBefore = message.Revision;
 
         var updated = message.Edit(expectedRevision, normalizedBody, timeProvider.GetUtcNow());
         if (updated.IsFailed)
             return Result.Fail<Message>(updated.Errors);
 
+        if (message.Revision == revisionBefore)
+            return Result.Ok(message);
+
         messages.Update(message, expectedRevision);
 
-        // expectedRevision уже проверяет версию сообщения. Одновременная правка
-        // одного сообщения одним пользователем маловероятна, поэтому отдельно
-        // конфликт записи не обрабатываем.
-        return await unitOfWork.SaveAsync(message, ct);
+        return (await unitOfWork.SaveAsync(message, ct))
+            .MapConcurrencyConflictTo(DomainErrors.MessageVersionConflict);
     }
 
     public async Task<Result> DeleteAsync(Guid serverId, Guid channelId, Guid messageId, int expectedRevision, CancellationToken ct)
@@ -72,14 +76,18 @@ public sealed class MessageCommands(
             return Result.Fail(access.Errors);
 
         var message = access.Value;
+        var revisionBefore = message.Revision;
+
         var deleted = message.Delete(expectedRevision, timeProvider.GetUtcNow());
         if (deleted.IsFailed)
             return deleted;
 
+        if (message.Revision == revisionBefore)
+            return Result.Ok();
+
         messages.Update(message, expectedRevision);
 
-        // Одновременное удаление одного сообщения маловероятно; версию проверяет
-        // expectedRevision, конфликт записи уйдёт в общий обработчик ошибок.
-        return await unitOfWork.SaveChangesAsync(ct);
+        return (await unitOfWork.SaveChangesAsync(ct))
+            .MapConcurrencyConflictTo(DomainErrors.MessageVersionConflict);
     }
 }

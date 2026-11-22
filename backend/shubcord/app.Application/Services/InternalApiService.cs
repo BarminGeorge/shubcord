@@ -37,7 +37,7 @@ public sealed class InternalApiService(
     {
         var access = await servers.GetWithMembershipAsync(serverId, userId, ct);
         if (access is null)
-            return Result.Fail<MemberStatus>(ApplicationErrors.ResourceNotFound);
+            return Result.Ok(new MemberStatus(false, false));
 
         var status = new MemberStatus(access.Member is not null, access.Server.IsOwner(userId));
 

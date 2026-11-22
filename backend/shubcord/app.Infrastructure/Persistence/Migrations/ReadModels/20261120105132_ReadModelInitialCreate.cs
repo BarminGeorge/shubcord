@@ -76,6 +76,8 @@ namespace app.Infrastructure.Persistence.Migrations.ReadModels
             migrationBuilder.DropTable(
                 name: "server_event",
                 schema: "read_model");
+
+            migrationBuilder.Sql("DROP TYPE IF EXISTS read_model.server_event_type;");
         }
     }
 }

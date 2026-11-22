@@ -139,15 +139,16 @@ public class InternalApiServiceTests
     }
 
     [Test]
-    public async Task GetMemberStatusAsync_WhenServerNotFound_ReturnsResourceNotFound()
+    public async Task GetMemberStatusAsync_WhenServerNotFound_ReturnsNoAccess()
     {
         A.CallTo(() => servers.GetWithMembershipAsync(serverId, userId, A<CancellationToken>._))
             .Returns((ServerMembership?)null);
 
         var result = await service.GetMemberStatusAsync(serverId, userId, CancellationToken.None);
 
-        Assert.That(result.IsFailed, Is.True);
-        Assert.That(result.Errors[0], Is.EqualTo(ApplicationErrors.ResourceNotFound));
+        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.Value.IsMember, Is.False);
+        Assert.That(result.Value.IsOwner, Is.False);
     }
 
     [Test]

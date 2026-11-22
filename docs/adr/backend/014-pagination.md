@@ -29,7 +29,7 @@
    В query-параметре `?cursor={token}&limit={limit}` передаётся Base64Url-кодированный JSON `CursorPayload(Version, CursorAt, Id)` (текущая версия — `1`, лимит длины токена — `1024` символа). Некорректный токен возвращает ошибку валидации `cursor.invalid`.
 
 3. **Чтение страницы с `limit + 1` (`CursorPageReader`):**
-   - `DefaultPageSize` нормализует `limit`: для сообщений `Default = 50, Max = 100`, для журнала `Default = 25, Max = 100`.
+   - `DefaultPageSize` нормализует `limit`: для сообщений `Default = 50, Max = 100`, для журнала `Default = 50, Max = 200`.
    - `CursorPageReader` запрашивает у репозитория `Take = size + 1`. Если вернулось больше `size` записей, `HasMore = true`, лишний элемент отбрасывается, а `NextCursor` кодируется по последнему элементу страницы (`ICursorItem.CursorAt`, `ICursorItem.CursorId`). Иначе `HasMore = false`, `NextCursor = null`.
 
 4. **Применение курсора в EF Core (`CursorQueryExtensions.ApplyCursorPage`):**

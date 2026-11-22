@@ -19,8 +19,12 @@ internal static class DomainEventMapper
                 domain.MessageId,
                 domain.ServerId,
                 domain.ChannelId,
+                domain.AuthorId,
                 domain.Body,
-                domain.CreatedAt),
+                domain.CreatedAt,
+                domain.EditedAt,
+                domain.DeletedAt,
+                domain.Revision),
             MessageEdited domain => new IntegrationEvents.MessageEdited(
                 domain.EventId,
                 EventVersion,
