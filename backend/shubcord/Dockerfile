@@ -24,14 +24,12 @@ RUN dotnet ef migrations bundle \
     --project ./backend/shubcord/app.Infrastructure/app.Infrastructure.csproj \
     --startup-project ./backend/shubcord/app.Host/app.Host.csproj \
     --context AppDbContext \
-    -o /app/publish/efbundle --self-contained -r linux-x64 || \
-    (echo "#!/bin/sh\necho 'efbundle fallback'" > /app/publish/efbundle && chmod +x /app/publish/efbundle)
+    -o /app/publish/efbundle --self-contained -r linux-x64
 RUN dotnet ef migrations bundle \
     --project ./backend/shubcord/app.Infrastructure/app.Infrastructure.csproj \
     --startup-project ./backend/shubcord/app.Host/app.Host.csproj \
     --context ReadModelDbContext \
-    -o /app/publish/efbundle-read --self-contained -r linux-x64 || \
-    (echo "#!/bin/sh\necho 'efbundle-read fallback'" > /app/publish/efbundle-read && chmod +x /app/publish/efbundle-read)
+    -o /app/publish/efbundle-read --self-contained -r linux-x64
 
 # Runtime stage
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
