@@ -41,7 +41,7 @@ public sealed class Invite : Entity
     }
 
     public Result EnsureUsable(DateTimeOffset now) =>
-        now < ExpiresAt
+        now < ExpiresAt   
             ? Result.Ok()
             : Result.Fail(DomainErrors.InviteExpired);
 }
