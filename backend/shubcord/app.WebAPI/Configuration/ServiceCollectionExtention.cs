@@ -1,5 +1,6 @@
 using app.Application.Abstractions;
 using app.WebAPI.Services;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -61,6 +62,9 @@ public static class ServiceCollectionExtensions
         {
             authBuilder.AddJwtBearer();
         }
+
+        authBuilder.AddScheme<AuthenticationSchemeOptions, InternalApiAuthenticationHandler>(
+            InternalApiAuthenticationHandler.SchemeName, _ => { });
 
         services.AddAuthorization();
 

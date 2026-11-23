@@ -1,10 +1,12 @@
 using app.Domain.Errors;
 using FluentResults;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace app.WebAPI.Controllers;
 
+[Authorize]
 public abstract class ApiControllerBase : ControllerBase
 {
     protected IActionResult ToOk<T>(Result<T> result, Func<T, object?>? map = null)

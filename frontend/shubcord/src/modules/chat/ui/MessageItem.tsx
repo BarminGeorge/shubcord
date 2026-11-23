@@ -37,7 +37,7 @@ function MessageItem({ message, prevMessage }: MessageItemProps): ReactElement {
   const startEdit = useChatStore((state) => state.startEdit);
   const cancelEdit = useChatStore((state) => state.cancelEdit);
   const saveEdit = useChatStore((state) => state.saveEdit);
-  const retryMessage = useChatStore((state) => state.retryMessage);
+  const offline = useChatStore((state) => state.offline);
   const openDialog = useChatStore((state) => state.openDialog);
   const addToast = useChatStore((state) => state.addToast);
 
@@ -81,7 +81,7 @@ function MessageItem({ message, prevMessage }: MessageItemProps): ReactElement {
   function handleEditKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): void {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      saveEdit(editText);
+      void saveEdit(editText);
       return;
     }
     if (e.key === 'Escape') {
@@ -96,7 +96,6 @@ function MessageItem({ message, prevMessage }: MessageItemProps): ReactElement {
     message.del ? 'del' : '',
     isSelected ? 'is-sel' : '',
     message.fresh ? 'is-new' : '',
-    message.st && message.st !== 'sent' ? 'is-pending' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -162,27 +161,6 @@ function MessageItem({ message, prevMessage }: MessageItemProps): ReactElement {
             )}
           </div>
         )}
-
-        {isOwn && !message.del && message.st && (
-          <div className="m-st">
-            {message.st === 'sending' && <span>отправка…</span>}
-            {message.st === 'queued' && (
-              <span className="q">◷ отправится, когда появится связь</span>
-            )}
-            {message.st === 'failed' && (
-              <>
-                <span className="err">✕ не отправлено</span>
-                <button
-                  type="button"
-                  className="lnk"
-                  onClick={(): void => retryMessage(message.id)}
-                >
-                  повторить
-                </button>
-              </>
-            )}
-          </div>
-        )}
       </div>
 
       {!message.del && !isEditing && (
@@ -192,12 +170,13 @@ function MessageItem({ message, prevMessage }: MessageItemProps): ReactElement {
           </button>
           {isOwn && (
             <>
-              <button type="button" onClick={(): void => startEdit(message.id)}>
+              <button type="button" disabled={offline} onClick={(): void => startEdit(message.id)}>
                 изменить<kbd>e</kbd>
               </button>
               <button
                 type="button"
                 className="dn"
+                disabled={offline}
                 onClick={(): void => openDialog('deleteMsg', { mid: message.id })}
               >
                 удалить<kbd>d</kbd>

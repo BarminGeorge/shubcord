@@ -44,6 +44,8 @@ public sealed class CurrentUser(IHttpContextAccessor httpContextAccessor) : ICur
 
     public bool IsAuthenticated => User?.Identity?.IsAuthenticated ?? false;
 
+    public string? DisplayName => User?.FindFirstValue("name") ?? User?.FindFirstValue("preferred_username");
+
     public static readonly Guid DevFallbackUserId = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
     private static Guid CreateDeterministicGuid(string input)

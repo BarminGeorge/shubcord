@@ -17,7 +17,7 @@ public sealed class CurrentUserProfile(ICurrentUser currentUser, IUserProfileCom
             ? currentUser.Subject
             : currentUser.UserId.ToString();
 
-        var profile = await commands.GetOrCreateAsync(currentUser.Issuer, subject, null, ct);
+        var profile = await commands.GetOrCreateAsync(currentUser.Issuer, subject, currentUser.DisplayName, ct);
 
         if (profile.IsFailed)
             return Result.Fail<Guid>(profile.Errors);

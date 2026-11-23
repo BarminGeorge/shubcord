@@ -37,6 +37,14 @@ JWT, ticket, внутренний API-ключ и адрес с `access_token` �
 остаётся пригодным для чужого подключения. Объём кэша ограничен,
 истёкшие записи очищаются.
 
+Для локальной проверки запусти app и сконфигурированный IdP. Запусти realtime
+из корня репозитория командой
+`dotnet run --project backend/shubcord/realtime.Host -- --urls http://localhost:5000`.
+Настрой `Auth__Authority`, `Auth__Audience`, `InternalApi__AppUrl` и
+`InternalApi__Key`. Значение ключа должно совпадать с настройкой app.
+Vite проксирует `/hub` на этот порт. Если порт другой, задай
+`VITE_REALTIME_PROXY_TARGET` перед `pnpm dev`.
+
 ## Проверка и отзыв доступа
 
 App сохраняет `MemberLeft` вместе с удалением членства в одной транзакции.

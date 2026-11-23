@@ -48,7 +48,7 @@ function ChatView(): ReactElement {
         <TypingIndicator />
       </section>
 
-      <MessageComposer channelName={channelName} />
+      {channel && <MessageComposer key={key} channelName={channelName} />}
     </>
   );
 }
