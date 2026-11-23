@@ -100,7 +100,7 @@ function AppDialogs(): ReactElement | null {
       }}
     >
       <div
-        className={`dlg${isDanger ? 'dn' : ''}`}
+        className={['dlg', isDanger ? 'dn' : ''].filter(Boolean).join(' ')}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -114,7 +114,7 @@ function AppDialogs(): ReactElement | null {
         {dialog.type === 'createServer' && (
           <>
             <form onSubmit={handleSubmit} noValidate>
-              <div className={`fld${dialog.err ? 'is-err' : ''}`}>
+              <div className={['fld', dialog.err ? 'is-err' : ''].filter(Boolean).join(' ')}>
                 <label htmlFor="server-name-input">название</label>
                 <div className="in">
                   <span className="pm">{dialog.err ? '!' : '›'}</span>
@@ -152,7 +152,7 @@ function AppDialogs(): ReactElement | null {
 
         {dialog.type === 'join' && (
           <form onSubmit={handleSubmit} noValidate>
-            <div className={`fld${dialog.err ? 'is-err' : ''}`}>
+            <div className={['fld', dialog.err ? 'is-err' : ''].filter(Boolean).join(' ')}>
               <label htmlFor="join-code-input">код приглашения</label>
               <div className="in">
                 <span className="pm">{dialog.err ? '!' : '›'}</span>
@@ -211,7 +211,7 @@ function AppDialogs(): ReactElement | null {
 
         {dialog.type === 'createChannel' && targetServer && (
           <form onSubmit={handleSubmit} noValidate>
-            <div className={`fld${dialog.err ? 'is-err' : ''}`}>
+            <div className={['fld', dialog.err ? 'is-err' : ''].filter(Boolean).join(' ')}>
               <label htmlFor="channel-name-input">название в «{targetServer.name}»</label>
               <div className="in">
                 <span className="pm">#</span>

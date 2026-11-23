@@ -29,11 +29,13 @@ internal static class TicketEndpoint
         if (userId is null || expiresAt <= clock.GetUtcNow())
             return Results.Unauthorized();
 
-        var ticket = tickets.Issue(userId.Value, expiresAt);
-        if (ticket is not null)
-            return Results.Ok(ticket);
-        return expiresAt <= clock.GetUtcNow()
-            ? Results.Unauthorized()
-            : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        var issue = tickets.Issue(userId.Value, expiresAt);
+        return issue.Failure switch
+        {
+            TicketFailure.None => Results.Ok(issue.Ticket),
+            TicketFailure.Expired => Results.Unauthorized(),
+            TicketFailure.Limited => Results.StatusCode(StatusCodes.Status429TooManyRequests),
+            _ => Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
+        };
     }
 }

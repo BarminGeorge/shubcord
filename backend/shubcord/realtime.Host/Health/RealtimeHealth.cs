@@ -60,7 +60,10 @@ internal sealed class RealtimeBackgroundService(
     {
         var bus = services.GetService<IBusControl>();
         if (bus is null)
+        {
+            logger.LogWarning("RabbitMq:Host is not configured. Realtime stays not ready and rejects hub methods.");
             return;
+        }
 
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
         var failures = 0;

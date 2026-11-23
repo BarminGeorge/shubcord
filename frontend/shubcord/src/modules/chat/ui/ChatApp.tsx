@@ -201,7 +201,7 @@ function ChatApp({ onSignOut, userName }: ChatAppProps): ReactElement {
 
   return (
     <div className="gl-app-wrapper">
-      <div className={`app${navOpen ? 'nav-open' : ''}`}>
+      <div className={['app', navOpen ? 'nav-open' : ''].filter(Boolean).join(' ')}>
         <div
           className="nav-scrim"
           id="navScrim"

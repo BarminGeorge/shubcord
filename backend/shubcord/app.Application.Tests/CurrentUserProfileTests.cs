@@ -1,5 +1,6 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Commands;
+using app.Application.Errors;
 using app.Application.Services;
 using app.Domain.UserProfiles;
 using FakeItEasy;
@@ -51,36 +52,22 @@ public class CurrentUserProfileTests
             .MustHaveHappenedOnceExactly();
     }
 
-    [Test]
-    public async Task GetUserIdAsync_WhenNotAuthenticated_UsesLocalUserIdAsSubject()
+    [TestCase(false, "https://idp", "sub-123")]
+    [TestCase(true, "", "sub-123")]
+    [TestCase(true, "https://idp", "")]
+    public async Task GetUserIdAsync_WithoutAuthenticatedIdentity_FailsWithoutCreatingProfile(
+        bool authenticated, string issuer, string subject)
     {
-        var firstUserId = Guid.NewGuid();
-        var secondUserId = Guid.NewGuid();
-        var firstUser = A.Fake<ICurrentUser>();
-        var secondUser = A.Fake<ICurrentUser>();
+        A.CallTo(() => currentUser.IsAuthenticated).Returns(authenticated);
+        A.CallTo(() => currentUser.Issuer).Returns(issuer);
+        A.CallTo(() => currentUser.Subject).Returns(subject);
 
-        A.CallTo(() => firstUser.IsAuthenticated).Returns(false);
-        A.CallTo(() => firstUser.Issuer).Returns("local");
-        A.CallTo(() => firstUser.UserId).Returns(firstUserId);
-        A.CallTo(() => firstUser.DisplayName).Returns(null);
-        A.CallTo(() => secondUser.IsAuthenticated).Returns(false);
-        A.CallTo(() => secondUser.Issuer).Returns("local");
-        A.CallTo(() => secondUser.UserId).Returns(secondUserId);
-        A.CallTo(() => secondUser.DisplayName).Returns(null);
+        var result = await service.GetUserIdAsync(CancellationToken.None);
 
-        var firstProfile = UserProfile.Create(Guid.NewGuid(), "local", firstUserId.ToString(), null, now);
-        var secondProfile = UserProfile.Create(Guid.NewGuid(), "local", secondUserId.ToString(), null, now);
-        A.CallTo(() => commands.GetOrCreateAsync("local", firstUserId.ToString(), null, A<CancellationToken>._))
-            .Returns(Result.Ok(firstProfile));
-        A.CallTo(() => commands.GetOrCreateAsync("local", secondUserId.ToString(), null, A<CancellationToken>._))
-            .Returns(Result.Ok(secondProfile));
-
-        var first = await new CurrentUserProfile(firstUser, commands).GetUserIdAsync(CancellationToken.None);
-        var second = await new CurrentUserProfile(secondUser, commands).GetUserIdAsync(CancellationToken.None);
-
-        Assert.That(first.Value, Is.EqualTo(firstProfile.Id));
-        Assert.That(second.Value, Is.EqualTo(secondProfile.Id));
-        Assert.That(first.Value, Is.Not.EqualTo(second.Value));
+        Assert.That(result.IsFailed, Is.True);
+        Assert.That(result.Errors, Does.Contain(ApplicationErrors.AuthenticationRequired));
+        A.CallTo(() => commands.GetOrCreateAsync(A<string>._, A<string>._, A<string?>._, A<CancellationToken>._))
+            .MustNotHaveHappened();
     }
 
     [Test]

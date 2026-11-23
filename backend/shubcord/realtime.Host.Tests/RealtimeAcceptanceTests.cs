@@ -254,6 +254,79 @@ public sealed class RealtimeAcceptanceTests
         Assert.That(failures, Is.EqualTo(1));
     }
 
+    [Test]
+    public async Task ACancelledRecheckDoesNotLeaveOtherTabsPaused()
+    {
+        var hang = false;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var clock = new AdjustableClock();
+        await using var host = new RealtimeWebApplicationFactory();
+        await using var configured = WithDirectory(host, async (path, token) =>
+        {
+            if (path != UserMembership(author) || !hang)
+                return Lookup(path);
+            entered.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return Lookup(path);
+        });
+        await using var factory = configured.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services => services.AddSingleton<TimeProvider>(clock)));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = timeout.Token;
+        using var observerSocket = await SubscriptionTests.Connect(factory, observer, token);
+        using var firstTab = await SubscriptionTests.Connect(factory, author, token);
+        using var secondTab = await SubscriptionTests.Connect(factory, author, token);
+        await Subscribe(observerSocket, token);
+        await Subscribe(firstTab, token);
+        await Subscribe(secondTab, token);
+        var subscriptions = factory.Services.GetRequiredService<ServerSubscriptions>();
+        Assert.That(subscriptions.GetRecipients(server), Has.Length.EqualTo(3));
+
+        var checks = factory.Services.GetRequiredService<MembershipChecks>();
+        hang = true;
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var recheck = checks.RecheckAsync(author, server, caller.Token);
+        await entered.Task.WaitAsync(token);
+        caller.Cancel();
+        Assert.CatchAsync<OperationCanceledException>(new AsyncTestDelegate(() => recheck));
+        Assert.That(subscriptions.GetRecipients(server), Has.Length.EqualTo(1), "The pair is paused while unchecked.");
+
+        hang = false;
+        clock.Offset = TimeSpan.FromMinutes(1);
+        await checks.RetryAsync(token);
+        Assert.That(subscriptions.GetRecipients(server), Has.Length.EqualTo(3), "The retry resumes both tabs.");
+    }
+
+    [Test]
+    public async Task AFailedConnectLeavesNoGhostConnection()
+    {
+        await using var host = new RealtimeWebApplicationFactory();
+        await using var factory = WithDirectory(host, (path, _) => path == UserServers(author)
+            ? throw new NotSupportedException("Synthetic unexpected response.")
+            : Task.FromResult(Lookup(path)));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = timeout.Token;
+        using var observerSocket = await SubscriptionTests.Connect(factory, observer, token);
+        await Subscribe(observerSocket, token);
+        var subscriptions = factory.Services.GetRequiredService<ServerSubscriptions>();
+
+        try
+        {
+            using var failed = await SubscriptionTests.Connect(factory, author, token);
+            await SubscriptionTests.ReceiveFrame(failed, token);
+        }
+        catch (Exception exception) when (exception is WebSocketException or AssertionException)
+        {
+        }
+
+        while (subscriptions.ConnectionCount != 1)
+            await Task.Delay(20, token);
+        Assert.That(subscriptions.HasConnections(author), Is.False);
+        var presence = await Send(observerSocket, "GetPresence", [server], token);
+        Assert.That(OnlineUsers(await Read(observerSocket, frame => HasInvocation(frame, presence), token)),
+            Is.EqualTo(new[] { observer }));
+    }
+
     private async Task Subscribe(WebSocket socket, CancellationToken token)
     {
         var id = await Send(socket, "SubscribeServer", [server], token);

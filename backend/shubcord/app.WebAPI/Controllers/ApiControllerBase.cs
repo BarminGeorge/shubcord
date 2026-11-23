@@ -27,21 +27,7 @@ public abstract class ApiControllerBase : ControllerBase
     protected IActionResult ToError(ResultBase result)
     {
         var domainError = result.Errors.OfType<DomainError>().FirstOrDefault();
-        var status = domainError?.Kind switch
-        {
-            DomainErrorKind.AccessDenied => StatusCodes.Status403Forbidden,
-            DomainErrorKind.MembershipRequired => StatusCodes.Status404NotFound,
-            DomainErrorKind.NotFound => StatusCodes.Status404NotFound,
-            DomainErrorKind.Duplicate => StatusCodes.Status409Conflict,
-            DomainErrorKind.InvalidState => StatusCodes.Status409Conflict,
-            DomainErrorKind.VersionConflict => StatusCodes.Status409Conflict,
-            DomainErrorKind.Expired => StatusCodes.Status409Conflict,
-            DomainErrorKind.BusinessRuleViolation => StatusCodes.Status409Conflict,
-            DomainErrorKind.Validation => StatusCodes.Status400BadRequest,
-            DomainErrorKind.Unknown => StatusCodes.Status500InternalServerError,
-            null => StatusCodes.Status400BadRequest,
-            _ => StatusCodes.Status400BadRequest
-        };
+        var status = DomainErrorStatus.For(domainError?.Kind);
 
         var code = domainError?.Code ?? "validation_error";
         var detail = domainError?.Message

@@ -114,6 +114,44 @@ public sealed class TicketConnectionTests
     }
 
     [Test]
+    public async Task OneUserCannotHoldMoreThanTheLimitOfUnusedTickets()
+    {
+        using var key = RSA.Create(2048);
+        await using var factory = Factory(key, HttpStatusCode.OK);
+        using var client = factory.CreateClient();
+        var token = Token(key, DateTimeOffset.UtcNow.AddMinutes(2));
+        var tickets = new List<TicketResponse>();
+        for (var i = 0; i < ConnectionTickets.PerUserLimit; i++)
+            tickets.Add(await Issue(client, token));
+
+        using (var limited = await PostTicket(client, token))
+            Assert.That(limited.StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Assert.That(await TryConnect(factory, tickets[0].Ticket, timeout.Token), Is.True);
+        using var afterUse = await PostTicket(client, token);
+        Assert.That(afterUse.StatusCode, Is.EqualTo(HttpStatusCode.OK), "A consumed ticket frees its slot.");
+    }
+
+    [Test]
+    public void TicketLimitOfOneUserDoesNotAffectOthers()
+    {
+        var clock = new AdjustableClock();
+        using var tickets = new ConnectionTickets(clock);
+        var greedy = Guid.NewGuid();
+        var expiry = clock.GetUtcNow().AddMinutes(2);
+        for (var i = 0; i < ConnectionTickets.PerUserLimit; i++)
+            Assert.That(tickets.Issue(greedy, expiry).Failure, Is.EqualTo(TicketFailure.None));
+
+        Assert.That(tickets.Issue(greedy, expiry).Failure, Is.EqualTo(TicketFailure.Limited));
+        Assert.That(tickets.Issue(Guid.NewGuid(), expiry).Failure, Is.EqualTo(TicketFailure.None));
+
+        clock.Offset = TimeSpan.FromSeconds(61);
+        Assert.That(tickets.Issue(greedy, expiry.AddMinutes(5)).Failure, Is.EqualTo(TicketFailure.None),
+            "Expired tickets no longer count against the limit.");
+    }
+
+    [Test]
     public async Task TicketExpiresWithoutWaitingForJwtExpiry()
     {
         using var key = RSA.Create(2048);

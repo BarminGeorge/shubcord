@@ -68,7 +68,9 @@ function ServerNav({ onSignOut }: ServerNavProps): ReactElement {
                         <button
                           key={c.id}
                           type="button"
-                          className={`tr${isOn ? 'on' : ''}${isUnread ? 'unread' : ''}`}
+                          className={['tr', isOn ? 'on' : '', isUnread ? 'unread' : '']
+                            .filter(Boolean)
+                            .join(' ')}
                           aria-current={isOn ? 'page' : undefined}
                           onClick={(): void => openChannel(s.id, c.id)}
                         >
@@ -81,7 +83,9 @@ function ServerNav({ onSignOut }: ServerNavProps): ReactElement {
 
                     <button
                       type="button"
-                      className={`tr${isActiveServer && view === 'journal' ? 'on' : ''}`}
+                      className={['tr', isActiveServer && view === 'journal' ? 'on' : '']
+                        .filter(Boolean)
+                        .join(' ')}
                       onClick={(): void => openJournal(s.id)}
                     >
                       <span className="g">└─</span>

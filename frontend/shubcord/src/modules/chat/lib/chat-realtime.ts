@@ -52,9 +52,11 @@ function presenceSnapshot(
 export function attachChatRealtime(connection: HubConnection): {
   connected: () => void;
   disconnected: () => void;
+  resumed: () => void;
   dispose: () => void;
 } {
   const pending = new Set<Dataset>();
+  let inflight: Dataset[] = [];
   const healthy = new Set<Dataset>();
   const typers = new Map<string, number>();
   let typingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -79,6 +81,7 @@ export function attachChatRealtime(connection: HubConnection): {
     while (!disposed && pending.size) {
       const signal = current.signal;
       const keys = [...pending];
+      inflight = keys;
       pending.clear();
       await Promise.all(
         keys.map(async (key) => {
@@ -102,6 +105,7 @@ export function attachChatRealtime(connection: HubConnection): {
           }
         })
       );
+      inflight = [];
       if (!signal.aborted) {
         store.setState({ offline: !datasets.every((key) => healthy.has(key)) });
       }
@@ -300,13 +304,33 @@ export function attachChatRealtime(connection: HubConnection): {
     schedule(...datasets);
   }
 
+  // Navigation is not a connection problem: keep the online state and reload only what the new screen shows.
+  function changeView(keys: Dataset[], serverChanged: boolean): void {
+    const interrupted = inflight;
+    current.abort();
+    current = new AbortController();
+    lastTyping = 0;
+    typers.clear();
+    updateTypers();
+    if (serverChanged) {
+      store.setState({ onlineIds: [] });
+    }
+    schedule(...interrupted, ...keys);
+  }
+
   const detach = store.subscribe((state, previous) => {
-    if (
-      state.curServerId !== previous.curServerId ||
-      state.curChannelId !== previous.curChannelId ||
-      state.view !== previous.view
-    ) {
-      resetView();
+    const serverChanged = state.curServerId !== previous.curServerId;
+    const channelChanged = state.curChannelId !== previous.curChannelId;
+    const viewChanged = state.view !== previous.view;
+    if (serverChanged || channelChanged || viewChanged) {
+      const keys: Dataset[] = serverChanged ? ['messages', 'members', 'journal', 'presence'] : [];
+      if (channelChanged) {
+        keys.push('messages');
+      }
+      if (viewChanged) {
+        keys.push('journal');
+      }
+      changeView(keys, serverChanged);
     } else if (state.refreshVersion !== previous.refreshVersion) {
       schedule(...datasets);
     }
@@ -321,14 +345,19 @@ export function attachChatRealtime(connection: HubConnection): {
   }
 
   for (const name of ['MessageCreated', 'MessageEdited', 'MessageDeleted']) {
+    // The journal shows edits and deletions only, so a new message does not reload it.
+    const inJournal = journalLabels.has(name);
     connection.on(name, (payload: unknown) => {
       const state = store.getState();
-      if (serverEvent(payload) && payload.serverId === state.curServerId) {
-        if ('channelId' in payload && payload.channelId === state.curChannelId) {
-          schedule('messages', 'journal');
-        } else {
-          schedule('journal');
-        }
+      if (!serverEvent(payload) || payload.serverId !== state.curServerId) {
+        return;
+      }
+      const keys: Dataset[] = inJournal ? ['journal'] : [];
+      if ('channelId' in payload && payload.channelId === state.curChannelId) {
+        keys.push('messages');
+      }
+      if (keys.length) {
+        schedule(...keys);
       }
     });
   }
@@ -402,6 +431,10 @@ export function attachChatRealtime(connection: HubConnection): {
     disconnected: (): void => {
       subscribed = undefined;
       resetView();
+    },
+    resumed: (): void => {
+      subscribed = undefined;
+      schedule(...datasets);
     },
     dispose: (): void => {
       disposed = true;

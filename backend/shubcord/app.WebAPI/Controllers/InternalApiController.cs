@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using app.Application.Abstractions;
-using app.Application.Errors;
+using app.Domain.Errors;
 using app.WebAPI.Services;
 using FluentResults;
 using Microsoft.AspNetCore.Authorization;
@@ -55,18 +55,15 @@ public sealed class InternalApiController(
         return result.IsSuccess ? Ok(new { channelId = result.Value.Id, result.Value.ServerId }) : MapFailure(result);
     }
 
-    private ObjectResult MapFailure<T>(Result<T> result)
+    private ObjectResult MapFailure(ResultBase result)
     {
-        var notFound = ApplicationErrors.ResourceNotFound;
-        if (!result.Errors.Contains(notFound))
+        var error = result.Errors.OfType<DomainError>().FirstOrDefault();
+        if (error is null)
             return Problem(statusCode: StatusCodes.Status500InternalServerError);
 
-        var problem = new ProblemDetails
-        {
-            Status = StatusCodes.Status404NotFound,
-            Detail = notFound.Message
-        };
-        problem.Extensions["code"] = notFound.Code;
-        return NotFound(problem);
+        var status = DomainErrorStatus.For(error.Kind);
+        var problem = new ProblemDetails { Status = status, Detail = error.Message };
+        problem.Extensions["code"] = error.Code;
+        return StatusCode(status, problem);
     }
 }

@@ -4,6 +4,8 @@ namespace app.Application.Errors;
 
 public static class ApplicationErrors
 {
+    public static readonly DomainError AuthenticationRequired = new("auth.required", "Требуется вход", DomainErrorKind.AccessDenied);
+
     public static readonly DomainError ResourceNotFound = new("resource.not_found", "Ресурс не найден", DomainErrorKind.NotFound);
 
     public static readonly DomainError InviteNotFound = new("invite.not_found", "Приглашение не найдено", DomainErrorKind.NotFound);

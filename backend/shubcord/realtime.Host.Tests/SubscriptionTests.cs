@@ -152,7 +152,7 @@ public sealed class SubscriptionTests
     internal static async Task<WebSocket> Connect(WebApplicationFactory<Program> factory, Guid user,
         CancellationToken cancellationToken)
     {
-        var ticket = factory.Services.GetRequiredService<ConnectionTickets>().Issue(user, DateTimeOffset.UtcNow.AddMinutes(2))!;
+        var ticket = factory.Services.GetRequiredService<ConnectionTickets>().Issue(user, DateTimeOffset.UtcNow.AddMinutes(2)).Ticket!;
         var socket = await factory.Server.CreateWebSocketClient()
             .ConnectAsync(new Uri($"ws://localhost/hub?access_token={ticket.Ticket}"), cancellationToken);
         await SendFrame(socket, """{"protocol":"json","version":1}""", cancellationToken);

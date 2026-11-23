@@ -17,15 +17,26 @@ internal sealed class MembershipChecks(
 
     public async Task ConnectAsync(Guid userId, string connectionId, CancellationToken cancellationToken)
     {
-        var notifications = await subscriptions.WithUserLockAsync(userId, async () =>
+        var registered = false;
+        try
         {
-            if (!subscriptions.Connect(userId, connectionId, cancellationToken))
-                return [];
+            var notifications = await subscriptions.WithUserLockAsync(userId, async () =>
+            {
+                registered = true;
+                if (!subscriptions.Connect(userId, connectionId, cancellationToken))
+                    return [];
 
-            return await CheckAsync(userId, null, null, lifetime.ApplicationStopping);
-        }, cancellationToken);
+                return await CheckAsync(userId, null, null, lifetime.ApplicationStopping);
+            }, cancellationToken);
 
-        await sender.SendAsync(notifications, lifetime.ApplicationStopping);
+            await sender.SendAsync(notifications, lifetime.ApplicationStopping);
+        }
+        catch when (registered)
+        {
+            // SignalR skips OnDisconnectedAsync when OnConnectedAsync fails, so the entry is removed here.
+            await DisconnectAsync(userId, connectionId);
+            throw;
+        }
     }
 
     public async Task DisconnectAsync(Guid userId, string connectionId)
@@ -94,16 +105,25 @@ internal sealed class MembershipChecks(
             retries.TryRemove(key, out _);
             return notifications;
         }
-        catch (Exception exception) when (AppUserDirectory.IsUnavailable(exception, cancellationToken))
+        catch (Exception exception)
         {
-            var delayIndex = Math.Min((retry?.DelayIndex ?? -1) + 1, Delays.Length - 1);
-            var due = clock.GetUtcNow().AddSeconds(Delays[delayIndex] * (0.9 + Random.Shared.NextDouble() * 0.2));
-            if (retry is null)
-                retries.TryAdd(key, new Retry(due, delayIndex));
-            else
-                retries[key] = new Retry(due, delayIndex);
-            return [];
+            // Any failure, including a cancelled caller, must leave a retry behind:
+            // otherwise the pair stays paused for the user's other tabs.
+            ScheduleRetry(key, retry);
+            if (AppUserDirectory.IsUnavailable(exception, cancellationToken))
+                return [];
+            throw;
         }
+    }
+
+    private void ScheduleRetry((Guid UserId, Guid? ServerId) key, Retry? retry)
+    {
+        var delayIndex = Math.Min((retry?.DelayIndex ?? -1) + 1, Delays.Length - 1);
+        var due = clock.GetUtcNow().AddSeconds(Delays[delayIndex] * (0.9 + Random.Shared.NextDouble() * 0.2));
+        if (retry is null)
+            retries.TryAdd(key, new Retry(due, delayIndex));
+        else
+            retries[key] = new Retry(due, delayIndex);
     }
 
     private sealed record Retry(DateTimeOffset Due, int DelayIndex);

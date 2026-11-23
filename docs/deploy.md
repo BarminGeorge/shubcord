@@ -138,7 +138,7 @@ flowchart LR
 | env | `ConnectionStrings__Postgres`, `RabbitMq__Host/Username/Password`, `Auth__Authority/Audience/MetadataAddress/RequireHttpsMetadata`, `InternalApi__Key`, `InternalApi__AppUrl` (realtime) |
 | очереди | `shubcord-worker`, `shubcord-realtime`, без окружения в имени: у каждого окружения свой RabbitMQ |
 | пути | API `/api`, SignalR `/hub`, внутренний API не под `/api`: наружу не маршрутизируется |
-| миграции | `/app/efbundle` в образе `app` |
+| миграции | Job `migrate` запускает образ `app` с `--apply-migrations`, Job `migrate-worker` — миграции проекций worker |
 | фронт | конфиг из `/config.js`, nginx пишет pid и temp только в `/tmp` (как nginx-unprivileged) |
 
 На Zitadel контракт не распространяется: его ставит официальный чарт, вход — `admin@zitadel.<ExternalDomain>`, Routes `auth.*` создаёт релиз idp.
