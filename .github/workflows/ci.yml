@@ -1,0 +1,272 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      services: ${{ steps.pick.outputs.services }}
+      frontend: ${{ steps.pick.outputs.frontend }}
+      workflows: ${{ steps.pick.outputs.workflows }}
+      charts: ${{ steps.pick.outputs.charts }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          predicate-quantifier: some-with-excludes
+          filters: |
+            ci: &ci
+              - .github/workflows/ci.yml
+            md: &md
+              - '!**/*.md'
+            app:
+              - *ci
+              - *md
+              - .dockerignore
+              - backend/shubcord/*
+              - backend/shubcord/app.*/**
+            frontend:
+              - *ci
+              - *md
+              - .dockerignore
+              - frontend/**
+            workflows:
+              - *md
+              - .github/**
+            charts:
+              - *ci
+              - *md
+              - deploy/**
+
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
+        run: |
+          jq -nr --arg event "$EVENT" --argjson changes "$CHANGES" '
+            def changed($filter): $event != "pull_request" or ($changes | index($filter) != null);
+            [
+              {name: "app", dockerfile: "backend/shubcord/Dockerfile"}
+            ] as $services
+            | ($services | map(select(changed(.name)))) as $picked
+            | "services=\($picked | tojson)",
+              "frontend=\(changed("frontend"))",
+              "workflows=\(changed("workflows"))",
+              "charts=\(changed("charts"))"
+          ' | tee -a "$GITHUB_OUTPUT"
+
+  backend:
+    name: Backend ${{ matrix.service.name }}
+    needs: changes
+    if: needs.changes.outputs.services != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJson(needs.changes.outputs.services) }}
+    defaults:
+      run:
+        working-directory: backend/shubcord
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
+        with:
+          dotnet-version: '8.0.x'
+      - name: Create service solution
+        env:
+          SERVICE: ${{ matrix.service.name }}
+        run: |
+          dotnet new sln -n "$SERVICE" -o "$RUNNER_TEMP/solution"
+          dotnet sln "$RUNNER_TEMP/solution/$SERVICE.sln" add "$SERVICE".*/*.csproj
+          echo "SOLUTION=$RUNNER_TEMP/solution/$SERVICE.sln" >> "$GITHUB_ENV"
+      - id: restore
+        run: dotnet restore "$SOLUTION"
+      - run: dotnet build "$SOLUTION" --no-restore
+      - id: test
+        run: dotnet test "$SOLUTION" --no-build --no-restore --collect:"XPlat Code Coverage" --results-directory "$RUNNER_TEMP/coverage"
+      - name: Coverage summary
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        run: |
+          dotnet tool install dotnet-reportgenerator-globaltool --version 5.6.0 --tool-path "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/reportgenerator" -reports:"$RUNNER_TEMP/coverage/**/coverage.cobertura.xml" -targetdir:"$RUNNER_TEMP/coverage-report" -reporttypes:MarkdownSummaryGithub
+          cat "$RUNNER_TEMP/coverage-report/SummaryGithub.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check formatting
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        run: dotnet format "$SOLUTION" --verify-no-changes --no-restore
+      - name: Audit dependencies
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        run: |
+          if ! dotnet list "$SOLUTION" package --vulnerable --include-transitive --format json > "$RUNNER_TEMP/vulnerable.json"; then
+            echo "::warning title=NuGet audit::Не удалось проверить пакеты бэкенда на уязвимости, подробности в логе шага"
+            exit 0
+          fi
+          problems=$(jq -r '.problems[]? | "\(.level): \(.text)"' "$RUNNER_TEMP/vulnerable.json")
+          if [[ -n $problems ]]; then
+            echo "$problems"
+            echo "::warning title=NuGet audit::Проверка пакетов бэкенда на уязвимости прошла с ошибками, подробности в логе шага"
+          fi
+          found=$(jq -r '[.projects[].frameworks[]? | (.topLevelPackages[]?, .transitivePackages[]?) | select(.vulnerabilities) | "\(.id) \(.resolvedVersion): \(.vulnerabilities | map(.severity) | join(", "))"] | unique | .[]' "$RUNNER_TEMP/vulnerable.json")
+          if [[ -n $found ]]; then
+            echo "$found"
+            echo "::warning title=NuGet audit::Найдены уязвимые пакеты бэкенда: $(wc -l <<< "$found"), список в логе шага"
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.service.dockerfile }}
+          push: false
+          cache-from: type=gha,scope=${{ matrix.service.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service.name }}
+
+  frontend:
+    name: Frontend checks
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend/shubcord
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/shubcord/package.json
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/shubcord/pnpm-lock.yaml
+      - id: install
+        run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm exec vitest run
+      - run: pnpm build
+      - name: Audit dependencies
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          if ! pnpm audit --prod; then
+            echo "::warning title=pnpm audit::Найдены уязвимости в зависимостях фронтенда или проверка не удалась, подробности в логе шага"
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: frontend/shubcord/Dockerfile
+          push: false
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+  workflows:
+    name: Workflow checks
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: actionlint
+        uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        with:
+          args: -color
+      - if: ${{ !cancelled() }}
+        uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+        with:
+          version: 1.32.0
+          advanced-security: false
+
+  charts:
+    name: Chart checks
+    needs: changes
+    if: needs.changes.outputs.charts == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      HELM_VERSION: v4.3.1
+      HELM_SHA256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
+      HELMFILE_VERSION: 1.8.3
+      HELMFILE_SHA256: 7d79c6d2099a4819213873164eda23bdbd32f1404fec7a7104d934e5d102596f
+      KUBECONFORM_VERSION: v0.8.0
+      KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+      KUBERNETES_VERSION: 1.37.0
+      CRDS_CATALOG_SHA: 04af58d740718c4dc719441bf39fb284c784f4a8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install helm, helmfile and kubeconform
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLo helm.tar.gz "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
+          curl -fsSLo helmfile.tar.gz "https://github.com/helmfile/helmfile/releases/download/v$HELMFILE_VERSION/helmfile_${HELMFILE_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLo kubeconform.tar.gz "https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM_VERSION/kubeconform-linux-amd64.tar.gz"
+          printf '%s  %s\n' \
+            "$HELM_SHA256" helm.tar.gz \
+            "$HELMFILE_SHA256" helmfile.tar.gz \
+            "$KUBECONFORM_SHA256" kubeconform.tar.gz | sha256sum -c
+          sudo tar -xzf helm.tar.gz -C /usr/local/bin --strip-components=1 linux-amd64/helm
+          sudo tar -xzf helmfile.tar.gz -C /usr/local/bin helmfile
+          sudo tar -xzf kubeconform.tar.gz -C /usr/local/bin kubeconform
+      - name: Lint own charts
+        run: |
+          status=0
+          for chart in app infra; do
+            for env in stage prod; do
+              helm lint "deploy/charts/$chart" -f "deploy/values/$env.yaml" --strict || status=1
+            done
+          done
+          exit "$status"
+      - name: Validate rendered manifests
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          for env in stage prod; do
+            echo "::group::$env"
+            if helmfile -f deploy/helmfile.yaml.gotmpl -e "$env" template --skip-tests > "$RUNNER_TEMP/$env.yaml"; then
+              kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION" \
+                -schema-location default \
+                -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/$CRDS_CATALOG_SHA/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+                "$RUNNER_TEMP/$env.yaml" || status=1
+            else
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$status"
+
+  required-ok:
+    if: always()
+    needs: [changes, backend, frontend, workflows, charts]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ toJson(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$RESULTS" > /dev/null
