@@ -22,7 +22,7 @@ ADR-003 выбрал внешний OIDC IdP и локальную валида�
 Используем **`Microsoft.AspNetCore.Authentication.JwtBearer`** — официальный пакет ASP.NET Core (MIT), линия **8.0.x** под `net8.0`.
 
 - Пакет подключается явным `PackageReference` в `app.WebAPI` (и в будущий проект `realtime`): в shared framework его нет. Точный патч фиксируется в `csproj`, плавающих диапазонов нет.
-- Регистрация — `AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(...)` в точке сборки; опции читаются из секции `Auth`:
+- В `app` схема по умолчанию — `JwtBearer`. В `realtime` маршруты явно выбирают схему в политиках авторизации. Опции `JwtBearer` читаются из секции `Auth`:
   - `Authority` ← `Auth__Authority` (публичный issuer, `iss` сверяется с ним);
   - `Audience` ← `Auth__Audience` (для ZITADEL — id проекта, он же в `aud`);
   - `MetadataAddress` ← `Auth__MetadataAddress` (если задан — discovery берётся оттуда);
@@ -32,7 +32,7 @@ ADR-003 выбрал внешний OIDC IdP и локальную валида�
 - **Разделение access token и ID token:** ZITADEL подписывает оба токена одним ключом и при запросе scope проекта помещает `projectId` в `aud` обоих токенов. Для защиты от подстановки ID token в защищённые API-эндпоинты сервис проверяет наличие claim `jti` (JWT ID), который ZITADEL выпускает исключительно для access token (в обработчике `JwtBearerEvents.OnTokenValidated`: если `jti` отсутствует или пуст, вызывается `context.Fail(...)`, что приводит к `401 Unauthorized`).
 - JWKS не кэшируем сами: встроенный `ConfigurationManager` скачивает `.well-known/openid-configuration`, затем `jwks_uri`, держит ключи в кэше, обновляет их в фоне (по умолчанию раз в 12 часов) и перезапрашивает при неизвестном `kid` (не чаще интервала обновления, по умолчанию 5 минут). Значения по умолчанию используем, тюним только при реальной необходимости.
 - Защита — `[Authorize]`/`RequireAuthorization`; невалидный токен → `401`. Выпуск, refresh и отзыв токенов остаются на IdP; introspection не используем.
-- SignalR: та же схема. Ticket из query обменивается в `JwtBearerEvents.OnMessageReceived` по ADR-006.
+- `POST /hub/ticket` использует `JwtBearer` и отклоняет истёкший `exp` даже внутри `ClockSkew`. Для `/hub` отдельный обработчик атомарно погашает одноразовый ticket, восстанавливает внутренний `userId` и передаёт SignalR срок исходного JWT. [ADR-006](006-realtime-ticket-auth.md)
 
 ## Почему
 

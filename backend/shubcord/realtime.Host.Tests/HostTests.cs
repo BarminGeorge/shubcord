@@ -9,6 +9,17 @@ namespace realtime.Host.Tests;
 
 public sealed class HostTests
 {
+    [Test]
+    public async Task TicketEndpointRequiresAccessToken()
+    {
+        await using var factory = new RealtimeWebApplicationFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsync("/hub/ticket", null);
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+    }
+
     [TestCase(null, null, "shubcord-realtime")]
     [TestCase("configured-service", null, "configured-service")]
     [TestCase(null, "service.name=resource-service,deployment.environment=review", "resource-service")]
@@ -43,10 +54,10 @@ public sealed class HostTests
     [TestCase("/health", HttpStatusCode.OK)]
     [TestCase("/ready", HttpStatusCode.ServiceUnavailable)]
     [TestCase("/metrics", HttpStatusCode.NotFound)]
-    [TestCase("/hub", HttpStatusCode.NotFound)]
+    [TestCase("/hub", HttpStatusCode.BadRequest)]
     [TestCase("/hub/negotiate", HttpStatusCode.NotFound)]
-    [TestCase("/hub/ticket", HttpStatusCode.NotFound)]
-    public async Task SkeletonExposesOnlyOperationalEndpoints(string path, HttpStatusCode expected)
+    [TestCase("/hub/ticket", HttpStatusCode.MethodNotAllowed)]
+    public async Task RoutesReturnExpectedStatus(string path, HttpStatusCode expected)
     {
         await using var factory = new RealtimeWebApplicationFactory();
         using var client = factory.CreateClient();

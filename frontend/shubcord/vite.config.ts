@@ -45,6 +45,11 @@ export default defineConfig(({ mode }) => {
       port: 8080,
       host: '0.0.0.0',
       proxy: {
+        '/hub': {
+          target: process.env.VITE_REALTIME_PROXY_TARGET || 'http://localhost:5000',
+          ws: true,
+          changeOrigin: true,
+        },
         '/api': {
           target: process.env.VITE_APP_API_URL || 'http://localhost:5007',
           changeOrigin: true,
