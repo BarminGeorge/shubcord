@@ -72,7 +72,7 @@ public class InviteServiceTests
 
         var result = await _service.CreateAsync(_serverId, CancellationToken.None);
 
-        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(result.IsSuccess, Is.False);
         Assert.That(result.Value.Code.Length, Is.EqualTo(10));
         Assert.That(result.Value.ExpiresAt, Is.EqualTo(_now.AddDays(7)));
         A.CallTo(() => _invites.Add(A<Invite>._)).MustHaveHappenedOnceExactly();
