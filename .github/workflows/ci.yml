@@ -23,7 +23,6 @@ jobs:
       frontend: ${{ steps.pick.outputs.frontend }}
       workflows: ${{ steps.pick.outputs.workflows }}
       charts: ${{ steps.pick.outputs.charts }}
-      images: ${{ steps.pick.outputs.images }}
     steps:
       - if: github.event_name == 'pull_request'
         id: filter
@@ -68,8 +67,7 @@ jobs:
             | "services=\($picked | tojson)",
               "frontend=\(changed("frontend"))",
               "workflows=\(changed("workflows"))",
-              "charts=\(changed("charts"))",
-              "images=\($picked + [select(changed("frontend")) | {name: "web", dockerfile: "frontend/shubcord/Dockerfile"}] | tojson)"
+              "charts=\(changed("charts"))"
           ' | tee -a "$GITHUB_OUTPUT"
 
   backend:
@@ -77,13 +75,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.services != '[]'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         service: ${{ fromJson(needs.changes.outputs.services) }}
-    env:
-      SOLUTION: ${{ matrix.service.name }}.sln
     defaults:
       run:
         working-directory: backend/shubcord
@@ -100,8 +96,9 @@ jobs:
         env:
           SERVICE: ${{ matrix.service.name }}
         run: |
-          dotnet new sln -n "$SERVICE"
-          dotnet sln "$SOLUTION" add "$SERVICE".*/*.csproj
+          dotnet new sln -n "$SERVICE" -o "$RUNNER_TEMP/solution"
+          dotnet sln "$RUNNER_TEMP/solution/$SERVICE.sln" add "$SERVICE".*/*.csproj
+          echo "SOLUTION=$RUNNER_TEMP/solution/$SERVICE.sln" >> "$GITHUB_ENV"
       - id: restore
         run: dotnet restore "$SOLUTION"
       - run: dotnet build "$SOLUTION" --no-restore
@@ -133,13 +130,21 @@ jobs:
             echo "$found"
             echo "::warning title=NuGet audit::Найдены уязвимые пакеты бэкенда: $(wc -l <<< "$found"), список в логе шага"
           fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.service.dockerfile }}
+          push: false
+          cache-from: type=gha,scope=${{ matrix.service.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service.name }}
 
   frontend:
     name: Frontend checks
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: frontend/shubcord
@@ -166,29 +171,14 @@ jobs:
           if ! pnpm audit --prod; then
             echo "::warning title=pnpm audit::Найдены уязвимости в зависимостях фронтенда или проверка не удалась, подробности в логе шага"
           fi
-
-  docker:
-    name: Docker ${{ matrix.image.name }}
-    needs: changes
-    if: needs.changes.outputs.images != '[]'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ${{ fromJson(needs.changes.outputs.images) }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: ${{ matrix.image.dockerfile }}
+          file: frontend/shubcord/Dockerfile
           push: false
-          cache-from: type=gha,scope=${{ matrix.image.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image.name }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
 
   workflows:
     name: Workflow checks
@@ -271,7 +261,7 @@ jobs:
 
   required-ok:
     if: always()
-    needs: [changes, backend, frontend, docker, workflows, charts]
+    needs: [changes, backend, frontend, workflows, charts]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
