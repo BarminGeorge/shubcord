@@ -95,6 +95,18 @@ jobs:
       - name: Check formatting
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         run: dotnet format shubcord.sln --verify-no-changes --no-restore
+      - name: Audit dependencies
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        run: |
+          if ! dotnet list shubcord.sln package --vulnerable --include-transitive --format json > "$RUNNER_TEMP/vulnerable.json"; then
+            echo "::warning title=NuGet audit::Не удалось проверить пакеты бэкенда на уязвимости, подробности в логе шага"
+            exit 0
+          fi
+          found=$(jq -r '[.projects[].frameworks[]? | (.topLevelPackages[]?, .transitivePackages[]?) | select(.vulnerabilities) | "\(.id) \(.resolvedVersion): \(.vulnerabilities | map(.severity) | join(", "))"] | unique | .[]' "$RUNNER_TEMP/vulnerable.json")
+          if [[ -n $found ]]; then
+            echo "$found"
+            echo "::warning title=NuGet audit::Найдены уязвимые пакеты бэкенда: $(wc -l <<< "$found"), список в логе шага"
+          fi
 
   frontend:
     name: Frontend checks
@@ -117,10 +129,17 @@ jobs:
           node-version: '22'
           cache: pnpm
           cache-dependency-path: frontend/shubcord/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm exec vitest run
       - run: pnpm build
+      - name: Audit dependencies
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          if ! pnpm audit --prod; then
+            echo "::warning title=pnpm audit::Найдены уязвимости в зависимостях фронтенда или проверка не удалась, подробности в логе шага"
+          fi
 
   docker:
     name: Docker ${{ matrix.image.name }}
