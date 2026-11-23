@@ -2,16 +2,14 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
 
-# Copy solution and project files for layer caching
-COPY backend/shubcord/shubcord.sln ./backend/shubcord/
+# Copy project files for layer caching
 COPY backend/shubcord/app.Application/app.Application.csproj ./backend/shubcord/app.Application/
 COPY backend/shubcord/app.Domain/app.Domain.csproj ./backend/shubcord/app.Domain/
 COPY backend/shubcord/app.Infrastructure/app.Infrastructure.csproj ./backend/shubcord/app.Infrastructure/
 COPY backend/shubcord/app.WebAPI/app.WebAPI.csproj ./backend/shubcord/app.WebAPI/
 COPY backend/shubcord/app.Host/app.Host.csproj ./backend/shubcord/app.Host/
-COPY backend/shubcord/app.Application.Tests/app.Application.Tests.csproj ./backend/shubcord/app.Application.Tests/
 
-RUN dotnet restore ./backend/shubcord/shubcord.sln
+RUN dotnet restore ./backend/shubcord/app.Host/app.Host.csproj
 
 # Copy all source files
 COPY backend/shubcord/ ./backend/shubcord/
@@ -27,6 +25,11 @@ RUN dotnet ef migrations bundle \
     --startup-project ./backend/shubcord/app.Host/app.Host.csproj \
     --context AppDbContext \
     -o /app/publish/efbundle --self-contained -r linux-x64
+RUN dotnet ef migrations bundle \
+    --project ./backend/shubcord/app.Infrastructure/app.Infrastructure.csproj \
+    --startup-project ./backend/shubcord/app.Host/app.Host.csproj \
+    --context ReadModelDbContext \
+    -o /app/publish/efbundle-read --self-contained -r linux-x64
 
 # Runtime stage
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime

@@ -5,5 +5,4 @@ public sealed record MemberLeft(
     int EventVersion,
     DateTimeOffset OccurredAt,
     Guid ActorId,
-    Guid ServerId,
-    Guid UserId) : IntegrationEvent(EventId, EventVersion, OccurredAt, ActorId);
+    Guid ServerId) : IntegrationEvent(EventId, EventVersion, OccurredAt, ActorId);

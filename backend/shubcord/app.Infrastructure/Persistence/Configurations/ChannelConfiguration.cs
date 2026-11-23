@@ -6,9 +6,9 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace app.Infrastructure.Persistence.Configurations;
 
-internal sealed class ChannelConfiguration : IEntityTypeConfiguration<Channel>
+internal sealed class ChannelConfiguration : AppEntityConfiguration<Channel>
 {
-    public void Configure(EntityTypeBuilder<Channel> builder)
+    protected override void ConfigureEntity(EntityTypeBuilder<Channel> builder)
     {
         builder.ToTable("channel");
 
@@ -29,10 +29,7 @@ internal sealed class ChannelConfiguration : IEntityTypeConfiguration<Channel>
             .HasColumnName("created_by");
 
         builder.Property(channel => channel.CreatedAt)
-            .HasColumnName("created_at")
-            .HasColumnType("timestamptz");
-
-        builder.Ignore(channel => channel.DomainEvents);
+            .HasColumnName("created_at");
 
         builder.HasOne<Server>()
             .WithMany()
@@ -49,6 +46,6 @@ internal sealed class ChannelConfiguration : IEntityTypeConfiguration<Channel>
 
         builder.HasIndex(channel => new { channel.ServerId, channel.Name })
             .IsUnique()
-            .HasDatabaseName("ux_channel_server_id_name");
+            .HasDatabaseName(PersistenceExceptionTranslator.ChannelServerIdNameConstraint);
     }
 }

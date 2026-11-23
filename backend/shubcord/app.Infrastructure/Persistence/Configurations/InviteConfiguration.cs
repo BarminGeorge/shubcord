@@ -6,9 +6,9 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace app.Infrastructure.Persistence.Configurations;
 
-internal sealed class InviteConfiguration : IEntityTypeConfiguration<Invite>
+internal sealed class InviteConfiguration : AppEntityConfiguration<Invite>
 {
-    public void Configure(EntityTypeBuilder<Invite> builder)
+    protected override void ConfigureEntity(EntityTypeBuilder<Invite> builder)
     {
         builder.ToTable("invite");
 
@@ -29,14 +29,10 @@ internal sealed class InviteConfiguration : IEntityTypeConfiguration<Invite>
             .IsRequired();
 
         builder.Property(invite => invite.CreatedAt)
-            .HasColumnName("created_at")
-            .HasColumnType("timestamptz");
+            .HasColumnName("created_at");
 
         builder.Property(invite => invite.ExpiresAt)
-            .HasColumnName("expires_at")
-            .HasColumnType("timestamptz");
-
-        builder.Ignore(invite => invite.DomainEvents);
+            .HasColumnName("expires_at");
 
         builder.HasOne<Server>()
             .WithMany()
@@ -50,7 +46,7 @@ internal sealed class InviteConfiguration : IEntityTypeConfiguration<Invite>
 
         builder.HasIndex(invite => invite.Code)
             .IsUnique()
-            .HasDatabaseName("ux_invite_code");
+            .HasDatabaseName(PersistenceExceptionTranslator.InviteCodeConstraint);
 
         builder.HasIndex(invite => invite.ServerId)
             .HasDatabaseName("ix_invite_server_id");

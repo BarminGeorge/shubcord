@@ -1,4 +1,3 @@
-using app.Domain.Channels;
 using app.Domain.Common;
 using app.Domain.Events;
 
@@ -24,20 +23,12 @@ public sealed class Server : Entity
         CreatedAt = createdAt;
     }
 
-    public static ServerCreationResult Create(
-        Guid id,
-        Guid ownerId,
-        string name,
-        Guid defaultChannelId,
-        DateTimeOffset now)
+    public static Server Create(Guid id, Guid ownerId, string name, DateTimeOffset now)
     {
         var server = new Server(id, ownerId, name, now);
-        var ownerMembership = ServerMember.Create(id, ownerId, null, now);
-        var defaultChannel = Channel.Create(defaultChannelId, id, DefaultChannelName, ownerId, now);
-
         server.Raise(new ServerCreated(id, ownerId, name, now));
 
-        return new ServerCreationResult(server, ownerMembership, defaultChannel);
+        return server;
     }
 
     public bool IsOwner(Guid userId) => OwnerId == userId;
