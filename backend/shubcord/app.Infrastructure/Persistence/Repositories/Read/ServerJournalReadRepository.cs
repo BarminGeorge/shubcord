@@ -41,13 +41,17 @@ internal sealed class ServerJournalReadRepository(
                 serverEvent.Type,
                 serverEvent.ActorId,
                 serverEvent.OccurredAt,
-                ParsePayload(serverEvent.Payload, serverEvent.ServerId, serverEvent.EventId),
+                ParsePayload(serverEvent.Payload, serverEvent.ServerId, serverEvent.EventId, logger),
                 serverEvent.ActorDisplayName,
                 serverEvent.ChannelName))
             .ToArray();
     }
 
-    private JsonElement? ParsePayload(string? payload, Guid serverId, Guid eventId)
+    internal static JsonElement? ParsePayload(
+        string? payload,
+        Guid serverId,
+        Guid eventId,
+        ILogger? logger)
     {
         if (string.IsNullOrWhiteSpace(payload))
             return null;

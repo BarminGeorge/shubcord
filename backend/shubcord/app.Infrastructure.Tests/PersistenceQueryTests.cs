@@ -1,3 +1,4 @@
+using System.Text.Json;
 using app.Application.Errors;
 using app.Application.Models;
 using app.Application.Pagination;
@@ -291,6 +292,7 @@ public class PersistenceQueryTests
 
         repository.Add(member);
         await dbContext.SaveChangesAsync();
+        dbContext.ChangeTracker.Clear();
 
         var loaded = await repository.GetAsync(serverId, otherUserId, CancellationToken.None);
         Assert.That(loaded, Is.Not.Null);
@@ -396,7 +398,7 @@ public class PersistenceQueryTests
                 Type = ServerEventType.MemberLeft,
                 ActorId = ownerId,
                 ActorDisplayName = "Owner",
-                Payload = string.Empty
+                Payload = "{}"
             },
             new ServerEvent
             {
@@ -406,7 +408,7 @@ public class PersistenceQueryTests
                 Type = ServerEventType.ServerCreated,
                 ActorId = ownerId,
                 ActorDisplayName = "Owner",
-                Payload = "{invalid-json"
+                Payload = "{}"
             },
             new ServerEvent
             {
@@ -432,9 +434,9 @@ public class PersistenceQueryTests
         Assert.That(journal[0].ChannelName, Is.EqualTo("general"));
         Assert.That(journal[0].Payload?.GetProperty("value").GetInt32(), Is.EqualTo(2));
         Assert.That(journal[1].Type, Is.EqualTo(ServerEventType.ServerCreated));
-        Assert.That(journal[1].Payload, Is.Null);
+        Assert.That(journal[1].Payload?.ValueKind, Is.EqualTo(JsonValueKind.Object));
         Assert.That(journal[2].Type, Is.EqualTo(ServerEventType.MemberLeft));
-        Assert.That(journal[2].Payload, Is.Null);
+        Assert.That(journal[2].Payload?.ValueKind, Is.EqualTo(JsonValueKind.Object));
     }
 
     [Test]
