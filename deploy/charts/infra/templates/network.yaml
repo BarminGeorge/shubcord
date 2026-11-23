@@ -150,7 +150,7 @@ spec:
             matchExpressions:
               - key: app.kubernetes.io/name
                 operator: In
-                values: [app, worker, migrate, postgres-exporter]
+                values: [app, worker, migrate, migrate-worker, postgres-exporter]
       ports:
         - port: postgres
 ---
@@ -262,7 +262,7 @@ spec:
             matchExpressions:
               - key: app.kubernetes.io/name
                 operator: In
-                values: [app, worker, realtime]
+                values: [app, worker, realtime, migrate-worker]
       ports:
         - port: amqp
 ---

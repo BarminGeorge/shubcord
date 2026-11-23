@@ -8,11 +8,9 @@ internal sealed class ChannelMessageCounterConfiguration
 {
     public void Configure(EntityTypeBuilder<ChannelMessageCounter> builder)
     {
-        builder.ToTable("server_channel", ReadModelDbContext.SchemaName);
+        builder.ToTable("channel_message_counter", ReadModelDbContext.SchemaName);
 
-        builder.HasKey(counter => counter.ChannelId)
-            .HasName("PK_channel_message_counter");
-
+        builder.HasKey(counter => counter.ChannelId);
         builder.Property(counter => counter.ChannelId)
             .HasColumnName("channel_id")
             .ValueGeneratedNever();

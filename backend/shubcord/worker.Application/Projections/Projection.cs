@@ -1,3 +1,4 @@
+using worker.Domain.Memberships;
 using worker.Domain.Messages;
 
 namespace worker.Application.Projections;
@@ -12,7 +13,10 @@ public sealed record MembershipProjection(
     bool IsOwner,
     bool IsMember,
     DateTimeOffset OccurredAt,
-    Guid EventId);
+    Guid EventId)
+{
+    public MembershipState State => new(EventId, OccurredAt, IsMember);
+}
 
 public sealed record InviteProjection(
     Guid Id,
@@ -57,4 +61,4 @@ public sealed record JournalEntry(
     string? ActorDisplayName,
     Guid? ChannelId,
     string? ChannelName,
-    object Payload);
+    JournalPayload Payload);

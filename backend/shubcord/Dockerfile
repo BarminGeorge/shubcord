@@ -8,6 +8,7 @@ COPY backend/shubcord/app.Domain/app.Domain.csproj ./backend/shubcord/app.Domain
 COPY backend/shubcord/app.Infrastructure/app.Infrastructure.csproj ./backend/shubcord/app.Infrastructure/
 COPY backend/shubcord/app.WebAPI/app.WebAPI.csproj ./backend/shubcord/app.WebAPI/
 COPY backend/shubcord/app.Host/app.Host.csproj ./backend/shubcord/app.Host/
+COPY backend/shubcord/shubcord.Contracts/shubcord.Contracts.csproj ./backend/shubcord/shubcord.Contracts/
 
 RUN dotnet restore ./backend/shubcord/app.Host/app.Host.csproj
 

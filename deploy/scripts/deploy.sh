@@ -60,6 +60,7 @@ export IDP_GITHUB_ID
 
 if ! helmfile -f "$helmfile_file" -e "$env" -l name=app sync; then
   kubectl -n "$ns" logs job/migrate --all-containers --tail=50 || true
+  kubectl -n "$ns" logs job/migrate-worker --all-containers --tail=50 || true
   echo "deploy failed, see migrate logs above" >&2
   exit 1
 fi

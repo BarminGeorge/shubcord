@@ -3,8 +3,9 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using worker.Infrastructure;
 
-var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddWorker(builder.Configuration);
+var prepareDeployment = args is ["--prepare-deployment"];
+var builder = WebApplication.CreateBuilder(prepareDeployment ? [] : args);
+builder.Services.AddWorker(builder.Configuration, deployTopologyOnly: prepareDeployment);
 builder.Services.AddOpenTelemetry()
     .ConfigureResource(resource => resource.AddService(builder.Configuration["OTEL_SERVICE_NAME"] ?? "worker"))
     .WithTracing(tracing =>
@@ -14,7 +15,14 @@ builder.Services.AddOpenTelemetry()
             tracing.AddOtlpExporter();
     });
 
-var app = builder.Build();
+await using var app = builder.Build();
+if (prepareDeployment)
+{
+    using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+    await app.Services.PrepareWorkerDeploymentAsync(timeout.Token);
+    return;
+}
+
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/ready");
 await app.RunAsync();

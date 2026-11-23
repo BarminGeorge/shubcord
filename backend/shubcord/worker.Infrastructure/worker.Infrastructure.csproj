@@ -7,11 +7,15 @@
 
   <ItemGroup>
     <ProjectReference Include="../worker.Application/worker.Application.csproj" />
-    <ProjectReference Include="../app.Application/app.Application.csproj" />
+    <ProjectReference Include="../shubcord.Contracts/shubcord.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="MassTransit.RabbitMQ" Version="8.5.12" />
     <PackageReference Include="Npgsql" Version="9.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Persistence/Migrations/*.sql" />
   </ItemGroup>
 </Project>

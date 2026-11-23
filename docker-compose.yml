@@ -4,6 +4,18 @@ x-app-image: &app-image
     context: .
     dockerfile: backend/shubcord/Dockerfile
 
+x-worker-image: &worker-image
+  image: shubcord-worker:compose
+  build:
+    context: .
+    dockerfile: backend/shubcord/worker.Host/Dockerfile
+
+x-worker-environment: &worker-environment
+  ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=shubcord;Username=postgres;Password=postgres
+  RabbitMq__Host: rabbitmq
+  RabbitMq__Username: guest
+  RabbitMq__Password: guest
+
 services:
   victoria-traces:
     image: victoriametrics/victoria-traces:v0.13.0
@@ -188,7 +200,7 @@ services:
         condition: service_healthy
       idp-bootstrap:
         condition: service_completed_successfully
-      migrate:
+      migrate-worker:
         condition: service_completed_successfully
 
   migrate:
@@ -200,22 +212,27 @@ services:
       postgres:
         condition: service_healthy
 
+  migrate-worker:
+    <<: *worker-image
+    command: ["--prepare-deployment"]
+    environment: *worker-environment
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
   worker:
-    build:
-      context: .
-      dockerfile: backend/shubcord/worker.Host/Dockerfile
+    <<: *worker-image
     environment:
-      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=shubcord;Username=postgres;Password=postgres
-      RabbitMq__Host: rabbitmq
-      RabbitMq__Username: guest
-      RabbitMq__Password: guest
+      <<: *worker-environment
       OTEL_SERVICE_NAME: worker
       OTEL_EXPORTER_OTLP_ENDPOINT: http://victoria-traces:10428/insert/opentelemetry
       OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
     depends_on:
       rabbitmq:
         condition: service_healthy
-      migrate:
+      migrate-worker:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/80; printf 'GET /ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3; read -r response <&3; [[ $$response == 'HTTP/1.1 200 '* ]]"]

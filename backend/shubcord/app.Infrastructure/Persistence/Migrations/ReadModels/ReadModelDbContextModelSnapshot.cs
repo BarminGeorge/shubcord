@@ -42,13 +42,12 @@ namespace app.Infrastructure.Persistence.Migrations.ReadModels
                         .HasColumnType("bigint")
                         .HasColumnName("total_count");
 
-                    b.HasKey("ChannelId")
-                        .HasName("PK_channel_message_counter");
+                    b.HasKey("ChannelId");
 
                     b.HasIndex("ServerId")
                         .HasDatabaseName("ix_channel_message_counter_server_id");
 
-                    b.ToTable("server_channel", "read_model");
+                    b.ToTable("channel_message_counter", "read_model");
                 });
 
             modelBuilder.Entity("app.Infrastructure.Persistence.ReadModels.ServerEvent", b =>
@@ -92,13 +91,12 @@ namespace app.Infrastructure.Persistence.Migrations.ReadModels
                         .HasColumnType("read_model.server_event_type")
                         .HasColumnName("type");
 
-                    b.HasKey("EventId")
-                        .HasName("PK_server_event");
+                    b.HasKey("EventId");
 
                     b.HasIndex("ServerId", "OccurredAt", "EventId")
                         .HasDatabaseName("ix_server_event_server_id_occurred_at_event_id");
 
-                    b.ToTable("server_journal_entry", "read_model");
+                    b.ToTable("server_event", "read_model");
                 });
 #pragma warning restore 612, 618
         }

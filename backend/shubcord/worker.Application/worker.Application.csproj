@@ -6,6 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../shubcord.Contracts/shubcord.Contracts.csproj" />
     <ProjectReference Include="../worker.Domain/worker.Domain.csproj" />
   </ItemGroup>
 </Project>

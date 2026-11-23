@@ -11,7 +11,8 @@
 
 `read_model` не содержит внешних ключей на `public`: это отдельная проекция,
 а не продолжение операционной модели. Ссылки между схемами — логические, по ID.
-`app` не пишет в `read_model`; `worker` не читает таблицы `app`.
+App читает `read_model`. Работающий Worker обновляет проекции по событиям.
+При первом выкате миграция Worker заполняет их из write-модели.
 
 Все UI-чтения идут из `read_model`. Write-модель (`public`) используется
 только для команд (проверка прав, бизнес-правила), internal API (актуальное
@@ -541,14 +542,11 @@ Append-only журнал. Строка создаётся один раз на �
 
 | Событие | Новые поля |
 |---|---|
-| `ServerCreated` | `actorDisplayName`, `channelName` (имя канала `#общее`) |
-| `ChannelCreated` | `actorDisplayName`, `channelName` |
-| `InviteCreated` | `actorDisplayName` |
-| `MemberJoined` | `userDisplayName` |
+| Все восемь | `actorDisplayName` |
+| `ServerCreated` | `defaultChannelId`, `channelName` (имя канала `#общее`) |
+| `MemberJoined` | `serverName`, `userDisplayName` |
 | `MemberLeft` | `userDisplayName` |
-| `MessageCreated` | `authorDisplayName` |
-| `MessageEdited` | `authorDisplayName` |
-| `MessageDeleted` | `authorDisplayName` |
+| `MessageCreated`, `MessageEdited`, `MessageDeleted` | `authorDisplayName`, `channelName` |
 
 Имена нужны только для записи в read-модель. Переименования в MVP нет,
 поэтому имена стабильны и не требуют механизма обновления. При появлении
