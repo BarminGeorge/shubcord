@@ -19,7 +19,7 @@ jobs:
     permissions:
       pull-requests: read
     outputs:
-      backend: ${{ steps.pick.outputs.backend }}
+      services: ${{ steps.pick.outputs.services }}
       frontend: ${{ steps.pick.outputs.frontend }}
       workflows: ${{ steps.pick.outputs.workflows }}
       charts: ${{ steps.pick.outputs.charts }}
@@ -35,11 +35,12 @@ jobs:
               - .github/workflows/ci.yml
             md: &md
               - '!**/*.md'
-            backend:
+            app:
               - *ci
               - *md
               - .dockerignore
-              - backend/**
+              - backend/shubcord/*
+              - backend/shubcord/app.*/**
             frontend:
               - *ci
               - *md
@@ -55,28 +56,34 @@ jobs:
 
       - id: pick
         env:
-          BACKEND: ${{ github.event_name != 'pull_request' || steps.filter.outputs.backend == 'true' }}
-          FRONTEND: ${{ github.event_name != 'pull_request' || steps.filter.outputs.frontend == 'true' }}
-          WORKFLOWS: ${{ github.event_name != 'pull_request' || steps.filter.outputs.workflows == 'true' }}
-          CHARTS: ${{ github.event_name != 'pull_request' || steps.filter.outputs.charts == 'true' }}
+          EVENT: ${{ github.event_name }}
+          CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
         run: |
-          {
-            echo "backend=$BACKEND"
-            echo "frontend=$FRONTEND"
-            echo "workflows=$WORKFLOWS"
-            echo "charts=$CHARTS"
-            jq -nrc --argjson backend "$BACKEND" --argjson frontend "$FRONTEND" '"images=" + ([
-              if $backend then {name: "app", dockerfile: "backend/shubcord/Dockerfile"} else empty end,
-              if $frontend then {name: "web", dockerfile: "frontend/shubcord/Dockerfile"} else empty end
-            ] | tojson)'
-          } | tee -a "$GITHUB_OUTPUT"
+          jq -nr --arg event "$EVENT" --argjson changes "$CHANGES" '
+            def changed($filter): $event != "pull_request" or ($changes | index($filter) != null);
+            [
+              {name: "app", dockerfile: "backend/shubcord/Dockerfile"}
+            ] as $services
+            | ($services | map(select(changed(.name)))) as $picked
+            | "services=\($picked | tojson)",
+              "frontend=\(changed("frontend"))",
+              "workflows=\(changed("workflows"))",
+              "charts=\(changed("charts"))",
+              "images=\($picked + [select(changed("frontend")) | {name: "web", dockerfile: "frontend/shubcord/Dockerfile"}] | tojson)"
+          ' | tee -a "$GITHUB_OUTPUT"
 
   backend:
-    name: Backend checks
+    name: Backend ${{ matrix.service.name }}
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.services != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJson(needs.changes.outputs.services) }}
+    env:
+      SOLUTION: ${{ matrix.service.name }}.sln
     defaults:
       run:
         working-directory: backend/shubcord
@@ -89,11 +96,17 @@ jobs:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
         with:
           dotnet-version: '8.0.x'
+      - name: Create service solution
+        env:
+          SERVICE: ${{ matrix.service.name }}
+        run: |
+          dotnet new sln -n "$SERVICE"
+          dotnet sln "$SOLUTION" add "$SERVICE".*/*.csproj
       - id: restore
-        run: dotnet restore shubcord.sln
-      - run: dotnet build shubcord.sln --no-restore
+        run: dotnet restore "$SOLUTION"
+      - run: dotnet build "$SOLUTION" --no-restore
       - id: test
-        run: dotnet test shubcord.sln --no-build --no-restore --collect:"XPlat Code Coverage" --results-directory "$RUNNER_TEMP/coverage"
+        run: dotnet test "$SOLUTION" --no-build --no-restore --collect:"XPlat Code Coverage" --results-directory "$RUNNER_TEMP/coverage"
       - name: Coverage summary
         if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
         run: |
@@ -102,11 +115,11 @@ jobs:
           cat "$RUNNER_TEMP/coverage-report/SummaryGithub.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Check formatting
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
-        run: dotnet format shubcord.sln --verify-no-changes --no-restore
+        run: dotnet format "$SOLUTION" --verify-no-changes --no-restore
       - name: Audit dependencies
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
         run: |
-          if ! dotnet list shubcord.sln package --vulnerable --include-transitive --format json > "$RUNNER_TEMP/vulnerable.json"; then
+          if ! dotnet list "$SOLUTION" package --vulnerable --include-transitive --format json > "$RUNNER_TEMP/vulnerable.json"; then
             echo "::warning title=NuGet audit::Не удалось проверить пакеты бэкенда на уязвимости, подробности в логе шага"
             exit 0
           fi
