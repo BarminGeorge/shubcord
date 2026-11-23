@@ -27,7 +27,7 @@ tracing:
 
 services:
   app:
-    replicas: 1
+    replicas: one
     service: true
     auth: true
     tracing: true
