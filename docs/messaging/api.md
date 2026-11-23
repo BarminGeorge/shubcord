@@ -33,11 +33,28 @@ flowchart LR
 | Очередь | Что читает |
 |---|---|
 | `shubcord-worker` | все события |
-| `shubcord-realtime` | все события |
+| `shubcord-realtime` | события, отмеченные для realtime в таблице выше |
 
 У stage и prod свои RabbitMQ, поэтому префикс окружения в именах очередей не нужен.
 
 Очереди durable (переживают рестарт брокера), сообщения persistent (сохраняются на диск). `worker` можно масштабировать, `realtime` — нет.
+
+## Имена exchange
+
+`app` задаёт имена exchange явно и при старте объявляет durable-очереди `shubcord-worker` и `shubcord-realtime` с привязкой к событиям по таблице выше. Поэтому сообщения ждут получателя в очереди, даже если `worker` или `realtime` ещё не запущены. Потребитель может читать очередь напрямую или подключиться через MassTransit; во втором случае контракты берутся из `app.Application.Contracts.Events`, а имена exchange — из `MessagingTopology`.
+
+| Событие | Exchange |
+|---|---|
+| `ServerCreated` | `shubcord.events.server-created` |
+| `ChannelCreated` | `shubcord.events.channel-created` |
+| `InviteCreated` | `shubcord.events.invite-created` |
+| `MemberJoined` | `shubcord.events.member-joined` |
+| `MemberLeft` | `shubcord.events.member-left` |
+| `MessageCreated` | `shubcord.events.message-created` |
+| `MessageEdited` | `shubcord.events.message-edited` |
+| `MessageDeleted` | `shubcord.events.message-deleted` |
+
+Все exchange — fanout и durable.
 
 ## Outbox
 
