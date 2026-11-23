@@ -50,8 +50,13 @@ public sealed class TicketConnectionTests
         Assert.That(ticket.ExpiresIn, Is.EqualTo(60));
 
         using var socket = new ClientWebSocket();
-        await socket.ConnectAsync(new UriBuilder(address) { Scheme = "ws", Path = "/hub",
-            Query = $"access_token={ticket.Ticket}" }.Uri, timeout.Token);
+        var socketAddress = new UriBuilder(address)
+        {
+            Scheme = "ws",
+            Path = "/hub",
+            Query = $"access_token={ticket.Ticket}"
+        };
+        await socket.ConnectAsync(socketAddress.Uri, timeout.Token);
         await Handshake(socket, timeout.Token);
         await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, timeout.Token);
     }
@@ -238,8 +243,20 @@ public sealed class TicketConnectionTests
                 object document = request.RequestUri!.AbsolutePath switch
                 {
                     "/.well-known/openid-configuration" => new { issuer = Issuer, jwks_uri = $"{Issuer}/jwks" },
-                    "/jwks" => new { keys = new[] { new { kty = "RSA", kid = "test-key", alg = "RS256",
-                        n = Base64UrlEncoder.Encode(publicKey.Modulus), e = Base64UrlEncoder.Encode(publicKey.Exponent) } } },
+                    "/jwks" => new
+                    {
+                        keys = new[]
+                        {
+                            new
+                            {
+                                kty = "RSA",
+                                kid = "test-key",
+                                alg = "RS256",
+                                n = Base64UrlEncoder.Encode(publicKey.Modulus),
+                                e = Base64UrlEncoder.Encode(publicKey.Exponent)
+                            }
+                        }
+                    },
                     _ => throw new InvalidOperationException("Unexpected discovery request.")
                 };
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(document) });
@@ -265,7 +282,10 @@ public sealed class TicketConnectionTests
     {
         var payload = new Dictionary<string, object>
         {
-            ["iss"] = issuer, ["sub"] = "test-user", ["aud"] = audience, ["exp"] = expiry.ToUnixTimeSeconds()
+            ["iss"] = issuer,
+            ["sub"] = "test-user",
+            ["aud"] = audience,
+            ["exp"] = expiry.ToUnixTimeSeconds()
         };
         if (jti is not null)
             payload.Add("jti", jti);
