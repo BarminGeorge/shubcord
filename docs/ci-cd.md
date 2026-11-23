@@ -58,39 +58,17 @@ Actions закреплены по SHA коммита, рядом указана 
 | `Workflow checks` | Из корня репозитория выполнить `actionlint` (ошибки синтаксиса и выражений) и `zizmor .github` (небезопасные настройки workflow). |
 
 После первого успешного запуска администратор может сделать `required-ok`
-обязательной для слияния в обе ветки. `Backend checks` и `Frontend checks`
-обязательными не делаем: пропущенная проверка оставит PR без статуса, и его
-нельзя будет слить.
+обязательной для слияния в обе ветки. Отдельные проверки обязательными не
+делаем: при новом job или новом образе в matrix не нужно менять настройки
+репозитория, `required-ok` учтёт их через `needs`.
 
 ### План расширения CI
 
-В дальнейшем CI будет выбирать затронутые проекты, запускать интеграционные
-тесты и собирать образы.
-
-```mermaid
-flowchart LR
-  diff[git diff] --> affected[affected]
-  affected -->|.NET проекты| build[build + lint]
-  build --> unit[unit]
-  build --> integration[integration]
-  unit --> docker[docker-build]
-  integration --> docker
-  affected -->|web| web[lint + unit + typecheck + build]
-  web --> docker
-```
-
-| Job | Что делает |
-|---|---|
-| `affected` | список затронутых проектов |
-| `build + lint` | `dotnet build`, `dotnet format --verify-no-changes`, анализаторы |
-| `unit` | unit-тесты |
-| `integration` | интеграционные тесты на Testcontainers: Postgres и RabbitMQ в Docker |
-| `web` | lint, Vitest, typecheck, build |
-| `docker-build` | сборка образа без push |
-
-Каждый job запускается matrix по списку из `affected`, проекты идут параллельно. Тестовые job берут из списка только тестовые проекты, `docker-build` только сервисы и `web`.
-
-`integration` отдельно от `unit`: он медленный и падает по другим причинам, unit даёт быстрый ответ.
+Когда появятся `worker` и `realtime`, фильтр по папкам заменим выбором затронутых
+.NET проектов через `dotnet-affected`: проверки и сборка образов пойдут matrix
+по списку проектов. Интеграционные тесты на Testcontainers (Postgres и RabbitMQ
+в Docker) добавим отдельным job, когда они появятся в проекте: он медленный и
+падает по другим причинам, unit даёт быстрый ответ.
 
 #### Как будет определяться затронутое
 

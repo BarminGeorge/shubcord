@@ -35,9 +35,11 @@ jobs:
               - .github/workflows/ci.yml
             backend:
               - *ci
+              - .dockerignore
               - backend/**
             frontend:
               - *ci
+              - .dockerignore
               - frontend/**
             workflows:
               - .github/**
@@ -101,6 +103,11 @@ jobs:
           if ! dotnet list shubcord.sln package --vulnerable --include-transitive --format json > "$RUNNER_TEMP/vulnerable.json"; then
             echo "::warning title=NuGet audit::Не удалось проверить пакеты бэкенда на уязвимости, подробности в логе шага"
             exit 0
+          fi
+          problems=$(jq -r '.problems[]? | "\(.level): \(.text)"' "$RUNNER_TEMP/vulnerable.json")
+          if [[ -n $problems ]]; then
+            echo "$problems"
+            echo "::warning title=NuGet audit::Проверка пакетов бэкенда на уязвимости прошла с ошибками, подробности в логе шага"
           fi
           found=$(jq -r '[.projects[].frameworks[]? | (.topLevelPackages[]?, .transitivePackages[]?) | select(.vulnerabilities) | "\(.id) \(.resolvedVersion): \(.vulnerabilities | map(.severity) | join(", "))"] | unique | .[]' "$RUNNER_TEMP/vulnerable.json")
           if [[ -n $found ]]; then
@@ -198,6 +205,7 @@ jobs:
       KUBECONFORM_VERSION: v0.8.0
       KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
       KUBERNETES_VERSION: 1.37.0
+      CRDS_CATALOG_SHA: 04af58d740718c4dc719441bf39fb284c784f4a8
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -217,21 +225,30 @@ jobs:
           sudo tar -xzf kubeconform.tar.gz -C /usr/local/bin kubeconform
       - name: Lint own charts
         run: |
+          status=0
           for chart in app infra; do
             for env in stage prod; do
-              helm lint "deploy/charts/$chart" -f "deploy/values/$env.yaml" --strict
+              helm lint "deploy/charts/$chart" -f "deploy/values/$env.yaml" --strict || status=1
             done
           done
+          exit "$status"
       - name: Validate rendered manifests
         if: ${{ !cancelled() }}
         run: |
+          status=0
           for env in stage prod; do
-            helmfile -f deploy/helmfile.yaml.gotmpl -e "$env" template --skip-tests > "$RUNNER_TEMP/$env.yaml"
-            kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION" \
-              -schema-location default \
-              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-              "$RUNNER_TEMP/$env.yaml"
+            echo "::group::$env"
+            if helmfile -f deploy/helmfile.yaml.gotmpl -e "$env" template --skip-tests > "$RUNNER_TEMP/$env.yaml"; then
+              kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION" \
+                -schema-location default \
+                -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/$CRDS_CATALOG_SHA/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+                "$RUNNER_TEMP/$env.yaml" || status=1
+            else
+              status=1
+            fi
+            echo "::endgroup::"
           done
+          exit "$status"
 
   required-ok:
     if: always()
