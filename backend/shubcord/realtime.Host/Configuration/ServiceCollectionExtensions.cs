@@ -20,6 +20,7 @@ public static class ServiceCollectionExtensions
         });
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<ConnectionTickets>();
+        services.AddSingleton<ServerSubscriptions>();
         services.AddHttpClient<AppUserDirectory>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(2);

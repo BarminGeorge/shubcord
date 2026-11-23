@@ -7,15 +7,8 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
 {
     public async Task<Guid?> ResolveAsync(string issuer, string subject, CancellationToken cancellationToken)
     {
-        var key = configuration["InternalApi:Key"];
-        if (client.BaseAddress is null || string.IsNullOrWhiteSpace(key))
-            throw new HttpRequestException("Internal app API is unconfigured.");
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/internal/v1/users/resolve")
-        {
-            Content = JsonContent.Create(new { iss = issuer, sub = subject })
-        };
-        request.Headers.Add("X-Internal-Api-Key", key);
+        using var request = CreateRequest(HttpMethod.Post, "/internal/v1/users/resolve");
+        request.Content = JsonContent.Create(new { iss = issuer, sub = subject });
 
         using var response = await client.SendAsync(request, cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
@@ -29,5 +22,26 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
         return result.UserId;
     }
 
+    public async Task<bool> IsMemberAsync(Guid userId, Guid serverId, CancellationToken cancellationToken)
+    {
+        using var request = CreateRequest(HttpMethod.Get, $"/internal/v1/servers/{serverId}/members/{userId}");
+        using var response = await client.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<Membership>(cancellationToken);
+        return result?.IsMember ?? throw new JsonException("Internal app API returned an invalid membership.");
+    }
+
+    private HttpRequestMessage CreateRequest(HttpMethod method, string path)
+    {
+        var key = configuration["InternalApi:Key"];
+        if (client.BaseAddress is null || string.IsNullOrWhiteSpace(key))
+            throw new HttpRequestException("Internal app API is unconfigured.");
+
+        var request = new HttpRequestMessage(method, path);
+        request.Headers.Add("X-Internal-Api-Key", key);
+        return request;
+    }
+
     private sealed record ResolvedUser(Guid UserId);
+    private sealed record Membership(bool? IsMember);
 }
