@@ -7,4 +7,9 @@ public sealed record MemberJoined(
     Guid ActorId,
     Guid ServerId,
     string? InviteCode,
-    DateTimeOffset JoinedAt) : IntegrationEvent(EventId, EventVersion, OccurredAt, ActorId);
+    DateTimeOffset JoinedAt) : IntegrationEvent(EventId, EventVersion, OccurredAt, ActorId)
+{
+    public string? ServerName { get; init; }
+
+    public string? UserDisplayName { get; init; }
+}

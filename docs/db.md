@@ -11,7 +11,8 @@
 
 `read_model` не содержит внешних ключей на `public`: это отдельная проекция,
 а не продолжение операционной модели. Ссылки между схемами — логические, по ID.
-`app` не пишет в `read_model`; `worker` не читает таблицы `app`.
+App читает `read_model`. Работающий Worker обновляет проекции по событиям.
+При первом выкате миграция Worker заполняет их из write-модели.
 
 Все UI-чтения идут из `read_model`. Write-модель (`public`) используется
 только для команд (проверка прав, бизнес-правила), internal API (актуальное
@@ -307,6 +308,10 @@ Read-модель строится Worker'ом по событиям и хран
   `INSERT ... ON CONFLICT DO NOTHING`.
 - `MemberLeft`: удаляет строку пользователя. `DELETE WHERE user_id = ? AND server_id = ?`.
 
+Worker сохраняет последнее событие для пары `(server_id, user_id)` в
+`membership_state`. Состояние выхода остаётся в этой таблице, чтобы
+запоздалое событие вступления не восстановило членство.
+
 ### `server_channel` — каналы сервера
 
 Проекция для экрана «список каналов» во второй колонке. Включает счётчики
@@ -333,6 +338,10 @@ Read-модель строится Worker'ом по событиям и хран
   `INSERT ... ON CONFLICT (channel_id) DO NOTHING`.
 - Счётчики обновляются в одной транзакции с `message_state` по правилам
   из [раздела `message_state`](#message_state--версия-сообщения-для-счётчиков).
+
+Если событие сообщения приходит раньше события канала, Worker создаёт строку
+сразу со счётчиками. Имя канала и время его создания заполняются при получении
+`ServerCreated` или `ChannelCreated`.
 
 ### `server_member_view` — участники сервера
 
@@ -533,14 +542,11 @@ Append-only журнал. Строка создаётся один раз на �
 
 | Событие | Новые поля |
 |---|---|
-| `ServerCreated` | `actorDisplayName`, `channelName` (имя канала `#общее`) |
-| `ChannelCreated` | `actorDisplayName`, `channelName` |
-| `InviteCreated` | `actorDisplayName` |
-| `MemberJoined` | `userDisplayName` |
+| Все восемь | `actorDisplayName` |
+| `ServerCreated` | `defaultChannelId`, `channelName` (имя канала `#общее`) |
+| `MemberJoined` | `serverName`, `userDisplayName` |
 | `MemberLeft` | `userDisplayName` |
-| `MessageCreated` | `authorDisplayName` |
-| `MessageEdited` | `authorDisplayName` |
-| `MessageDeleted` | `authorDisplayName` |
+| `MessageCreated`, `MessageEdited`, `MessageDeleted` | `authorDisplayName`, `channelName` |
 
 Имена нужны только для записи в read-модель. Переименования в MVP нет,
 поэтому имена стабильны и не требуют механизма обновления. При появлении

@@ -7,4 +7,9 @@ public sealed record ServerCreated(
     Guid ActorId,
     Guid ServerId,
     string Name,
-    DateTimeOffset CreatedAt) : IntegrationEvent(EventId, EventVersion, OccurredAt, ActorId);
+    DateTimeOffset CreatedAt) : IntegrationEvent(EventId, EventVersion, OccurredAt, ActorId)
+{
+    public Guid? DefaultChannelId { get; init; }
+
+    public string? ChannelName { get; init; }
+}

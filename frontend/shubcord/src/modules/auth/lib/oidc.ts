@@ -56,17 +56,15 @@ export function getAuthConfig(): AuthConfig {
     githubIdpId: env.AUTH_GITHUB_IDP_ID,
   };
 
-  if (!config.authority || !config.clientId || !config.projectId || !config.githubIdpId) {
-    throw new Error('Вход не настроен: не заданы authority, clientId, projectId или githubIdpId.');
+  if (!config.authority || !config.clientId || !config.projectId) {
+    throw new Error('Вход не настроен: не заданы authority, clientId или projectId.');
   }
 
   return config;
 }
 
 export function isAuthConfigured(): boolean {
-  return Boolean(
-    env.AUTH_AUTHORITY && env.AUTH_CLIENT_ID && env.AUTH_PROJECT_ID && env.AUTH_GITHUB_IDP_ID
-  );
+  return Boolean(env.AUTH_AUTHORITY && env.AUTH_CLIENT_ID && env.AUTH_PROJECT_ID);
 }
 
 export function buildAuthScopes(config: Pick<AuthConfig, 'projectId' | 'githubIdpId'>): string[] {

@@ -13,4 +13,9 @@ public sealed record MessageCreated(
     DateTimeOffset CreatedAt,
     DateTimeOffset? EditedAt,
     DateTimeOffset? DeletedAt,
-    int Revision) : IntegrationEvent(EventId, EventVersion, OccurredAt, ActorId);
+    int Revision) : IntegrationEvent(EventId, EventVersion, OccurredAt, ActorId)
+{
+    public string? AuthorDisplayName { get; init; }
+
+    public string? ChannelName { get; init; }
+}

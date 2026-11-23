@@ -27,8 +27,8 @@ flowchart LR
     dworker[Deployment worker]
     jinit[Jobs init/setup]
 
-    dapp & dworker & job[Job migrate] --> spg[Service postgres]
-    dapp & dworker & drt --> smq[Service rabbitmq]
+    dapp & dworker & job[Job migrate] & jw[Job migrate-worker] --> spg[Service postgres]
+    dapp & dworker & drt & jw --> smq[Service rabbitmq]
     drt -->|internal API| sapp
     szt & dlt[Deployment idp-zitadel-login] & jinit --> sidppg[Service idp-postgres]
 
@@ -44,8 +44,8 @@ flowchart LR
 |---|---|
 | ConfigMap `auth` | app, realtime |
 | ConfigMap `web-config` | web (`/config.js`) |
-| Secret `postgres` | postgres, app, worker, migrate, postgres-exporter |
-| Secret `rabbitmq` | rabbitmq, app, worker, realtime |
+| Secret `postgres` | postgres, app, worker, migrate, migrate-worker, postgres-exporter |
+| Secret `rabbitmq` | rabbitmq, app, worker, realtime, migrate-worker |
 | Secret `internal-api` | app, realtime |
 | Secret `idp-postgres` | idp (ZITADEL), idp-postgres-exporter |
 | Secret `zitadel` | idp: masterkey шифрования, пароль админа `admin@zitadel.<ExternalDomain>` |
@@ -79,8 +79,10 @@ Gateway принимает маршруты только из namespace с ме�
 flowchart LR
   infra[релиз infra<br/>БД, очередь, сеть<br/>--wait<br/>needs: infra] --> idp[релиз idp<br/>официальный чарт zitadel<br/>init/setup джобы]
   idp --> migrate[hook pre-upgrade<br/>Job migrate]
-  migrate -->|успех| app[релиз app<br/>сервисы, маршруты]
+  migrate -->|успех| migrateWorker[hook pre-upgrade<br/>Job migrate-worker]
+  migrateWorker -->|успех| app[релиз app<br/>сервисы, маршруты]
   migrate -->|ошибка| stop([релиз failed,<br/>сервисы не тронуты])
+  migrateWorker -->|ошибка| stop
 ```
 
 Сервисы описаны одним шаблоном `charts/app/templates/services.yaml`, отличия в `services` в `charts/app/values.yaml`. Новый сервис добавляется записью там. Значения релиза idp: общие в `deploy/zitadel/values.yaml`, окружение в `deploy/values/<env>.yaml` (`zitadel.configmapConfig.ExternalDomain`). Версия чарта pinned в `helmfile.yaml.gotmpl`.
@@ -194,12 +196,12 @@ make destroy           # удалить кластер вместе с секр�
 curl stage.shubcord.localhost:8000/api/test
 ```
 
-`make local` — одна команда для запуска приложения в minikube: собирает
-`shubcord-app:latest` и `shubcord-web:latest`, загружает их в кластер,
-выкатывает stage, применяет миграции при старте `app` (окружение
-`Development`) и поднимает port-forward в фоне. Приложение открывается на
-`http://stage.shubcord.localhost:8000`; `worker` и `realtime` остаются
-заглушками, как и при `make up`.
+`make local` собирает и загружает в minikube образы App, Worker и Web.
+Helm сначала применяет миграции App. Затем Job Worker объявляет топологию
+RabbitMQ и применяет миграции проекций. После этого Helm запускает сервисы.
+Приложение открывается на `http://stage.shubcord.localhost:8000`.
+При отсутствии настроенного GitHub IdP доступен вход с учётной записью
+локального Zitadel. `realtime` в локальном контуре пока работает как заглушка.
 
 `make deploy` перевыкатывает после правок чартов, `make deploy ENV=prod` выкатывает prod. Посмотреть, что изменится в кластере, без выкатки: `helmfile -f deploy/helmfile.yaml.gotmpl -e stage -l tier=app diff`.
 

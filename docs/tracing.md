@@ -57,7 +57,7 @@ flowchart TB
 | Входящий HTTP | `AddAspNetCoreInstrumentation()`, без `/health`, `/ready`, `/metrics` (фильтр), иначе пробы забьют хранилище |
 | Исходящий HTTP (realtime → app) | `AddHttpClientInstrumentation()` |
 | RabbitMQ | `AddSource("MassTransit")`: MassTransit сам пишет и читает `traceparent` в заголовках сообщения |
-| PostgreSQL | `AddNpgsql()` из `Npgsql.OpenTelemetry` |
+| PostgreSQL | `AddSource("Npgsql")` |
 | SignalR | На .NET 8 своих спанов нет: спан отправки клиенту создаём вручную через `ActivitySource` |
 | Экспорт | `AddOtlpExporter()` только для трассировок. Метрики остаются на Prometheus-экспортере `:9464`, логи в stdout |
 
@@ -77,7 +77,8 @@ make traces-check   # 10 тестовых трасс из stage без бэке�
 
 `make traces-check` запускает генератор трасс в поде с меткой `worker`: NetworkPolicy пропускает к VictoriaTraces только app, worker и realtime. После него в Grafana появится сервис `traces-check`. Под без метки получит таймаут, так и должно быть.
 
-## Чего пока нет
-
-- Код OpenTelemetry в сервисах: ждём бэкенд, до этого хранилище пустое.
-- Переход из лога в трассу одним кликом: нужен datasource VictoriaLogs в Grafana.
+App и Worker экспортируют спаны OpenTelemetry через OTLP. Для проверки
+отправьте сообщение, затем найдите трассу запроса к App в
+VictoriaTraces. Она содержит доставку события через RabbitMQ, обработку в
+Worker и SQL-запись проекции. В Docker Compose UI трасс доступен на
+`http://localhost:10428/select/vmui`.

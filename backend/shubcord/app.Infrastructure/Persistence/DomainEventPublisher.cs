@@ -4,7 +4,7 @@ using MassTransit;
 
 namespace app.Infrastructure.Persistence;
 
-internal sealed class DomainEventPublisher(IPublishEndpoint publishEndpoint)
+internal sealed class DomainEventPublisher(IPublishEndpoint publishEndpoint, IntegrationEventEnricher enricher)
 {
     public async Task PublishAsync(IReadOnlyCollection<Entity> entities, CancellationToken ct)
     {
@@ -14,7 +14,7 @@ internal sealed class DomainEventPublisher(IPublishEndpoint publishEndpoint)
 
         foreach (var domainEvent in domainEvents)
         {
-            var message = DomainEventMapper.Map(domainEvent);
+            var message = await enricher.EnrichAsync(DomainEventMapper.Map(domainEvent), ct);
             await publishEndpoint.Publish(message, message.GetType(), ct);
         }
     }

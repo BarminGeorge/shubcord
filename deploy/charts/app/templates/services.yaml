@@ -51,6 +51,9 @@ spec:
       containers:
         - name: {{ $name }}
           image: {{ include "app.image" (list $ $name $svc) }}
+          {{- with $svc.imagePullPolicy }}
+          imagePullPolicy: {{ . }}
+          {{- end }}
           ports:
             - name: http
               containerPort: 80
