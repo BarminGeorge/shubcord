@@ -40,6 +40,11 @@ jobs:
               - .dockerignore
               - backend/shubcord/*
               - backend/shubcord/app.*/**
+            realtime:
+              - *ci
+              - *md
+              - backend/shubcord/.dockerignore
+              - backend/shubcord/realtime.*/**
             frontend:
               - *ci
               - *md
@@ -61,7 +66,8 @@ jobs:
           jq -nr --arg event "$EVENT" --argjson changes "$CHANGES" '
             def changed($filter): $event != "pull_request" or ($changes | index($filter) != null);
             [
-              {name: "app", dockerfile: "backend/shubcord/Dockerfile"}
+              {name: "app", context: ".", dockerfile: "backend/shubcord/Dockerfile"},
+              {name: "realtime", context: "backend/shubcord", dockerfile: "backend/shubcord/realtime.Host/Dockerfile"}
             ] as $services
             | ($services | map(select(changed(.name)))) as $picked
             | "services=\($picked | tojson)",
@@ -133,7 +139,7 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
+          context: ${{ matrix.service.context }}
           file: ${{ matrix.service.dockerfile }}
           push: false
           cache-from: type=gha,scope=${{ matrix.service.name }}
@@ -177,8 +183,21 @@ jobs:
           context: .
           file: frontend/shubcord/Dockerfile
           push: false
+          load: true
+          tags: shubcord-web:ci
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
+      - name: Check public web routes
+        shell: bash
+        run: |
+          web=$(docker run --detach --add-host app:127.0.0.1 --publish 127.0.0.1::80 shubcord-web:ci)
+          trap 'docker rm -f "$web" >/dev/null' EXIT
+          origin="http://$(docker port "$web" 80/tcp)"
+          root=$(curl -sS --max-time 5 --retry 5 --retry-connrefused -o /dev/null -w '%{http_code}' "$origin/")
+          internal=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' \
+            "$origin/internal/v1/users/00000000-0000-0000-0000-000000000001/servers")
+          printf 'Public web: / -> %s, /internal/v1/... -> %s\n' "$root" "$internal"
+          [[ "$root" == 200 && "$internal" == 404 ]]
 
   workflows:
     name: Workflow checks
@@ -243,6 +262,7 @@ jobs:
           exit "$status"
       - name: Validate rendered manifests
         if: ${{ !cancelled() }}
+        shell: bash
         run: |
           status=0
           for env in stage prod; do
@@ -252,6 +272,16 @@ jobs:
                 -schema-location default \
                 -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/$CRDS_CATALOG_SHA/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
                 "$RUNNER_TEMP/$env.yaml" || status=1
+              if ! yq -o=json -I=0 '.' "$RUNNER_TEMP/$env.yaml" | jq -se '
+                [ .[] | select(.kind == "HTTPRoute") | .spec.rules[]?
+                  | select(any(.backendRefs[]?; .name == "app" and (.kind // "Service") == "Service"))
+                ] | length > 0 and all(.[];
+                  (.matches | length) > 0 and
+                  all(.matches[]?; .path.type == "PathPrefix" and .path.value == "/api")
+                )' >/dev/null; then
+                echo "::error::Public HTTPRoute rules targeting app must match only PathPrefix /api ($env)"
+                status=1
+              fi
             else
               status=1
             fi
