@@ -1,4 +1,18 @@
+x-app-image: &app-image
+  image: shubcord-app:compose
+  build:
+    context: .
+    dockerfile: backend/shubcord/Dockerfile
+
 services:
+  victoria-traces:
+    image: victoriametrics/victoria-traces:v0.13.0
+    command: ["-storageDataPath=/traces"]
+    ports:
+      - "127.0.0.1:10428:10428"
+    volumes:
+      - traces_data:/traces
+
   postgres:
     image: postgres:16-alpine
     container_name: shubcord-postgres
@@ -149,9 +163,7 @@ services:
         condition: service_healthy
 
   app:
-    build:
-      context: .
-      dockerfile: backend/shubcord/Dockerfile
+    <<: *app-image
     container_name: shubcord-app
     environment:
       ASPNETCORE_ENVIRONMENT: Development
@@ -161,6 +173,9 @@ services:
       RabbitMq__Username: guest
       RabbitMq__Password: guest
       Auth__Authority: http://auth.stage.shubcord.localhost:8000
+      OTEL_SERVICE_NAME: app
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://victoria-traces:10428/insert/opentelemetry
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
     entrypoint: ["sh", "-ec", "set -a; . /idp-config/auth.env; exec dotnet app.Host.dll"]
     volumes:
       - idp_config:/idp-config:ro
@@ -173,6 +188,40 @@ services:
         condition: service_healthy
       idp-bootstrap:
         condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+
+  migrate:
+    <<: *app-image
+    command: ["--apply-migrations"]
+    environment:
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=shubcord;Username=postgres;Password=postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: backend/shubcord/worker.Host/Dockerfile
+    environment:
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=shubcord;Username=postgres;Password=postgres
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Username: guest
+      RabbitMq__Password: guest
+      OTEL_SERVICE_NAME: worker
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://victoria-traces:10428/insert/opentelemetry
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/80; printf 'GET /ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3; read -r response <&3; [[ $$response == 'HTTP/1.1 200 '* ]]"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
 
   web:
     build:
@@ -192,6 +241,7 @@ services:
       retries: 24
 
 volumes:
+  traces_data:
   postgres_data:
   idp_postgres_data:
   idp_admin:

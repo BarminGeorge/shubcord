@@ -194,12 +194,11 @@ make destroy           # удалить кластер вместе с секр�
 curl stage.shubcord.localhost:8000/api/test
 ```
 
-`make local` — одна команда для запуска приложения в minikube: собирает
-`shubcord-app:latest` и `shubcord-web:latest`, загружает их в кластер,
-выкатывает stage, применяет миграции при старте `app` (окружение
-`Development`) и поднимает port-forward в фоне. Приложение открывается на
-`http://stage.shubcord.localhost:8000`; `worker` и `realtime` остаются
-заглушками, как и при `make up`.
+`make local` собирает и загружает в minikube образы App, Worker и Web.
+Helm применяет миграции отдельным заданием перед запуском сервисов.
+Приложение открывается на `http://stage.shubcord.localhost:8000`.
+При отсутствии настроенного GitHub IdP доступен вход с учётной записью
+локального Zitadel. `realtime` в локальном контуре пока работает как заглушка.
 
 `make deploy` перевыкатывает после правок чартов, `make deploy ENV=prod` выкатывает prod. Посмотреть, что изменится в кластере, без выкатки: `helmfile -f deploy/helmfile.yaml.gotmpl -e stage -l tier=app diff`.
 

@@ -21,6 +21,12 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
+    public static async Task MigrateDatabasesAsync(this IServiceProvider services, CancellationToken ct)
+    {
+        await services.GetRequiredService<AppDbContext>().Database.MigrateAsync(ct);
+        await services.GetRequiredService<ReadModelDbContext>().Database.MigrateAsync(ct);
+    }
+
     private static IServiceCollection AddPersistence(this IServiceCollection services, IConfiguration configuration)
     {
         var connectionString = configuration.GetConnectionString("Postgres");
@@ -34,6 +40,7 @@ public static class ServiceCollectionExtensions
             ReadModelDbContext.ConfigureNpgsql(options, connectionString));
 
         services.AddScoped<DomainEventPublisher>();
+        services.AddScoped<IntegrationEventEnricher>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddHostedService<ReadModelMigrationHostedService>();
 

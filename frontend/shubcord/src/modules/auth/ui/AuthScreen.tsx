@@ -3,6 +3,8 @@ import type { ReactElement } from 'react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
+import { env } from '~shared/config';
+
 import { isAuthConfigured, startSignIn } from '../lib/oidc';
 import { PixelBackdrop } from './PixelBackdrop';
 import { PixelLogo } from './PixelLogo';
@@ -17,6 +19,7 @@ function AuthScreen(): ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const configured = isAuthConfigured();
+  const hasGithub = Boolean(env.AUTH_GITHUB_IDP_ID);
 
   useEffect(() => {
     const authError = searchParams.get('error');
@@ -54,7 +57,7 @@ function AuthScreen(): ReactElement {
           <div className="gl-box__body">
             {!configured && (
               <p className="gl-alert" role="alert">
-                Вход не настроен: не заданы authority, clientId, projectId или githubIdpId.
+                Вход не настроен: не заданы authority, clientId или projectId.
               </p>
             )}
 
@@ -70,12 +73,17 @@ function AuthScreen(): ReactElement {
               onClick={handleSignIn}
               disabled={pending || !configured}
             >
-              {pending ? (
+              {pending && (
                 <Loader2 className="gl-btn__icon gl-btn__icon--spin" size={16} aria-hidden="true" />
-              ) : (
+              )}
+              {!pending && hasGithub && (
                 <Github className="gl-btn__icon" size={16} aria-hidden="true" />
               )}
-              {pending ? 'Перенаправляем…' : 'Продолжить с GitHub'}
+              {pending
+                ? 'Перенаправляем…'
+                : hasGithub
+                  ? 'Продолжить с GitHub'
+                  : 'Войти через Zitadel'}
             </button>
           </div>
         </section>

@@ -4,4 +4,7 @@ public abstract record IntegrationEvent(
     Guid EventId,
     int EventVersion,
     DateTimeOffset OccurredAt,
-    Guid ActorId);
+    Guid ActorId)
+{
+    public string? ActorDisplayName { get; init; }
+}

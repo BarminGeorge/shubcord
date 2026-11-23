@@ -8,9 +8,9 @@ internal sealed class ServerEventConfiguration
 {
     public void Configure(EntityTypeBuilder<ServerEvent> builder)
     {
-        builder.ToTable("server_event", ReadModelDbContext.SchemaName);
+        builder.ToTable("server_journal_entry", ReadModelDbContext.SchemaName);
 
-        builder.HasKey(serverEvent => serverEvent.EventId);
+        builder.HasKey(serverEvent => serverEvent.EventId).HasName("PK_server_event");
         builder.Property(serverEvent => serverEvent.EventId)
             .HasColumnName("event_id")
             .ValueGeneratedNever();
