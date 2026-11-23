@@ -2,7 +2,7 @@
 
 `auth` — готовый провайдер входа. Своего API мы не пишем.
 
-IdP — **ZITADEL**, разворачивается Helm-чартом. Настройки ниже привязаны к его OIDC discovery.
+IdP — **ZITADEL**, разворачивается Helm-чартом. Настройки ниже привязаны к его OIDC discovery. Устройство ZITADEL, консоль и эксплуатация — [zitadel.md](zitadel.md).
 
 ## Термины
 
@@ -54,7 +54,7 @@ sequenceDiagram
 
 Сплошная стрелка — запрос, пунктирная — ответ. `app` не отправляет access token в `auth` на проверку: он проверяет подпись сам по JWKS.
 
-1. SPA открывает `authorization_endpoint` — URL экрана входа IdP.
+1. SPA показывает свой экран входа и по кнопке открывает `authorization_endpoint` IdP.
 2. Передаёт параметры:
 
 | Параметр | Что значит |
@@ -62,7 +62,9 @@ sequenceDiagram
 | `client_id` | ID приложения в IdP |
 | `redirect_uri` | Куда вернуть код; должен совпадать с настройкой IdP |
 | `response_type=code` | Просим одноразовый код, а не токен |
-| `scope=openid profile` | `openid` включает OIDC, `profile` даёт имя |
+| `scope=openid profile email offline_access` | `openid` включает OIDC, `profile` даёт имя, `email` — почту, `offline_access` — refresh token |
+| `scope=urn:zitadel:iam:org:project:id:{projectId}:aud` | ZITADEL: положить ID проекта в `aud` |
+| `scope=urn:zitadel:iam:org:idp:id:{githubIdpId}` | ZITADEL: сразу перенаправить в GitHub, не показывая hosted login |
 | `state` | Случайная строка; клиент проверяет её после возврата — защита от подделки ответа |
 | `nonce` | Случайная строка; попадает в ID token — защита от повторной подстановки |
 | `code_challenge` | S256-хэш от `code_verifier` для PKCE |
@@ -72,6 +74,9 @@ sequenceDiagram
 4. SPA меняет код на токены через `token_endpoint`, передавая `code_verifier`.
 5. IdP проверяет, что S256(`code_verifier`) совпадает с `code_challenge`, и выдаёт access, refresh и ID token.
 6. SPA шлёт access token в `app`; `app` проверяет подпись и claims.
+
+В `shubcord-web` включена настройка ZITADEL `idTokenUserinfoAssertion`, чтобы
+получать отображаемое имя из профиля в ID-токене.
 
 `state` и `nonce` — одноразовые значения: `state` защищает от подделки ответа, `nonce` — от повторной подстановки ID token.
 
@@ -86,7 +91,7 @@ GET {Auth__Authority}/.well-known/openid-configuration
 | Поле | Что это |
 |---|---|
 | `issuer` | Публичный URL IdP; должен совпасть с `iss` в JWT |
-| `authorization_endpoint` | Экран входа |
+| `authorization_endpoint` | Точка входа IdP; с reserved scope сразу ведёт к внешнему провайдеру |
 | `token_endpoint` | Обмен кода на токены |
 | `jwks_uri` | Адрес JWKS |
 
@@ -98,19 +103,19 @@ GET {Auth__Authority}/.well-known/openid-configuration
 |---|---|---|
 | `Auth__Authority` | `Authority` | публичный issuer |
 | `Auth__Audience` | `Audience` | `shubcord` — плейсхолдер; для ZITADEL финальное значение — ID проекта |
-| `Auth__MetadataAddress` | `MetadataAddress` | `http://idp/.well-known/openid-configuration` |
+| `Auth__MetadataAddress` | `MetadataAddress` | `<Auth__Authority>/.well-known/openid-configuration` |
 | `Auth__RequireHttpsMetadata` | `RequireHttpsMetadata` | `false` — discovery по HTTP внутри кластера |
 
 `MetadataAddress` — это discovery, а не сам JWKS: `jwks_uri` берётся из документа. `Authority` остаётся публичным issuer'ом, `iss` в токене должен ему соответствовать.
 
-В prod *.localhost из пода так же резолвится в loopback пода, как и в stage, поэтому внешний MetadataAddress не сработает ни в одном окружении. Во всех окружениях используется MetadataAddress = http://idp/.well-known/openid-configuration и RequireHttpsMetadata=false; запросы к idp — и за discovery, и за JWKS — идут с Host внешнего домена, чтобы ZITADEL выбрал нужный инстанс. По умолчанию ZITADEL строит jwks_uri из ExternalDomain, и этот внешний адрес из пода недоступен; поэтому через Backchannel или прокси jwks_uri в discovery переписывается на http://idp/oauth/v2/keys. Между окружениями различаются только значения ExternalDomain, Auth__Authority и Auth__Audience (и производный от ExternalDomain заголовок Host).
+`*.localhost` из пода резолвится в loopback, поэтому `cluster.sh` добавляет в CoreDNS rewrite `auth.<домен>` → `traefik.traefik.svc.cluster.local`; сервис `traefik` слушает 8000. MetadataAddress остаётся публичным (`<Auth__Authority>/.well-known/openid-configuration`), запрос идёт через Gateway с Host `auth.<домен>:8000`, и ZITADEL выбирает нужный инстанс. `jwks_uri` в discovery тоже публичный, поэтому скачивается по тому же rewrite. `RequireHttpsMetadata=false` — внутри кластера HTTP. Между окружениями различаются только значения ExternalDomain, Auth__Authority и Auth__Audience.
 
 #### ZITADEL в Helm
 
-- `fullnameOverride: idp` даёт Service `idp`.
-- `service.port: 80` (targetPort 8080) — чтобы работал `http://idp/...`.
+- Официальный чарт даёт сервисы `idp-zitadel` (API, порт 8080) и `idp-zitadel-login`; наружу их публикуют HTTPRoute через общий Gateway.
 - `ExternalDomain`, `ExternalPort`, `ExternalSecure` задают публичный `Auth__Authority` и `issuer` в discovery.
 - `Auth__Audience` для ZITADEL — ID проекта; SPA запрашивает scope `urn:zitadel:iam:org:project:id:{projectId}:aud`, чтобы он попал в `aud`.
+- Scope `urn:zitadel:iam:org:idp:id:{githubIdpId}` пропускает экран выбора провайдера и сразу ведёт в GitHub. `projectId` и `githubIdpId` SPA читает из `/config.js`; если `githubIdpId` пуст, scope не добавляется и показывается hosted login.
 
 ## Claims
 

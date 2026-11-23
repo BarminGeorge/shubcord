@@ -1,0 +1,84 @@
+{{- if .Values.actions.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: idp-actions
+  labels:
+    app.kubernetes.io/name: idp-actions
+    app.kubernetes.io/part-of: shubcord
+spec:
+  selector:
+    app.kubernetes.io/name: idp-actions
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: idp-actions
+  labels:
+    app.kubernetes.io/name: idp-actions
+    app.kubernetes.io/part-of: shubcord
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: idp-actions
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: idp-actions
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/actions-configmap.yaml") $ | sha256sum }}
+    spec:
+      {{- include "app.podSecurity" $ | trim | nindent 6 }}
+      containers:
+        - name: idp-actions
+          image: {{ .Values.actions.image | quote }}
+          command: ["python3", "/app/action.py"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.actions.port }}
+          env:
+            - name: PORT
+              value: {{ .Values.actions.port | quote }}
+            - name: GITHUB_IDP_ID
+              value: {{ .Values.auth.githubIdpId | quote }}
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: PYTHONUNBUFFERED
+              value: "1"
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          {{- include "app.containerSecurity" $ | trim | nindent 10 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: script
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+        - name: script
+          configMap:
+            name: idp-actions
+{{- end }}

@@ -1,0 +1,8 @@
+:8000 {
+	handle /ui/v2/login* {
+		reverse_proxy zitadel-login:3000
+	}
+	handle {
+		reverse_proxy h2c://zitadel:8000
+	}
+}

@@ -11,6 +11,12 @@ repositories:
     url: https://victoriametrics.github.io/helm-charts
   - name: vector
     url: https://helm.vector.dev
+  - name: prometheus-community
+    url: https://prometheus-community.github.io/helm-charts
+  - name: grafana-community
+    url: https://grafana-community.github.io/helm-charts
+  - name: zitadel
+    url: https://charts.zitadel.com
 
 helmDefaults:
   wait: true
@@ -21,6 +27,9 @@ releases:
     namespace: traefik
     chart: traefik/traefik
     version: 42.1.1
+    # LoadBalancer в minikube остаётся pending: helm не дождётся ingress IP.
+    # Готовность Gateway проверяет cluster.sh.
+    wait: false
     labels:
       tier: cluster
     values:
@@ -46,12 +55,64 @@ releases:
     values:
       - cluster/vector-values.yaml
 
+  - name: victoria-metrics
+    namespace: monitoring
+    chart: vm/victoria-metrics-single
+    version: 0.51.0
+    labels:
+      tier: cluster
+    values:
+      - cluster/victoria-metrics-values.yaml
+
+  - name: kube-state-metrics
+    namespace: monitoring
+    chart: prometheus-community/kube-state-metrics
+    version: 9.0.1
+    labels:
+      tier: cluster
+    values:
+      - cluster/kube-state-metrics-values.yaml
+
+  - name: victoria-traces
+    namespace: monitoring
+    chart: vm/victoria-traces-single
+    version: 0.1.13
+    labels:
+      tier: cluster
+    values:
+      - cluster/victoria-traces-values.yaml
+
+  - name: grafana
+    namespace: monitoring
+    chart: grafana-community/grafana
+    version: 14.4.1
+    labels:
+      tier: cluster
+    needs:
+      - monitoring/victoria-metrics
+      - monitoring/victoria-traces
+    values:
+      - cluster/grafana-values.yaml
+      - cluster/grafana-dashboards.yaml.gotmpl
+
   - name: infra
     namespace: shubcord-{{ .Environment.Name }}
     chart: ./charts/infra
     labels:
       tier: app
     values:
+      - values/{{ .Environment.Name }}.yaml
+
+  - name: idp
+    namespace: shubcord-{{ .Environment.Name }}
+    chart: zitadel/zitadel
+    version: 10.4.0
+    labels:
+      tier: app
+    needs:
+      - shubcord-{{ .Environment.Name }}/infra
+    values:
+      - zitadel/values.yaml
       - values/{{ .Environment.Name }}.yaml
 
   - name: app
@@ -61,9 +122,16 @@ releases:
       tier: app
     needs:
       - shubcord-{{ .Environment.Name }}/infra
+      - shubcord-{{ .Environment.Name }}/idp
     values:
       - values/{{ .Environment.Name }}.yaml
     setString:
       - name: image.tag
         value: {{ env "IMAGE_TAG" | quote }}
+      - name: auth.audience
+        value: {{ env "IDP_AUDIENCE" | quote }}
+      - name: auth.clientId
+        value: {{ env "IDP_CLIENT_ID" | quote }}
+      - name: auth.githubIdpId
+        value: {{ env "IDP_GITHUB_ID" | quote }}
     timeout: 600

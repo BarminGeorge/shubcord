@@ -1,0 +1,41 @@
+persistence:
+  enabled: true
+  size: 1Gi
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 160Mi
+  limits:
+    memory: 512Mi
+
+admin:
+  existingSecret: grafana
+
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: VictoriaMetrics
+        type: prometheus
+        access: proxy
+        url: http://victoria-metrics-victoria-metrics-single-server:8428
+        isDefault: true
+      - name: VictoriaTraces
+        uid: victoria-traces
+        type: jaeger
+        access: proxy
+        url: http://victoria-traces:10428/select/jaeger
+
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: shubcord
+        orgId: 1
+        folder: shubcord
+        type: file
+        disableDeletion: false
+        editable: true
+        options:
+          path: /var/lib/grafana/dashboards/shubcord

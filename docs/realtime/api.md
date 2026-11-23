@@ -63,7 +63,7 @@ Ticket не проверяется как JWT. `CloseOnAuthenticationExpiration`
 | Событие | Поля и действие клиента |
 |---|---|
 | `MessageCreated`, `MessageEdited`, `MessageDeleted` | Все поля по [контракту RabbitMQ](../messaging/api.md); перечитать сообщения канала |
-| `MemberJoined` | `serverId`, `userId`, `joinedAt`; перечитать участников |
+| `MemberJoined` | `serverId`, `userId`, `inviteCode` (`null` без приглашения), `joinedAt`; перечитать участников |
 | `MemberLeft` | `serverId`, `userId`; перечитать участников |
 | `ChannelCreated` | `channelId`, `serverId`, `name`, `createdBy`, `createdAt`; перечитать каналы |
 | `TypingStarted` | `serverId`, `channelId`, `userId`, `expiresAt`; показать «печатает» |

@@ -1,4 +1,10 @@
 domain: shubcord.localhost
+idpPort: 8000
+
+auth:
+  audience: ""
+  clientId: ""
+  githubIdpId: ""
 
 image:
   repository: ghcr.io/barmingeorge/shubcord
@@ -7,26 +13,37 @@ image:
 # пока нет образов: whoami вместо сервисов, миграции пропускаются
 placeholders: true
 
+# Actions V2 target: подставляет имя/фамилию/почту из GitHub в ответ
+# RetrieveIdentityProviderIntent, чтобы login UI не просил Complete your data.
+actions:
+  enabled: true
+  image: python:3.12-alpine
+  port: 8090
+
+tracing:
+  # без /v1/traces: SDK дописывает путь сигнала сам
+  endpoint: http://victoria-traces.monitoring:10428/insert/opentelemetry
+  sampleRatio: "1.0"
+
 services:
   app:
     replicas: 1
     service: true
     auth: true
+    tracing: true
     env: [aspnet, postgres, rabbitmq, internalApi]
   worker:
     replicas: 1
+    tracing: true
     env: [aspnet, postgres, rabbitmq]
   realtime:
     replicas: 1
     service: true
     auth: true
+    tracing: true
     strategy: Recreate
     env: [aspnet, rabbitmq, appUrl, internalApi]
   web:
     replicas: 1
     service: true
     webConfig: true
-  idp:
-    replicas: 1
-    service: true
-    image: traefik/whoami:v1.12.0

@@ -4,6 +4,10 @@ providers:
   kubernetesIngress:
     enabled: false
 
+ports:
+  web:
+    exposedPort: 8000
+
 gateway:
   name: shubcord
   listeners:
@@ -15,3 +19,8 @@ gateway:
         selector:
           matchLabels:
             shubcord.io/gateway: "true"
+
+metrics:
+  prometheus:
+    addRoutersLabels: true
+    buckets: "0.05,0.1,0.25,0.5,1,2.5,5"

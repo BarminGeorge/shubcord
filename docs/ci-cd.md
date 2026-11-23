@@ -32,12 +32,26 @@ flowchart LR
   main -->|tag v*| prod[(prod)]
 ```
 
-- PR без зелёного CI не мержится.
+- Для блокировки слияния администратор должен сделать проверки CI обязательными.
 - Тег на `dev` выкатывает на stage, тег на `main` выкатывает в prod.
 
 ## CI
 
-На каждый PR в `dev` и `main`. Всё гоняем только по затронутому.
+[PR CI](../.github/workflows/pr-ci.yml) запускает обе проверки на каждый PR в
+`dev` и `main`, включая изменения только в документации.
+
+| Проверка | Локальные команды |
+|---|---|
+| `Backend checks` | В `backend/shubcord` под SDK .NET 8 выполнить `dotnet restore shubcord.sln`, `dotnet build shubcord.sln --no-restore` и `dotnet test shubcord.sln --no-build --no-restore`. |
+| `Frontend checks` | В `frontend/shubcord` под Node.js 22 и pnpm 9 выполнить `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm exec vitest run` и `pnpm build`, который включает проверку типов. |
+
+После первого успешного запуска администратор может сделать `Backend checks`
+и `Frontend checks` обязательными для слияния в обе ветки.
+
+### План расширения CI
+
+В дальнейшем CI будет выбирать затронутые проекты, запускать интеграционные
+тесты и собирать образы.
 
 ```mermaid
 flowchart LR
@@ -47,7 +61,7 @@ flowchart LR
   build --> integration[integration]
   unit --> docker[docker-build]
   integration --> docker
-  affected -->|web| web[lint + typecheck + build]
+  affected -->|web| web[lint + unit + typecheck + build]
   web --> docker
 ```
 
@@ -57,14 +71,14 @@ flowchart LR
 | `build + lint` | `dotnet build`, `dotnet format --verify-no-changes`, анализаторы |
 | `unit` | unit-тесты |
 | `integration` | интеграционные тесты на Testcontainers: Postgres и RabbitMQ в Docker |
-| `web` | lint, typecheck, build |
+| `web` | lint, Vitest, typecheck, build |
 | `docker-build` | сборка образа без push |
 
 Каждый job запускается matrix по списку из `affected`, проекты идут параллельно. Тестовые job берут из списка только тестовые проекты, `docker-build` только сервисы и `web`.
 
 `integration` отдельно от `unit`: он медленный и падает по другим причинам, unit даёт быстрый ответ.
 
-### Как определяется затронутое
+#### Как будет определяться затронутое
 
 1. `git diff` с базовой веткой PR даёт изменённые файлы.
 2. Файл относится к проекту, в папке которого лежит.
@@ -136,16 +150,16 @@ flowchart LR
 
 CRD Gateway API и Traefik ставятся один раз на кластер (ADR-004), не в CD: CRD из релиза `kubernetes-sigs/gateway-api`, Traefik Helm-чартом. Скрипт `deploy/scripts/cluster.sh`: CRD и релизы helmfile с меткой `tier: cluster`, среди них сбор логов ([logging.md](logging.md)). Для этого отдельный workflow с ручным запуском. Без них CD упадёт на `HTTPRoute`.
 
-В каждом namespace свой IdP со своей БД. Настройки IdP (клиенты, redirect URI) должны храниться в репозитории, а не в админке. Способ применения зависит от выбранного IdP.
+В каждом namespace свой IdP со своей БД. Настройки IdP (клиенты, redirect URI) должны храниться в репозитории, а не в админке. Для ZITADEL (ADR-007) применяем их через Terraform-провайдер или Management API из CI.
 
-Конфиг `web` (адрес IdP, client id) не вшивается при сборке: образ один на stage и prod. Nginx отдаёт его файлом `config.js` из ConfigMap, адрес IdP собирается из домена окружения.
+Конфиг `web` (адрес IdP, client id, project id, id GitHub-провайдера) не вшивается при сборке: образ один на stage и prod. Nginx отдаёт его файлом `config.js` из ConfigMap, значения собираются из домена окружения и живого IdP.
 
 ## Секреты
 
 | Где | Что |
 |---|---|
 | GitHub Secrets | `KUBECONFIG`, PAT для чистки образов: фильтр по тегам не работает со встроенным `GITHUB_TOKEN` |
-| K8s Secrets | пароли БД, БД IdP и RabbitMQ, `InternalApi__Key`, учётка админа IdP, `imagePullSecret` для ghcr |
+| K8s Secrets | пароли БД, БД IdP и RabbitMQ, `InternalApi__Key`, masterkey ZITADEL, учётка админа IdP, `imagePullSecret` для ghcr |
 
 Общего ключа JWT нет: сервисы проверяют токен по публичным ключам IdP (JWKS). `Auth__Authority`, `Auth__Audience`, `Auth__MetadataAddress`, `Auth__RequireHttpsMetadata` в env сервисов из ConfigMap `auth`, не секреты.
 
@@ -156,4 +170,4 @@ CRD Gateway API и Traefik ставятся один раз на кластер 
 ## Открытые вопросы
 
 - Куда деплоим?
-- Как применять настройки IdP из репозитория: зависит от выбора IdP (ADR-003).
+- Как применять настройки ZITADEL из репозитория: Terraform-провайдер vs Management API (ADR-007).

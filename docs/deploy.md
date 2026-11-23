@@ -1,36 +1,36 @@
 # Deploy
 
-Манифесты k8s: Helm-чарты `deploy/charts/infra` и `deploy/charts/app`, окружения в `deploy/values/<env>.yaml` (ADR-004). Все релизы описаны в `deploy/helmfile.yaml.gotmpl` (ADR-008). Выкатка в CD: [ci-cd.md](ci-cd.md). Логи: [logging.md](logging.md).
+Манифесты k8s: Helm-чарты `deploy/charts/infra` и `deploy/charts/app`, IdP — официальный чарт отдельным релизом (ADR-007). Окружения в `deploy/values/<env>.yaml` (ADR-004). Все релизы описаны в `deploy/helmfile.yaml.gotmpl` (ADR-008). Выкатка в CD: [ci-cd.md](ci-cd.md). Логи: [logging.md](logging.md).
 
 ## Что в кластере
 
 ```mermaid
 flowchart LR
-  user([браузер]) -->|:80| tsvc
+  user([браузер]) -->|:8000| tsvc
 
   subgraph traefik[ns traefik]
     tsvc[Service traefik] --> gw[Gateway shubcord]
   end
 
   subgraph env[ns shubcord-stage / shubcord-prod]
-    gw --> route[HTTPRoute shubcord]
-    gw --> iroute[HTTPRoute idp]
-
-    route -->|/api| sapp[Service app]
-    route -->|/hub| srt[Service realtime]
-    route -->|/| sweb[Service web]
-    iroute -->|auth.*| sidp[Service idp]
+    gw --> rapp[HTTPRoute app] -->|/api| sapp[Service app]
+    gw --> rrt[HTTPRoute realtime] -->|/hub| srt[Service realtime]
+    gw --> rweb[HTTPRoute web] -->|/| sweb[Service web]
+    gw --> iroute[HTTPRoute idp-zitadel] -->|auth.* /| szt[Service idp-zitadel]
+    gw --> lroute[HTTPRoute idp-zitadel-login] -->|auth.* /ui/v2/login| slt[Service idp-zitadel-login]
+    szt -->|Actions V2| sactions[Service idp-actions]
 
     sapp --> dapp[Deployment app]
+    sactions --> dactions[Deployment idp-actions]
     srt --> drt[Deployment realtime]
     sweb --> dweb[Deployment web]
-    sidp --> didp[Deployment idp]
     dworker[Deployment worker]
+    jinit[Jobs init/setup]
 
     dapp & dworker & job[Job migrate] --> spg[Service postgres]
     dapp & dworker & drt --> smq[Service rabbitmq]
     drt -->|internal API| sapp
-    didp --> sidppg[Service idp-postgres]
+    szt & dlt[Deployment idp-zitadel-login] & jinit --> sidppg[Service idp-postgres]
 
     spg --> stpg[StatefulSet postgres] --> pvcpg[(PVC)]
     smq --> stmq[StatefulSet rabbitmq] --> pvcmq[(PVC)]
@@ -44,38 +44,78 @@ flowchart LR
 |---|---|
 | ConfigMap `auth` | app, realtime |
 | ConfigMap `web-config` | web (`/config.js`) |
-| Secret `postgres` | postgres, app, worker, migrate |
+| Secret `postgres` | postgres, app, worker, migrate, postgres-exporter |
 | Secret `rabbitmq` | rabbitmq, app, worker, realtime |
 | Secret `internal-api` | app, realtime |
-| Secret `idp-postgres` | idp-postgres |
+| Secret `idp-postgres` | idp (ZITADEL), idp-postgres-exporter |
+| Secret `zitadel` | idp: masterkey шифрования, пароль админа `admin@zitadel.<ExternalDomain>` |
 | Secret `ghcr` | все наши поды (скачать образ) |
+
+Masterkey ZITADEL шифрует данные в его БД. Он генерируется один раз
+(`secrets.sh`), создаёт секрет и **должен оставаться прежним навсегда**:
+смена — потеря пользователей и сессий. Значения секрета сразу после
+создания переносятся в менеджер секретов.
 
 | Что | Объект | Почему |
 |---|---|---|
-| `app`, `worker`, `web`, `idp` | Deployment | нет своих данных, обновление без простоя |
+| `app`, `worker`, `web` | Deployment | нет своих данных, обновление без простоя |
 | `realtime` | Deployment, 1 реплика, `Recreate` | ticket в памяти пода (ADR-006) |
 | БД и очередь | StatefulSet + PVC | постоянное имя и свой диск |
 | конфиг auth, фронта | ConfigMap + `checksum/config` на подах | изменился конфиг, поды перезапустились |
 | пароли | Secret | не в git |
 
+Zitadel и login — поды официального чарта (`app.kubernetes.io/name: zitadel`
+и `zitadel-login`): NetworkPolicies и маршруты видят их по этим лейблам.
+
 Gateway принимает маршруты только из namespace с меткой `shubcord.io/gateway: "true"`. В namespace включён `pod-security: restricted`: поды только не от root. Namespace и метки создаёт `secrets.sh`: Helm ставит релиз в уже существующий namespace.
 
-Сеть закрыта по умолчанию, разрешённые связи в `charts/infra/templates/network.yaml`. Политики работают только с CNI, который их поддерживает: в minikube это Calico (`--cni=calico`).
+Сеть закрыта по умолчанию, разрешённые связи в `charts/infra/templates/network.yaml`. Политики работают только с CNI, который их поддерживает: в minikube это Calico (`--cni=calico`). `auth.<домен>` из подов резолвится через CoreDNS rewrite на сервис `traefik:8000`: так `JwtBearer` скачивает discovery и JWKS по публичному issuer'у.
 
 ## Выкатка
 
-`deploy.sh` проверяет секреты и ставит через helmfile два релиза (метка `tier: app`) в namespace окружения:
+`deploy.sh` проверяет секреты и ставит через helmfile три релиза (метка `tier: app`) в namespace окружения:
 
 ```mermaid
 flowchart LR
-  infra[релиз infra<br/>БД, очередь, сеть<br/>--wait] --> migrate[hook pre-upgrade<br/>Job migrate]
+  infra[релиз infra<br/>БД, очередь, сеть<br/>--wait<br/>needs: infra] --> idp[релиз idp<br/>официальный чарт zitadel<br/>init/setup джобы]
+  idp --> migrate[hook pre-upgrade<br/>Job migrate]
   migrate -->|успех| app[релиз app<br/>сервисы, маршруты]
   migrate -->|ошибка| stop([релиз failed,<br/>сервисы не тронуты])
 ```
 
-Сервисы описаны одним шаблоном `charts/app/templates/services.yaml`, отличия в `services` в `charts/app/values.yaml`. Новый сервис добавляется записью там.
+Сервисы описаны одним шаблоном `charts/app/templates/services.yaml`, отличия в `services` в `charts/app/values.yaml`. Новый сервис добавляется записью там. Значения релиза idp: общие в `deploy/zitadel/values.yaml`, окружение в `deploy/values/<env>.yaml` (`zitadel.configmapConfig.ExternalDomain`). Версия чарта pinned в `helmfile.yaml.gotmpl`.
 
-Откат: `helm -n shubcord-<env> rollback app`.
+Откат: `helm -n shubcord-<env> rollback <релиз>`.
+
+## Настройка IdP
+
+Устройство ZITADEL, консоль, секреты и типовые задачи — [auth/zitadel.md](auth/zitadel.md). `deploy.sh` настраивает IdP сам, руками ничего заводить не нужно:
+
+1. ставит `infra` и `idp`;
+2. `idp-setup.sh` находит или создаёт проект `shubcord` и OIDC-приложение `shubcord-web` через Management API (PAT из Secret `iam-admin-pat` создаёт чарт);
+3. если заданы `GITHUB_IDP_CLIENT_ID_<ENV>`/`GITHUB_IDP_CLIENT_SECRET_<ENV>` (`STAGE`/`PROD`), `idp-github.sh` добавляет или обновляет GitHub-провайдера и включает вход через него;
+4. передаёт id проекта (`Auth__Audience`), `clientId` и id GitHub-провайдера (`auth.githubIdpId`) в релиз `app` через переменные окружения;
+5. `idp-actions.sh` регистрирует Actions V2 target `shubcord-github-profile` на сервис `idp-actions` и execution для `RetrieveIdentityProviderIntent`. Сервис подставляет имя и фамилию из профиля GitHub при первой регистрации.
+
+Приложение — публичный SPA-клиент: Authorization Code + PKCE (`authMethodType` NONE), refresh token, JWT access token, `devMode` для HTTP-редиректов. Redirect URI — адрес SPA (`http://<домен окружения>:8000`), а не IdP: `http://<домен окружения>:8000/`, `http://<домен окружения>:8000/auth/callback`, `http://localhost:5173/...`, `http://localhost:8080/...` и `http://localhost:4173/...` (preview).
+
+Свой экран входа SPA читает `authority`, `clientId`, `projectId` и `githubIdpId` из `/config.js`. Чтобы экран ZITADEL не появлялся, SPA добавляет в authorization request scope `urn:zitadel:iam:org:idp:id:{githubIdpId}`: ZITADEL сразу перенаправляет в GitHub, а `idp-actions` избавляет от формы «Complete your data». Если id провайдера не задан (GitHub не настроен), вход остаётся рабочим, но покажет hosted login ZITADEL.
+
+Один шаг остаётся вне кластера: на каждое окружение создаётся свой GitHub OAuth App в настройках GitHub, callback URL — `<auth-адрес окружения>/idps/callback` (`idp-github.sh` печатает точный адрес). Client ID/secret кладутся в `deploy/.env` или в secrets CI с суффиксом окружения (`..._STAGE`, `..._PROD`).
+
+Скрипты идемпотентны: находят существующие объекты и обновляют настройки, поэтому повторный `make deploy` безопасен. Посмотреть id без выкатки: `./deploy/scripts/idp-setup.sh stage` (без `--export` печатает готовый блок values). Синхронизировать параметры в `frontend/shubcord/.env` для локальной разработки: `make sync-env ENV=stage` (или `./deploy/scripts/idp-sync-env.sh stage`).
+
+В ZITADEL `aud` не содержит проект по умолчанию: SPA запрашивает scope `urn:zitadel:iam:org:project:id:{projectId}:aud` (см. `docs/auth/api.md`). Id ZITADEL-объектов уникальны для каждого инстанса, поэтому в git их не храним: `deploy.sh` получает их из живого IdP.
+
+## Секреты
+
+| Что | Локально | CI/CD |
+|---|---|---|
+| пароли БД, RabbitMQ, `InternalApi__Key`, masterkey и пароль админа ZITADEL | генерирует `secrets.sh` при первом запуске и хранит в кластере | те же скрипты; значения бэкапятся в менеджер секретов |
+| GitHub OAuth App (`GITHUB_IDP_CLIENT_ID_STAGE`/`..._SECRET_STAGE`, `..._PROD`) | `deploy/.env` (в `.gitignore`, шаблон — `deploy/.env.example`) | GitHub Environment secrets: в окружении stage — `..._STAGE`, в prod — `..._PROD` |
+| `ghcr` (приватные образы) | `kubectl create secret docker-registry` с PAT | `GITHUB_TOKEN` с `read:packages` |
+
+`deploy.sh` и `idp-github.sh` подхватывают `deploy/.env` автоматически; в CI файла нет — переменные приходят из secrets. Случайно сгенерированные пароли не перегенерируются: `secrets.sh` пропускает существующие Secret, а ZITADEL masterkey менять нельзя.
 
 ## Окружения
 
@@ -99,9 +139,39 @@ flowchart LR
 | миграции | `/app/efbundle` в образе `app` |
 | фронт | конфиг из `/config.js`, nginx пишет pid и temp только в `/tmp` (как nginx-unprivileged) |
 
-На `idp` контракт не распространяется: заглушка в `services`, заменяется чартом выбранного IdP (ADR-003).
+На Zitadel контракт не распространяется: его ставит официальный чарт, вход — `admin@zitadel.<ExternalDomain>`, Routes `auth.*` создаёт релиз idp.
+
+Внутренний сервис `idp-actions` (порт 80 → 8090) наружу не маршрутизируется: его вызывает только Zitadel как Actions V2 target. NetworkPolicy разрешает трафик `zitadel` → `idp-actions`.
 
 ## Локальный запуск
+
+### Docker Compose для `preview-1`
+
+Заполните один `deploy/.env` по шаблону `deploy/.env.example`. Для входа через
+GitHub нужны значения `GITHUB_IDP_CLIENT_ID_STAGE` и `GITHUB_IDP_CLIENT_SECRET_STAGE`.
+Callback GitHub OAuth App — `http://auth.stage.shubcord.localhost:8000/idps/callback`.
+Для `ZITADEL_MASTERKEY` используйте `openssl rand -hex 16`, для
+`ZITADEL_DB_PASSWORD` — `openssl rand -hex 16`, для `ZITADEL_ADMIN_PASSWORD` —
+случайный пароль с верхним и нижним регистром, цифрой и спецсимволом.
+
+```bash
+docker compose --env-file deploy/.env up --build -d --wait
+```
+
+Эту же команду запускает `make compose`. Откройте [Shubcord](http://localhost:8080).
+Compose настраивает ZITADEL Login V2, получает публичные настройки SPA из ZITADEL
+и отдаёт их через `/config.js`. Значения `VITE_APP_AUTH_*` из старого локального
+файла для Compose не нужны. Запросы `/api` идут через тот же адрес, что и SPA.
+Compose запускает `idp-actions` для заполнения профиля GitHub. Обработчик
+доступен ZITADEL по внутренней сети Compose.
+
+Если DNS VPN возвращает ZITADEL адреса из `198.18.0.0/15` для `github.com` и
+`api.github.com`, можно создать локальный `docker-compose.override.yml` рядом
+с `docker-compose.yml`. Укажите актуальные публичные IPv4-адреса этих доменов
+из DNS-over-HTTPS в `services.zitadel.extra_hosts` и повторите команду запуска.
+Compose подхватит файл автоматически. Обновите записи при смене адресов.
+
+### Minikube
 
 Нужны `helmfile` v1 и плагин `helm-diff` (для `helmfile diff`):
 
@@ -111,11 +181,25 @@ helm plugin install https://github.com/databus23/helm-diff --verify=false
 ```
 
 ```bash
+cp deploy/.env.example deploy/.env   # GitHub OAuth App, см. «Секреты»
 make up                # minikube с Calico, Traefik, логи, секреты, выкатка stage
-make open              # localhost:8080, держит терминал
+make local             # то же плюс локальные образы app/web, миграции и port-forward
+make open              # localhost:8000, держит терминал
+make idp               # консоль ZITADEL: localhost:8000/ui/console
 make logs              # UI логов localhost:9428/select/vmui
-curl stage.shubcord.localhost:8080/api/test
+make traces            # UI трассировок localhost:10428/select/vmui
+make traces-check      # тестовые трассы из stage, падает, если не дошли
+make down              # остановить кластер: данные, секреты и кэш образов сохраняются
+make destroy           # удалить кластер вместе с секретами и данными
+curl stage.shubcord.localhost:8000/api/test
 ```
+
+`make local` — одна команда для запуска приложения в minikube: собирает
+`shubcord-app:latest` и `shubcord-web:latest`, загружает их в кластер,
+выкатывает stage, применяет миграции при старте `app` (окружение
+`Development`) и поднимает port-forward в фоне. Приложение открывается на
+`http://stage.shubcord.localhost:8000`; `worker` и `realtime` остаются
+заглушками, как и при `make up`.
 
 `make deploy` перевыкатывает после правок чартов, `make deploy ENV=prod` выкатывает prod. Посмотреть, что изменится в кластере, без выкатки: `helmfile -f deploy/helmfile.yaml.gotmpl -e stage -l tier=app diff`.
 
