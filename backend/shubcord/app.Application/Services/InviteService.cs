@@ -75,7 +75,7 @@ public sealed class InviteService(
 
         var existingMembership = await members.GetAsync(invite.ServerId, currentUser.UserId, cancellationToken);
         var now = timeProvider.GetUtcNow();
-        
+
         var join = ServerMember.Join(server, invite, currentUser.UserId, existingMembership, now);
         if (join.IsFailed)
             return join;
