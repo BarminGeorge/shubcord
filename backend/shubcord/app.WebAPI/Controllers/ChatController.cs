@@ -1,7 +1,6 @@
 using app.Application.Abstractions;
-using app.Application.Abstractions.Repositories;
-using app.Application.Abstractions.Services;
-using app.Domain.UserProfiles;
+using app.Application.Abstractions.Commands;
+using app.Application.Abstractions.Queries;
 using Microsoft.AspNetCore.Mvc;
 
 namespace app.WebAPI.Controllers;
@@ -9,12 +8,12 @@ namespace app.WebAPI.Controllers;
 [ApiController]
 [Route("api")]
 public class ChatController(
-    IServerService serverService,
-    IChannelService channelService,
-    IMessageService messageService,
-    ICurrentUser currentUser,
-    IUserProfileRepository userProfileRepository,
-    IUnitOfWork unitOfWork) : ControllerBase
+    IServerCommands serverCommands,
+    IServerQueries serverQueries,
+    IChannelQueries channelQueries,
+    IMessageCommands messageCommands,
+    IMessageQueries messageQueries,
+    ICurrentUserProfile currentUserProfile) : ControllerBase
 {
     public record CreateServerRequest(string Name);
 
@@ -22,19 +21,7 @@ public class ChatController(
 
     private async Task EnsureUserAsync(CancellationToken cancellationToken)
     {
-        var existing = await userProfileRepository.GetByIdAsync(currentUser.UserId, cancellationToken);
-        if (existing is null)
-        {
-            var profile = UserProfile.Create(
-                currentUser.UserId,
-                currentUser.Issuer,
-                currentUser.Subject,
-                "Пользователь",
-                DateTimeOffset.UtcNow);
-
-            await userProfileRepository.AddOrGetExistingAsync(profile, cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
+        await currentUserProfile.GetUserIdAsync(cancellationToken);
     }
 
     [HttpPost("servers")]
@@ -44,14 +31,14 @@ public class ChatController(
     {
         await EnsureUserAsync(cancellationToken);
 
-        var result = await serverService.CreateAsync(request.Name, cancellationToken);
+        var result = await serverCommands.CreateAsync(request.Name, cancellationToken);
         if (result.IsFailed)
         {
             return BadRequest(result.Errors);
         }
 
         var server = result.Value;
-        var channelsResult = await channelService.GetAsync(server.Id, cancellationToken);
+        var channelsResult = await channelQueries.GetByServerIdAsync(server.Id, cancellationToken);
         var defaultChannel = channelsResult.IsSuccess && channelsResult.Value.Count > 0
             ? channelsResult.Value[0]
             : null;
@@ -70,55 +57,45 @@ public class ChatController(
     [HttpGet("servers")]
     public async Task<IActionResult> GetMyServers(CancellationToken cancellationToken)
     {
-        var result = await serverService.GetMineAsync(cancellationToken);
+        var result = await serverQueries.GetMineWithChannelsAsync(cancellationToken);
         if (result.IsFailed)
         {
             return BadRequest(result.Errors);
         }
 
-        var list = new List<object>();
-        foreach (var server in result.Value)
+        return Ok(result.Value.Select(server => new
         {
-            var channelsResult = await channelService.GetAsync(server.Id, cancellationToken);
-            var channels = channelsResult.IsSuccess
-                ? channelsResult.Value.Select(c => new { c.Id, c.Name }).ToList()
-                : [];
-
-            list.Add(new
-            {
-                server.Id,
-                server.Name,
-                server.OwnerId,
-                server.CreatedAt,
-                Channels = channels
-            });
-        }
-
-        return Ok(list);
+            server.Id,
+            server.Name,
+            server.OwnerId,
+            server.CreatedAt,
+            Channels = server.Channels.Select(channel => new { channel.Id, channel.Name })
+        }));
     }
 
     [HttpGet("servers/{serverId:guid}/messages")]
     public async Task<IActionResult> GetMessages(
         Guid serverId,
         [FromQuery] Guid? channelId,
+        [FromQuery] string? cursor,
         [FromQuery] int limit = 50,
         CancellationToken cancellationToken = default)
     {
         var targetChannelId = channelId;
         if (!targetChannelId.HasValue || targetChannelId.Value == Guid.Empty)
         {
-            var channelsResult = await channelService.GetAsync(serverId, cancellationToken);
+            var channelsResult = await channelQueries.GetByServerIdAsync(serverId, cancellationToken);
             if (channelsResult.IsFailed || channelsResult.Value.Count == 0)
             {
-                return Ok(Array.Empty<object>());
+                return Ok(new { items = Array.Empty<object>(), nextCursor = (string?)null, hasMore = false });
             }
             targetChannelId = channelsResult.Value[0].Id;
         }
 
-        var result = await messageService.GetHistoryAsync(
+        var result = await messageQueries.GetHistoryAsync(
             serverId,
             targetChannelId.Value,
-            null,
+            cursor,
             limit,
             cancellationToken);
 
@@ -127,7 +104,7 @@ public class ChatController(
             return BadRequest(result.Errors);
         }
 
-        var messages = result.Value.Select(m => new
+        var messages = result.Value.Items.Select(m => new
         {
             m.Id,
             m.ServerId,
@@ -138,7 +115,12 @@ public class ChatController(
             m.Revision
         });
 
-        return Ok(messages);
+        return Ok(new
+        {
+            items = messages,
+            nextCursor = result.Value.NextCursor,
+            hasMore = result.Value.HasMore
+        });
     }
 
     [HttpGet("servers/{serverId:guid}/channels")]
@@ -146,7 +128,7 @@ public class ChatController(
         Guid serverId,
         CancellationToken cancellationToken)
     {
-        var result = await channelService.GetAsync(serverId, cancellationToken);
+        var result = await channelQueries.GetByServerIdAsync(serverId, cancellationToken);
         if (result.IsFailed)
         {
             return BadRequest(result.Errors);
@@ -166,7 +148,7 @@ public class ChatController(
         var channelId = request.ChannelId;
         if (!channelId.HasValue || channelId.Value == Guid.Empty)
         {
-            var channelsResult = await channelService.GetAsync(serverId, cancellationToken);
+            var channelsResult = await channelQueries.GetByServerIdAsync(serverId, cancellationToken);
             if (channelsResult.IsFailed || channelsResult.Value.Count == 0)
             {
                 return BadRequest("No channels found for server.");
@@ -175,7 +157,7 @@ public class ChatController(
             channelId = channelsResult.Value[0].Id;
         }
 
-        var result = await messageService.SendAsync(
+        var result = await messageCommands.SendAsync(
             serverId,
             channelId.Value,
             request.Body,
@@ -208,7 +190,7 @@ public class ChatController(
     {
         await EnsureUserAsync(cancellationToken);
 
-        var result = await messageService.SendAsync(
+        var result = await messageCommands.SendAsync(
             serverId,
             channelId,
             request.Body,

@@ -21,16 +21,18 @@ flowchart LR
 
 | Событие | worker | realtime |
 |---|---|---|
+| `ServerCreated` | да | — |
+| `ChannelCreated` | да | да |
+| `InviteCreated` | да | — |
+| `MemberJoined` | да | да |
+| `MemberLeft` | да | да |
 | `MessageCreated` | да | да |
 | `MessageEdited` | да | да |
 | `MessageDeleted` | да | да |
-| `MemberJoined` | нет | да |
-| `MemberLeft` | нет | да |
-| `ChannelCreated` | нет | да |
 
 | Очередь | Что читает |
 |---|---|
-| `shubcord-worker` | события сообщений |
+| `shubcord-worker` | все события |
 | `shubcord-realtime` | все события |
 
 У stage и prod свои RabbitMQ, поэтому префикс окружения в именах очередей не нужен.

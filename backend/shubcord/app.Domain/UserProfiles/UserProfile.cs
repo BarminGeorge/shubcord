@@ -12,7 +12,7 @@ public sealed class UserProfile : Entity
 
     public string Subject { get; private init; }
 
-    public string DisplayName { get; private init; }
+    public string DisplayName { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private init; }
 
@@ -27,7 +27,9 @@ public sealed class UserProfile : Entity
 
     public static UserProfile Create(Guid id, string issuer, string subject, string? displayName, DateTimeOffset now)
     {
-        var name = string.IsNullOrWhiteSpace(displayName) ? DefaultDisplayName : displayName;
+        var name = string.IsNullOrWhiteSpace(displayName) ? DefaultDisplayName : displayName.Trim();
         return new UserProfile(id, issuer, subject, name, now);
     }
+
+    public void UpdateDisplayName(string displayName) => DisplayName = displayName;
 }

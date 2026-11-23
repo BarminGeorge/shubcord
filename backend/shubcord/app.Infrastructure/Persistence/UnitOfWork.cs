@@ -1,33 +1,48 @@
-using app.Application.Abstractions.Repositories;
+using app.Application.Abstractions.Repositories.Write;
+using app.Application.Errors;
 using app.Domain.Common;
-using app.Infrastructure.Messaging;
-using MassTransit;
+using FluentResults;
 using Microsoft.EntityFrameworkCore;
 
 namespace app.Infrastructure.Persistence;
 
-internal sealed class UnitOfWork(AppDbContext dbContext, IPublishEndpoint publishEndpoint) : IUnitOfWork
+internal sealed class UnitOfWork(AppDbContext dbContext, DomainEventPublisher domainEventPublisher) : IUnitOfWork
 {
-    public async Task SaveChangesAsync(CancellationToken cancellationToken)
+    public async Task<Result> SaveChangesAsync(CancellationToken ct)
     {
-        var entities = dbContext.ChangeTracker.Entries()
+        var entities = dbContext.ChangeTracker.Entries<Entity>()
             .Select(entry => entry.Entity)
-            .OfType<Entity>()
+            .Where(entity => entity.DomainEvents.Count > 0)
             .Distinct()
             .ToArray();
 
-        var domainEvents = entities
-            .SelectMany(entity => entity.DomainEvents)
-            .ToArray();
+        await domainEventPublisher.PublishAsync(entities, ct);
 
-        foreach (var domainEvent in domainEvents)
+        try
         {
-            var message = DomainEventMapper.Map(domainEvent);
-            await publishEndpoint.Publish(message, message.GetType(), cancellationToken);
+            await dbContext.SaveChangesAsync(ct);
+            return Result.Ok();
         }
+        catch (Exception exception)
+        {
+            dbContext.ChangeTracker.Clear();
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+            // Ожидаемые конфликты БД возвращаем Result'ом; неожиданные исключения
+            // обрабатывает middleware в WebAPI.
+            var error = PersistenceExceptionTranslator.Translate(exception);
+            if (error is null)
+                throw;
 
+            return Result.Fail(error);
+        }
+        finally
+        {
+            ClearDomainEvents(entities);
+        }
+    }
+
+    private static void ClearDomainEvents(IEnumerable<Entity> entities)
+    {
         foreach (var entity in entities)
             entity.ClearDomainEvents();
     }

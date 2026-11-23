@@ -4,11 +4,11 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace app.Infrastructure.Persistence.ReadModels;
 
 internal sealed class ChannelMessageCounterConfiguration
-    : IEntityTypeConfiguration<ChannelMessageCounter>
+    : IReadModelEntityConfiguration, IEntityTypeConfiguration<ChannelMessageCounter>
 {
     public void Configure(EntityTypeBuilder<ChannelMessageCounter> builder)
     {
-        builder.ToTable("channel_message_counter", "read_model");
+        builder.ToTable("channel_message_counter", ReadModelDbContext.SchemaName);
 
         builder.HasKey(counter => counter.ChannelId);
         builder.Property(counter => counter.ChannelId)

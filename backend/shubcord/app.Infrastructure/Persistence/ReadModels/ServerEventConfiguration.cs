@@ -3,11 +3,12 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace app.Infrastructure.Persistence.ReadModels;
 
-internal sealed class ServerEventConfiguration : IEntityTypeConfiguration<ServerEvent>
+internal sealed class ServerEventConfiguration
+    : IReadModelEntityConfiguration, IEntityTypeConfiguration<ServerEvent>
 {
     public void Configure(EntityTypeBuilder<ServerEvent> builder)
     {
-        builder.ToTable("server_event", "read_model");
+        builder.ToTable("server_event", ReadModelDbContext.SchemaName);
 
         builder.HasKey(serverEvent => serverEvent.EventId);
         builder.Property(serverEvent => serverEvent.EventId)
@@ -18,18 +19,25 @@ internal sealed class ServerEventConfiguration : IEntityTypeConfiguration<Server
             .HasColumnName("server_id");
 
         builder.Property(serverEvent => serverEvent.OccurredAt)
-            .HasColumnName("occurred_at")
-            .HasColumnType("timestamptz");
+            .HasColumnName("occurred_at");
 
         builder.Property(serverEvent => serverEvent.Type)
             .HasColumnName("type")
-            .HasColumnType("read_model.server_event_type");
+            .HasColumnType($"{ReadModelDbContext.SchemaName}.{ReadModelDbContext.ServerEventTypeEnumName}");
 
         builder.Property(serverEvent => serverEvent.ActorId)
             .HasColumnName("actor_id");
 
+        builder.Property(serverEvent => serverEvent.ActorDisplayName)
+            .HasColumnName("actor_display_name")
+            .HasMaxLength(64);
+
         builder.Property(serverEvent => serverEvent.ChannelId)
             .HasColumnName("channel_id");
+
+        builder.Property(serverEvent => serverEvent.ChannelName)
+            .HasColumnName("channel_name")
+            .HasMaxLength(100);
 
         builder.Property(serverEvent => serverEvent.Payload)
             .HasColumnName("payload")
