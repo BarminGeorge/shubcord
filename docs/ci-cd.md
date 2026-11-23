@@ -37,8 +37,8 @@ flowchart LR
 
 ## CI
 
-[CI](../.github/workflows/ci.yml) запускается на каждый PR в `dev` и `main` и на
-push в эти ветки. В PR проверка запускается, только если PR меняет её папку:
+[CI](../.github/workflows/ci.yml) запускается на каждый PR, в том числе в чужую
+фичевую ветку, и на push в `dev` и `main`. В PR проверка запускается, только если PR меняет её папку:
 `Backend checks` и `Docker app` для `backend/`, `Frontend checks` и `Docker web`
 для `frontend/`, `Workflow checks` для `.github/`, `Chart checks` для `deploy/`. Изменение `ci.yml` запускает
 все. На push в `dev` и `main` запускаются все проверки.
