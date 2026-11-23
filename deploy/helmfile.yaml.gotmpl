@@ -11,6 +11,10 @@ repositories:
     url: https://victoriametrics.github.io/helm-charts
   - name: vector
     url: https://helm.vector.dev
+  - name: prometheus-community
+    url: https://prometheus-community.github.io/helm-charts
+  - name: grafana-community
+    url: https://grafana-community.github.io/helm-charts
   - name: zitadel
     url: https://charts.zitadel.com
 
@@ -50,6 +54,46 @@ releases:
       - logging/victoria-logs
     values:
       - cluster/vector-values.yaml
+
+  - name: victoria-metrics
+    namespace: monitoring
+    chart: vm/victoria-metrics-single
+    version: 0.51.0
+    labels:
+      tier: cluster
+    values:
+      - cluster/victoria-metrics-values.yaml
+
+  - name: kube-state-metrics
+    namespace: monitoring
+    chart: prometheus-community/kube-state-metrics
+    version: 9.0.1
+    labels:
+      tier: cluster
+    values:
+      - cluster/kube-state-metrics-values.yaml
+
+  - name: victoria-traces
+    namespace: monitoring
+    chart: vm/victoria-traces-single
+    version: 0.1.13
+    labels:
+      tier: cluster
+    values:
+      - cluster/victoria-traces-values.yaml
+
+  - name: grafana
+    namespace: monitoring
+    chart: grafana-community/grafana
+    version: 14.4.1
+    labels:
+      tier: cluster
+    needs:
+      - monitoring/victoria-metrics
+      - monitoring/victoria-traces
+    values:
+      - cluster/grafana-values.yaml
+      - cluster/grafana-dashboards.yaml.gotmpl
 
   - name: infra
     namespace: shubcord-{{ .Environment.Name }}

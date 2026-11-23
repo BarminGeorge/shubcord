@@ -95,4 +95,89 @@ spec:
         resources:
           requests:
             storage: {{ $.Values.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-exporter
+  labels:
+    app.kubernetes.io/name: {{ $name }}-exporter
+    app.kubernetes.io/part-of: shubcord
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "9187"
+spec:
+  selector:
+    app.kubernetes.io/name: {{ $name }}-exporter
+  ports:
+    - name: metrics
+      port: 9187
+      targetPort: metrics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-exporter
+  labels:
+    app.kubernetes.io/name: {{ $name }}-exporter
+    app.kubernetes.io/part-of: shubcord
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $name }}-exporter
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres-exporter
+          image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1
+          ports:
+            - name: metrics
+              containerPort: 9187
+          env:
+            - name: DATA_SOURCE_URI
+              value: {{ $name }}:5432/{{ $db.name }}?sslmode=disable
+            - name: DATA_SOURCE_USER
+              value: {{ $db.user }}
+            - name: DATA_SOURCE_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $name }}
+                  key: password
+          readinessProbe:
+            httpGet:
+              path: /
+              port: metrics
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: metrics
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+              ephemeral-storage: 32Mi
+            limits:
+              memory: 64Mi
+              ephemeral-storage: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
 {{- end }}

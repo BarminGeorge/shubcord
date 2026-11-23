@@ -7,7 +7,7 @@ LOCAL_URL = http://stage.shubcord.localhost:8000
 
 include deploy/scripts/windows-bash.sh
 
-.PHONY: up cluster deploy open logs idp down destroy sync-env compose compose-up compose-down compose-logs docker-build local local-images local-deploy open-bg check-docker
+.PHONY: up cluster deploy open logs grafana traces traces-check metrics idp down destroy sync-env compose compose-up compose-down compose-logs docker-build local local-images local-deploy open-bg check-docker
 
 # Docker Compose (single command local cluster)
 compose: compose-up
@@ -75,6 +75,21 @@ open:
 logs:
 	@echo "http://localhost:9428/select/vmui"
 	kubectl -n logging port-forward svc/victoria-logs 9428:9428
+
+grafana:
+	@echo "http://localhost:3000  (admin / kubectl -n monitoring get secret grafana -o jsonpath='{.data.admin-password}' | base64 -d)"
+	kubectl -n monitoring port-forward svc/grafana 3000:80
+
+traces:
+	@echo "http://localhost:10428/select/vmui  (основной просмотр: make grafana, Explore, источник VictoriaTraces)"
+	kubectl -n monitoring port-forward svc/victoria-traces 10428:10428
+
+traces-check:
+	deploy/scripts/traces-check.sh $(ENV)
+
+metrics:
+	@echo "http://localhost:8428/vmui"
+	kubectl -n monitoring port-forward svc/victoria-metrics-victoria-metrics-single-server 8428:8428
 
 idp:
 	@echo "ZITADEL console: http://$(IDP_HOST):8000/ui/console"

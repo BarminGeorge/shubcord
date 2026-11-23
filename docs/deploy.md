@@ -13,15 +13,11 @@ flowchart LR
   end
 
   subgraph env[ns shubcord-stage / shubcord-prod]
-    gw --> route[HTTPRoute shubcord]
-    gw --> iroute[HTTPRoute idp-zitadel]
-    gw --> lroute[HTTPRoute idp-zitadel-login]
-
-    route -->|/api| sapp[Service app]
-    route -->|/hub| srt[Service realtime]
-    route -->|/| sweb[Service web]
-    iroute -->|auth.* /| szt[Service idp-zitadel]
-    lroute -->|auth.* /ui/v2/login| slt[Service idp-zitadel-login]
+    gw --> rapp[HTTPRoute app] -->|/api| sapp[Service app]
+    gw --> rrt[HTTPRoute realtime] -->|/hub| srt[Service realtime]
+    gw --> rweb[HTTPRoute web] -->|/| sweb[Service web]
+    gw --> iroute[HTTPRoute idp-zitadel] -->|auth.* /| szt[Service idp-zitadel]
+    gw --> lroute[HTTPRoute idp-zitadel-login] -->|auth.* /ui/v2/login| slt[Service idp-zitadel-login]
     szt -->|Actions V2| sactions[Service idp-actions]
 
     sapp --> dapp[Deployment app]
@@ -48,10 +44,10 @@ flowchart LR
 |---|---|
 | ConfigMap `auth` | app, realtime |
 | ConfigMap `web-config` | web (`/config.js`) |
-| Secret `postgres` | postgres, app, worker, migrate |
+| Secret `postgres` | postgres, app, worker, migrate, postgres-exporter |
 | Secret `rabbitmq` | rabbitmq, app, worker, realtime |
 | Secret `internal-api` | app, realtime |
-| Secret `idp-postgres` | idp (ZITADEL) |
+| Secret `idp-postgres` | idp (ZITADEL), idp-postgres-exporter |
 | Secret `zitadel` | idp: masterkey шифрования, пароль админа `admin@zitadel.<ExternalDomain>` |
 | Secret `ghcr` | все наши поды (скачать образ) |
 
@@ -191,6 +187,8 @@ make local             # то же плюс локальные образы app/
 make open              # localhost:8000, держит терминал
 make idp               # консоль ZITADEL: localhost:8000/ui/console
 make logs              # UI логов localhost:9428/select/vmui
+make traces            # UI трассировок localhost:10428/select/vmui
+make traces-check      # тестовые трассы из stage, падает, если не дошли
 make down              # остановить кластер: данные, секреты и кэш образов сохраняются
 make destroy           # удалить кластер вместе с секретами и данными
 curl stage.shubcord.localhost:8000/api/test

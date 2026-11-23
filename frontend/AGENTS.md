@@ -34,7 +34,6 @@
 - Проверки кода: `pnpm lint` и `pnpm build` (включает `tsc -b`).
 - Тесты: `pnpm exec vitest run`; отдельный файл —
   `pnpm exec vitest run src/<путь>.test.tsx`. `pnpm test` запускает watch-режим.
-  Конфигурация использует jsdom и `src/**/*.{test,spec}.{ts,tsx}`;
-  тестовых файлов пока нет. Не скрывай их отсутствие через `--passWithNoTests`.
+  Vitest ищет тесты по `src/**/*.{test,spec}.{ts,tsx}` и запускает их в jsdom.
 - Для проверки форматирования конкретных файлов используй
   `pnpm exec prettier --check <пути>`; `pnpm format` перезаписывает весь проект.
