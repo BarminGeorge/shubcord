@@ -7,6 +7,9 @@ docker-compose.override.yml
 
 tmp/
 
+# Generated documentation site (build output and local dependencies)
+docs/site/
+
 *node_modules/
 # macOS
 .DS_Store

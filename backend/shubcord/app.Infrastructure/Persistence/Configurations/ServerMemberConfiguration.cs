@@ -5,9 +5,9 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace app.Infrastructure.Persistence.Configurations;
 
-internal sealed class ServerMemberConfiguration : IEntityTypeConfiguration<ServerMember>
+internal sealed class ServerMemberConfiguration : AppEntityConfiguration<ServerMember>
 {
-    public void Configure(EntityTypeBuilder<ServerMember> builder)
+    protected override void ConfigureEntity(EntityTypeBuilder<ServerMember> builder)
     {
         builder.ToTable("server_member");
 
@@ -20,10 +20,7 @@ internal sealed class ServerMemberConfiguration : IEntityTypeConfiguration<Serve
             .HasColumnName("user_id");
 
         builder.Property(member => member.JoinedAt)
-            .HasColumnName("joined_at")
-            .HasColumnType("timestamptz");
-
-        builder.Ignore(member => member.DomainEvents);
+            .HasColumnName("joined_at");
 
         builder.HasOne<Server>()
             .WithMany()

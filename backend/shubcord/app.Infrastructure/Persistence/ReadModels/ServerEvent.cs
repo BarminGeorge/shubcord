@@ -14,7 +14,11 @@ internal sealed class ServerEvent
 
     public Guid ActorId { get; set; }
 
+    public string? ActorDisplayName { get; set; }
+
     public Guid? ChannelId { get; set; }
+
+    public string? ChannelName { get; set; }
 
     public string Payload { get; set; } = string.Empty;
 }

@@ -8,5 +8,4 @@ public sealed record ChannelCreated(
     Guid ChannelId,
     Guid ServerId,
     string Name,
-    Guid CreatedBy,
     DateTimeOffset CreatedAt) : IntegrationEvent(EventId, EventVersion, OccurredAt, ActorId);

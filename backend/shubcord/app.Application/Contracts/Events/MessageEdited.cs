@@ -8,9 +8,7 @@ public sealed record MessageEdited(
     Guid MessageId,
     Guid ServerId,
     Guid ChannelId,
-    Guid AuthorId,
     string Body,
     DateTimeOffset CreatedAt,
     DateTimeOffset EditedAt,
-    DateTimeOffset? DeletedAt,
     int Revision) : IntegrationEvent(EventId, EventVersion, OccurredAt, ActorId);

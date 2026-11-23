@@ -7,7 +7,6 @@ public sealed record InviteCreated(
     Guid ActorId,
     Guid InviteId,
     Guid ServerId,
-    Guid CreatedBy,
     string Code,
     DateTimeOffset CreatedAt,
     DateTimeOffset ExpiresAt) : IntegrationEvent(EventId, EventVersion, OccurredAt, ActorId);

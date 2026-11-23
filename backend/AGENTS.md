@@ -31,4 +31,7 @@
 - Запуск API: `dotnet run --project app.Host/app.Host.csproj`.
   Health endpoint — `/api/health`, Swagger включён в Development;
   адреса запуска смотри в `app.Host/Properties/launchSettings.json`.
-- Для запуска тестов solution используй `dotnet test shubcord.sln`.
+- Тестовые проекты: `app.Application.Tests` (unit) и `app.Infrastructure.Tests`
+  (интеграционные, Testcontainers Postgres; нужен Docker). Запускай затронутые
+  через `dotnet test <путь-к-тестовому.csproj>`.
+  Успешный `dotnet test` без найденных тестов не подтверждает проверку поведения.

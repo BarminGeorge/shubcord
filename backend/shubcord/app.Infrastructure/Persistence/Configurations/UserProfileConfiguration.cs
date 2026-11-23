@@ -4,9 +4,9 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace app.Infrastructure.Persistence.Configurations;
 
-internal sealed class UserProfileConfiguration : IEntityTypeConfiguration<UserProfile>
+internal sealed class UserProfileConfiguration : AppEntityConfiguration<UserProfile>
 {
-    public void Configure(EntityTypeBuilder<UserProfile> builder)
+    protected override void ConfigureEntity(EntityTypeBuilder<UserProfile> builder)
     {
         builder.ToTable("user_profile");
 
@@ -31,13 +31,10 @@ internal sealed class UserProfileConfiguration : IEntityTypeConfiguration<UserPr
             .IsRequired();
 
         builder.Property(profile => profile.CreatedAt)
-            .HasColumnName("created_at")
-            .HasColumnType("timestamptz");
-
-        builder.Ignore(profile => profile.DomainEvents);
+            .HasColumnName("created_at");
 
         builder.HasIndex(profile => new { profile.Issuer, profile.Subject })
             .IsUnique()
-            .HasDatabaseName("ux_user_profile_issuer_subject");
+            .HasDatabaseName(PersistenceExceptionTranslator.UserProfileIssuerSubjectConstraint);
     }
 }

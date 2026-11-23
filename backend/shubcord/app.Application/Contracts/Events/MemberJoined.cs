@@ -6,6 +6,5 @@ public sealed record MemberJoined(
     DateTimeOffset OccurredAt,
     Guid ActorId,
     Guid ServerId,
-    Guid UserId,
     string? InviteCode,
     DateTimeOffset JoinedAt) : IntegrationEvent(EventId, EventVersion, OccurredAt, ActorId);

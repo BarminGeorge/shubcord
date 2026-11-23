@@ -24,12 +24,7 @@ public sealed class Channel : Entity
         CreatedAt = createdAt;
     }
 
-    public static Channel Create(
-        Guid id,
-        Guid serverId,
-        string name,
-        Guid createdBy,
-        DateTimeOffset now)
+    public static Channel Create(Guid id, Guid serverId, string name, Guid createdBy, DateTimeOffset now)
     {
         var channel = new Channel(id, serverId, name, createdBy, now);
         channel.Raise(new ChannelCreated(id, serverId, name, createdBy, now));
