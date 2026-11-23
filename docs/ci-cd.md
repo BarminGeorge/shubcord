@@ -40,7 +40,7 @@ flowchart LR
 [CI](../.github/workflows/ci.yml) запускается на каждый PR в `dev` и `main` и на
 push в эти ветки. В PR проверка запускается, только если PR меняет её папку:
 `Backend checks` и `Docker app` для `backend/`, `Frontend checks` и `Docker web`
-для `frontend/`, `Workflow checks` для `.github/`. Изменение `ci.yml` запускает
+для `frontend/`, `Workflow checks` для `.github/`, `Chart checks` для `deploy/`. Изменение `ci.yml` запускает
 все. На push в `dev` и `main` запускаются все проверки.
 `required-ok` собирает итог: пропущенная проверка считается успешной.
 Новый push в PR отменяет незаконченный прогон этого PR.
@@ -54,6 +54,7 @@ Actions закреплены по SHA коммита, рядом указана 
 | `Backend checks` | В `backend/shubcord` под SDK .NET 8 выполнить `dotnet restore shubcord.sln`, `dotnet build shubcord.sln --no-restore`, `dotnet test shubcord.sln --no-build --no-restore` и `dotnet format shubcord.sln --verify-no-changes --no-restore`. Ошибки форматирования исправляет `dotnet format shubcord.sln`. Покрытие тестами CI выводит в Summary прогона, порога нет. |
 | `Frontend checks` | В `frontend/shubcord` под Node.js 22 и pnpm из `packageManager` в `package.json` выполнить `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm exec vitest run` и `pnpm build`, который включает проверку типов. |
 | `Docker app`, `Docker web` | Из корня репозитория выполнить `docker build -f backend/shubcord/Dockerfile .` или `docker build -f frontend/shubcord/Dockerfile .`. Образ не публикуется. Слои кешируются в кеше GitHub Actions. |
+| `Chart checks` | Из корня репозитория выполнить `helm lint deploy/charts/<app или infra> -f deploy/values/<env>.yaml --strict` для обоих чартов и окружений. Затем отрендерить релизы `helmfile -f deploy/helmfile.yaml.gotmpl -e <env> template --skip-tests` и проверить результат `kubeconform -strict` по схемам Kubernetes 1.37 (версия `stable` в minikube) и каталогу CRD datreeio. |
 | `Workflow checks` | Из корня репозитория выполнить `actionlint` (ошибки синтаксиса и выражений) и `zizmor .github` (небезопасные настройки workflow). |
 
 После первого успешного запуска администратор может сделать `required-ok`
