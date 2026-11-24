@@ -7,8 +7,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.8" />
     <PackageReference Include="MassTransit.RabbitMQ" Version="8.5.12" />
-    <PackageReference Include="Serilog.AspNetCore" Version="8.0.3" />
-    <PackageReference Include="Serilog.Formatting.Compact" Version="3.0.0" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.15.3" />
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.15.2" />
     <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.15.1" />
@@ -18,5 +16,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="realtime.Host.Tests" />
     <ProjectReference Include="../shubcord.Contracts/shubcord.Contracts.csproj" />
+    <ProjectReference Include="../shubcord.Logging/shubcord.Logging.csproj" />
   </ItemGroup>
 </Project>

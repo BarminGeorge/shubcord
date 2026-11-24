@@ -19,6 +19,7 @@ internal sealed class ReadModelMigrationHostedService(
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             await scope.ServiceProvider.MigrateDatabasesAsync(ct);
+            logger.LogInformation("Database migrations applied on startup.");
         }
         catch (Exception exception)
         {

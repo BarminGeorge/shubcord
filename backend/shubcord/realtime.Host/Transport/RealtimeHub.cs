@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging;
 using realtime.Host.Application;
 using realtime.Host.Health;
 using realtime.Host.Integrations;
@@ -12,13 +13,38 @@ internal sealed class RealtimeHub(
     MembershipChecks checks,
     RealtimeSender sender,
     RealtimeHealth health,
-    TimeProvider clock) : Hub
+    TimeProvider clock,
+    ILogger<RealtimeHub> logger) : Hub
 {
     private Guid UserId => Guid.Parse(Context.UserIdentifier!);
 
-    public override Task OnConnectedAsync() => checks.ConnectAsync(UserId, Context.ConnectionId, Context.ConnectionAborted);
+    public override async Task OnConnectedAsync()
+    {
+        try
+        {
+            await checks.ConnectAsync(UserId, Context.ConnectionId, Context.ConnectionAborted);
+            logger.LogInformation(
+                "Realtime connection {ConnectionId} opened for user {UserId}.", Context.ConnectionId, UserId);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception,
+                "Realtime connection {ConnectionId} failed for user {UserId}.", Context.ConnectionId, UserId);
+            throw;
+        }
+    }
 
-    public override Task OnDisconnectedAsync(Exception? exception) => checks.DisconnectAsync(UserId, Context.ConnectionId);
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        await checks.DisconnectAsync(UserId, Context.ConnectionId);
+        if (exception is null)
+            logger.LogInformation(
+                "Realtime connection {ConnectionId} closed for user {UserId}.", Context.ConnectionId, UserId);
+        else
+            logger.LogWarning(exception,
+                "Realtime connection {ConnectionId} closed for user {UserId} with an error.",
+                Context.ConnectionId, UserId);
+    }
 
     public Task<PresenceSnapshot> SubscribeServer(Guid serverId)
     {
