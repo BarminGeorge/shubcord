@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+using app.Infrastructure.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -18,11 +18,7 @@ internal sealed class ReadModelMigrationHostedService(
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            var appDbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await appDbContext.Database.MigrateAsync(ct);
-
-            var readModelDbContext = scope.ServiceProvider.GetRequiredService<ReadModelDbContext>();
-            await readModelDbContext.Database.MigrateAsync(ct);
+            await scope.ServiceProvider.MigrateDatabasesAsync(ct);
         }
         catch (Exception exception)
         {

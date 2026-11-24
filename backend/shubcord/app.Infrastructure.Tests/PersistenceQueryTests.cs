@@ -7,6 +7,7 @@ using app.Domain.Invites;
 using app.Domain.Messages;
 using app.Domain.Servers;
 using app.Domain.UserProfiles;
+using app.Infrastructure.Messaging;
 using app.Infrastructure.Persistence;
 using app.Infrastructure.Persistence.ReadModels;
 using app.Infrastructure.Persistence.Repositories.Read;
@@ -444,7 +445,7 @@ public class PersistenceQueryTests
     {
         await using var dbContext = CreateContext();
         var publishEndpoint = A.Fake<IPublishEndpoint>();
-        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint));
+        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint, new IntegrationEventEnricher(dbContext)));
         var newServerId = Guid.NewGuid();
         var newChannelId = Guid.NewGuid();
         var newOwnerId = Guid.NewGuid();
@@ -476,7 +477,7 @@ public class PersistenceQueryTests
     {
         await using var dbContext = CreateContext();
         var publishEndpoint = A.Fake<IPublishEndpoint>();
-        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint));
+        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint, new IntegrationEventEnricher(dbContext)));
         var issuer = $"issuer-{Guid.NewGuid()}";
         var subject = $"subject-{Guid.NewGuid()}";
 
@@ -501,7 +502,7 @@ public class PersistenceQueryTests
     {
         await using var dbContext = CreateContext();
         var publishEndpoint = A.Fake<IPublishEndpoint>();
-        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint));
+        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint, new IntegrationEventEnricher(dbContext)));
 
         var first = Invite.Create(Guid.NewGuid(), serverId, ownerId, "DUPCODE123", now);
         dbContext.Invites.Add(first);
@@ -522,7 +523,7 @@ public class PersistenceQueryTests
     {
         await using var dbContext = CreateContext();
         var publishEndpoint = A.Fake<IPublishEndpoint>();
-        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint));
+        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint, new IntegrationEventEnricher(dbContext)));
         var invalidChannel = Channel.Create(Guid.NewGuid(), Guid.NewGuid(), "orphan", ownerId, now);
 
         dbContext.Channels.Add(invalidChannel);
@@ -592,7 +593,7 @@ public class PersistenceQueryTests
     {
         await using var dbContext = CreateContext();
         var publishEndpoint = A.Fake<IPublishEndpoint>();
-        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint));
+        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint, new IntegrationEventEnricher(dbContext)));
         var repository = new MessageRepository(dbContext);
 
         var access = await repository.GetForModificationAsync(

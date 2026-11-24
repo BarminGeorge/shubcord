@@ -1,5 +1,6 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Commands;
+using app.Application.Errors;
 using FluentResults;
 
 namespace app.Application.Services;
@@ -13,11 +14,13 @@ public sealed class CurrentUserProfile(ICurrentUser currentUser, IUserProfileCom
         if (userId is not null)
             return Result.Ok(userId.Value);
 
-        var subject = currentUser.IsAuthenticated
-            ? currentUser.Subject
-            : currentUser.UserId.ToString();
+        if (!currentUser.IsAuthenticated ||
+            string.IsNullOrEmpty(currentUser.Issuer) ||
+            string.IsNullOrEmpty(currentUser.Subject))
+            return Result.Fail<Guid>(ApplicationErrors.AuthenticationRequired);
 
-        var profile = await commands.GetOrCreateAsync(currentUser.Issuer, subject, null, ct);
+        var profile = await commands.GetOrCreateAsync(
+            currentUser.Issuer, currentUser.Subject, currentUser.DisplayName, ct);
 
         if (profile.IsFailed)
             return Result.Fail<Guid>(profile.Errors);

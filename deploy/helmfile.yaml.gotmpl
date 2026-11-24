@@ -128,6 +128,14 @@ releases:
     setString:
       - name: image.tag
         value: {{ env "IMAGE_TAG" | quote }}
+      {{- range $service := list "app" "worker" "realtime" "web" }}
+      {{- with env (printf "LOCAL_%s_IMAGE" (upper $service)) }}
+      - name: services.{{ $service }}.image
+        value: {{ . | quote }}
+      - name: services.{{ $service }}.imagePullPolicy
+        value: Never
+      {{- end }}
+      {{- end }}
       - name: auth.audience
         value: {{ env "IDP_AUDIENCE" | quote }}
       - name: auth.clientId

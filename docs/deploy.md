@@ -27,8 +27,8 @@ flowchart LR
     dworker[Deployment worker]
     jinit[Jobs init/setup]
 
-    dapp & dworker & job[Job migrate] --> spg[Service postgres]
-    dapp & dworker & drt --> smq[Service rabbitmq]
+    dapp & dworker & job[Job migrate] & jw[Job migrate-worker] --> spg[Service postgres]
+    dapp & dworker & drt & jw --> smq[Service rabbitmq]
     drt -->|internal API| sapp
     szt & dlt[Deployment idp-zitadel-login] & jinit --> sidppg[Service idp-postgres]
 
@@ -44,8 +44,8 @@ flowchart LR
 |---|---|
 | ConfigMap `auth` | app, realtime |
 | ConfigMap `web-config` | web (`/config.js`) |
-| Secret `postgres` | postgres, app, worker, migrate, postgres-exporter |
-| Secret `rabbitmq` | rabbitmq, app, worker, realtime |
+| Secret `postgres` | postgres, app, worker, migrate, migrate-worker, postgres-exporter |
+| Secret `rabbitmq` | rabbitmq, app, worker, realtime, migrate-worker |
 | Secret `internal-api` | app, realtime |
 | Secret `idp-postgres` | idp (ZITADEL), idp-postgres-exporter |
 | Secret `zitadel` | idp: masterkey шифрования, пароль админа `admin@zitadel.<ExternalDomain>` |
@@ -79,8 +79,10 @@ Gateway принимает маршруты только из namespace с ме�
 flowchart LR
   infra[релиз infra<br/>БД, очередь, сеть<br/>--wait<br/>needs: infra] --> idp[релиз idp<br/>официальный чарт zitadel<br/>init/setup джобы]
   idp --> migrate[hook pre-upgrade<br/>Job migrate]
-  migrate -->|успех| app[релиз app<br/>сервисы, маршруты]
+  migrate -->|успех| migrateWorker[hook pre-upgrade<br/>Job migrate-worker]
+  migrateWorker -->|успех| app[релиз app<br/>сервисы, маршруты]
   migrate -->|ошибка| stop([релиз failed,<br/>сервисы не тронуты])
+  migrateWorker -->|ошибка| stop
 ```
 
 Сервисы описаны одним шаблоном `charts/app/templates/services.yaml`, отличия в `services` в `charts/app/values.yaml`. Новый сервис добавляется записью там. Значения релиза idp: общие в `deploy/zitadel/values.yaml`, окружение в `deploy/values/<env>.yaml` (`zitadel.configmapConfig.ExternalDomain`). Версия чарта pinned в `helmfile.yaml.gotmpl`.
@@ -136,7 +138,7 @@ flowchart LR
 | env | `ConnectionStrings__Postgres`, `RabbitMq__Host/Username/Password`, `Auth__Authority/Audience/MetadataAddress/RequireHttpsMetadata`, `InternalApi__Key`, `InternalApi__AppUrl` (realtime) |
 | очереди | `shubcord-worker`, `shubcord-realtime`, без окружения в имени: у каждого окружения свой RabbitMQ |
 | пути | API `/api`, SignalR `/hub`, внутренний API не под `/api`: наружу не маршрутизируется |
-| миграции | `/app/efbundle` в образе `app` |
+| миграции | Job `migrate` запускает образ `app` с `--apply-migrations`, Job `migrate-worker` — миграции проекций worker |
 | фронт | конфиг из `/config.js`, nginx пишет pid и temp только в `/tmp` (как nginx-unprivileged) |
 
 На Zitadel контракт не распространяется: его ставит официальный чарт, вход — `admin@zitadel.<ExternalDomain>`, Routes `auth.*` создаёт релиз idp.
@@ -145,7 +147,7 @@ flowchart LR
 
 ## Локальный запуск
 
-### Docker Compose для `preview-1`
+### Docker Compose для `preview-2`
 
 Заполните один `deploy/.env` по шаблону `deploy/.env.example`. Для входа через
 GitHub нужны значения `GITHUB_IDP_CLIENT_ID_STAGE` и `GITHUB_IDP_CLIENT_SECRET_STAGE`.
@@ -153,6 +155,8 @@ Callback GitHub OAuth App — `http://auth.stage.shubcord.localhost:8000/idps/ca
 Для `ZITADEL_MASTERKEY` используйте `openssl rand -hex 16`, для
 `ZITADEL_DB_PASSWORD` — `openssl rand -hex 16`, для `ZITADEL_ADMIN_PASSWORD` —
 случайный пароль с верхним и нижним регистром, цифрой и спецсимволом.
+Для `INTERNAL_API_KEY` используйте `openssl rand -hex 32`. Compose передаёт
+одинаковый ключ в `app` и `realtime`.
 
 ```bash
 docker compose --env-file deploy/.env up --build -d --wait
@@ -161,7 +165,8 @@ docker compose --env-file deploy/.env up --build -d --wait
 Эту же команду запускает `make compose`. Откройте [Shubcord](http://localhost:8080).
 Compose настраивает ZITADEL Login V2, получает публичные настройки SPA из ZITADEL
 и отдаёт их через `/config.js`. Значения `VITE_APP_AUTH_*` из старого локального
-файла для Compose не нужны. Запросы `/api` идут через тот же адрес, что и SPA.
+файла для Compose не нужны. REST `/api`, выдача ticket `/hub/ticket` и WebSocket
+`/hub` доступны на том же адресе, что и SPA.
 Compose запускает `idp-actions` для заполнения профиля GitHub. Обработчик
 доступен ZITADEL по внутренней сети Compose.
 
@@ -194,12 +199,13 @@ make destroy           # удалить кластер вместе с секр�
 curl stage.shubcord.localhost:8000/api/test
 ```
 
-`make local` — одна команда для запуска приложения в minikube: собирает
-`shubcord-app:latest` и `shubcord-web:latest`, загружает их в кластер,
-выкатывает stage, применяет миграции при старте `app` (окружение
-`Development`) и поднимает port-forward в фоне. Приложение открывается на
-`http://stage.shubcord.localhost:8000`; `worker` и `realtime` остаются
-заглушками, как и при `make up`.
+`make local` собирает и загружает в minikube образы App, Worker, Realtime и Web.
+Helm сначала применяет миграции App. Затем Job Worker объявляет топологию
+RabbitMQ и применяет миграции проекций. После этого Helm запускает сервисы,
+включая одну реплику `realtime`.
+Приложение открывается на `http://stage.shubcord.localhost:8000`.
+При отсутствии настроенного GitHub IdP доступен вход с учётной записью
+локального Zitadel.
 
 `make deploy` перевыкатывает после правок чартов, `make deploy ENV=prod` выкатывает prod. Посмотреть, что изменится в кластере, без выкатки: `helmfile -f deploy/helmfile.yaml.gotmpl -e stage -l tier=app diff`.
 

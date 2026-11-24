@@ -11,6 +11,7 @@ function RightSidebar(): ReactElement | null {
   const users = useChatStore((state) => state.users);
   const typers = useChatStore((state) => state.typers);
   const offline = useChatStore((state) => state.offline);
+  const onlineIds = useChatStore((state) => state.onlineIds);
   const openJournal = useChatStore((state) => state.openJournal);
 
   const server = servers.find((s) => s.id === curServerId);
@@ -48,8 +49,12 @@ function RightSidebar(): ReactElement | null {
                     <b style={{ color: color ?? undefined }}>{name}</b>
                   )}
                   {isTyping && <small className="t">печатает…</small>}
-                  {!isTyping && isOwner && <small>владелец</small>}
-                  {!isTyping && !isOwner && isMe && <small>это вы</small>}
+                  {!isTyping && (
+                    <small>
+                      {onlineIds.includes(id) ? 'онлайн' : 'офлайн'}
+                      {isOwner ? ' · владелец' : isMe ? ' · это вы' : ''}
+                    </small>
+                  )}
                 </div>
               </div>
             );

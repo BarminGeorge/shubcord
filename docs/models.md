@@ -147,6 +147,16 @@ sequenceDiagram
 Тексты сообщений в журнал не попадают. Полный список полей событий —
 [messaging/api.md](messaging/api.md).
 
+Worker получает имена и данные канала по контрактам `shubcord.Contracts`.
+
+| Событие | Опциональные поля для проекций |
+|---|---|
+| Все восемь | `actorDisplayName` |
+| `ServerCreated` | `defaultChannelId`, `channelName` |
+| `MemberJoined` | `serverName`, `userDisplayName` |
+| `MemberLeft` | `userDisplayName` |
+| `MessageCreated`, `MessageEdited`, `MessageDeleted` | `authorDisplayName`, `channelName` |
+
 ## Правила для кода
 
 - Домен поднимает событие через `Entity.Raise` и не знает про БД, outbox и

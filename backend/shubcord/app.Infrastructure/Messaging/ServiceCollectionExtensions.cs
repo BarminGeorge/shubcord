@@ -1,3 +1,4 @@
+using app.Application.Contracts.Events;
 using app.Infrastructure.Persistence;
 using MassTransit;
 using Microsoft.Extensions.Configuration;
@@ -31,10 +32,33 @@ internal static class ServiceCollectionExtensions
                     host.Password(options.Password);
                 });
 
+                ConfigureMessageTopology(rabbitMq);
                 rabbitMq.ConfigureEndpoints(context);
             });
         });
 
+        services.AddHostedService<RabbitMqTopologyHostedService>();
+
         return services;
+    }
+
+    private static void ConfigureMessageTopology(IRabbitMqBusFactoryConfigurator rabbitMq)
+    {
+        rabbitMq.Message<ServerCreated>(message =>
+            message.SetEntityName(MessagingTopology.ServerCreatedExchange));
+        rabbitMq.Message<ChannelCreated>(message =>
+            message.SetEntityName(MessagingTopology.ChannelCreatedExchange));
+        rabbitMq.Message<InviteCreated>(message =>
+            message.SetEntityName(MessagingTopology.InviteCreatedExchange));
+        rabbitMq.Message<MemberJoined>(message =>
+            message.SetEntityName(MessagingTopology.MemberJoinedExchange));
+        rabbitMq.Message<MemberLeft>(message =>
+            message.SetEntityName(MessagingTopology.MemberLeftExchange));
+        rabbitMq.Message<MessageCreated>(message =>
+            message.SetEntityName(MessagingTopology.MessageCreatedExchange));
+        rabbitMq.Message<MessageEdited>(message =>
+            message.SetEntityName(MessagingTopology.MessageEditedExchange));
+        rabbitMq.Message<MessageDeleted>(message =>
+            message.SetEntityName(MessagingTopology.MessageDeletedExchange));
     }
 }

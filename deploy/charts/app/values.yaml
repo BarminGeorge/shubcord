@@ -41,6 +41,7 @@ services:
     service: true
     auth: true
     tracing: true
+    metrics: true
     strategy: Recreate
     env: [aspnet, rabbitmq, appUrl, internalApi]
   web:

@@ -33,11 +33,32 @@ flowchart LR
 | Очередь | Что читает |
 |---|---|
 | `shubcord-worker` | все события |
-| `shubcord-realtime` | все события |
+| `shubcord-realtime` | события, отмеченные для realtime в таблице выше |
 
 У stage и prod свои RabbitMQ, поэтому префикс окружения в именах очередей не нужен.
 
 Очереди durable (переживают рестарт брокера), сообщения persistent (сохраняются на диск). `worker` можно масштабировать, `realtime` — нет.
+
+## Имена exchange
+
+App и Worker берут имена exchange из `MessagingTopology` в проекте
+`shubcord.Contracts`. При выкате Job `migrate-worker` объявляет очередь
+`shubcord-worker` и привязки ко всем восьми событиям до обновления сервисов.
+App при старте также объявляет очереди Worker и Realtime с их привязками.
+RabbitMQ сохраняет опубликованные события, пока потребители запускаются.
+
+| Событие | Exchange |
+|---|---|
+| `ServerCreated` | `shubcord.events.server-created` |
+| `ChannelCreated` | `shubcord.events.channel-created` |
+| `InviteCreated` | `shubcord.events.invite-created` |
+| `MemberJoined` | `shubcord.events.member-joined` |
+| `MemberLeft` | `shubcord.events.member-left` |
+| `MessageCreated` | `shubcord.events.message-created` |
+| `MessageEdited` | `shubcord.events.message-edited` |
+| `MessageDeleted` | `shubcord.events.message-deleted` |
+
+Все exchange — fanout и durable.
 
 ## Outbox
 
@@ -79,27 +100,32 @@ sequenceDiagram
 
 ## События
 
-У всех есть `eventId`, `eventVersion`, `occurredAt`, `actorId`.
+Транспортные типы находятся в проекте `shubcord.Contracts`. Пространство
+имён `app.Application.Contracts.Events` сохраняет прежние идентификаторы
+MassTransit. У всех событий есть `eventId`, `eventVersion`, `occurredAt`,
+`actorId` и опциональное поле `actorDisplayName`.
 
 | Событие | Поля |
 |---|---|
-| `MessageCreated` | `messageId`, `serverId`, `channelId`, `authorId`, `body`, `createdAt`, `editedAt`, `deletedAt`, `revision` |
-| `MessageEdited` | то же, с новым текстом и `revision` |
-| `MessageDeleted` | то же, `body: null`, `deletedAt`, новая `revision` |
-| `MemberJoined` | `serverId`, `userId`, `inviteCode`, `joinedAt` |
-| `MemberLeft` | `serverId`, `userId` |
-| `ChannelCreated` | `channelId`, `serverId`, `name`, `createdBy`, `createdAt` |
+| `ServerCreated` | `serverId`, `name`, `createdAt`, опциональные `defaultChannelId`, `channelName` |
+| `ChannelCreated` | `channelId`, `serverId`, `name`, `createdAt` |
+| `InviteCreated` | `inviteId`, `serverId`, `code`, `createdAt`, `expiresAt` |
+| `MemberJoined` | `serverId`, `inviteCode`, `joinedAt`, опциональные `serverName`, `userDisplayName` |
+| `MemberLeft` | `serverId`, опциональное `userDisplayName` |
+| `MessageCreated` | `messageId`, `serverId`, `channelId`, `authorId`, `body`, `createdAt`, `editedAt`, `deletedAt`, `revision`, опциональные `authorDisplayName`, `channelName` |
+| `MessageEdited` | `messageId`, `serverId`, `channelId`, `body`, `createdAt`, `editedAt`, `revision`, опциональные `authorDisplayName`, `channelName` |
+| `MessageDeleted` | `messageId`, `serverId`, `channelId`, `createdAt`, `editedAt`, `deletedAt`, `revision`, опциональные `authorDisplayName`, `channelName` |
 
 `inviteCode` равен `null`, если членство создано без приглашения: так появляется
 владелец при создании сервера. Для входа по приглашению передаётся код, который
 использовал пользователь.
 
-`revision` — номер версии сообщения; растёт при изменении и удалении.
-`MessageEdited` и `MessageDeleted` содержат полное состояние по той же схеме,
-не только номер revision. Все поля бизнес-событий передаются через SignalR, но браузер по ним
-перечитывает данные через REST, а не меняет показанный список напрямую.
-У событий без revision `occurredAt` не становится версией: членства и каналы
-перечитываются через app. Подробнее — [API realtime](../realtime/api.md).
+`revision` растёт при изменении и удалении сообщения. В событиях членства
+`actorId` идентифицирует участника, в событиях создания канала и приглашения —
+создателя. В `MessageEdited` и `MessageDeleted` `actorId` идентифицирует
+автора, а при удалении Worker сохраняет `body = null`. Отсутствие новых
+опциональных полей допустимо в ранее опубликованных событиях версии 1.
+Формат уведомлений для браузера описан в [API realtime](../realtime/api.md).
 
 ## Получатели
 

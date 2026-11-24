@@ -1,7 +1,5 @@
 export type ChatViewMode = 'chat' | 'journal';
 
-export type MessageStatus = 'sending' | 'queued' | 'failed' | 'sent';
-
 export type LogType = 'srv' | 'ch' | 'inv' | 'in' | 'out' | 'del' | 'ed';
 
 export interface Channel {
@@ -14,7 +12,6 @@ export interface Server {
   id: string;
   name: string;
   img: string | null;
-  code: string;
   owner: string;
   members: string[];
   open: boolean;
@@ -26,7 +23,7 @@ export interface ChatMessage {
   u: string;
   t: string;
   x: string;
-  st?: MessageStatus;
+  revision: number;
   del?: boolean;
   ed?: boolean;
   fresh?: boolean;
