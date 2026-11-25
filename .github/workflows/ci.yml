@@ -38,8 +38,10 @@ jobs:
               - *ci
               - *md
               - .dockerignore
-              - backend/shubcord/*
-              - backend/shubcord/app.*/**
+              - backend/shubcord/shubcord.sln
+              - backend/shubcord/.dockerignore
+              - backend/shubcord/app/**
+              - backend/shubcord/shared/**
             frontend:
               - *ci
               - *md
@@ -61,7 +63,7 @@ jobs:
           jq -nr --arg event "$EVENT" --argjson changes "$CHANGES" '
             def changed($filter): $event != "pull_request" or ($changes | index($filter) != null);
             [
-              {name: "app", dockerfile: "backend/shubcord/Dockerfile"}
+              {name: "app", dockerfile: "backend/shubcord/app/Dockerfile", context: "backend/shubcord"}
             ] as $services
             | ($services | map(select(changed(.name)))) as $picked
             | "services=\($picked | tojson)",
@@ -97,7 +99,7 @@ jobs:
           SERVICE: ${{ matrix.service.name }}
         run: |
           dotnet new sln -n "$SERVICE" -o "$RUNNER_TEMP/solution"
-          dotnet sln "$RUNNER_TEMP/solution/$SERVICE.sln" add "$SERVICE".*/*.csproj
+          dotnet sln "$RUNNER_TEMP/solution/$SERVICE.sln" add "$SERVICE"/*/*.csproj shared/*/*.csproj
           echo "SOLUTION=$RUNNER_TEMP/solution/$SERVICE.sln" >> "$GITHUB_ENV"
       - id: restore
         run: dotnet restore "$SOLUTION"
@@ -133,7 +135,7 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
+          context: ${{ matrix.service.context }}
           file: ${{ matrix.service.dockerfile }}
           push: false
           cache-from: type=gha,scope=${{ matrix.service.name }}

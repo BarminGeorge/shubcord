@@ -1,14 +1,14 @@
 x-app-image: &app-image
   image: shubcord-app:compose
   build:
-    context: .
-    dockerfile: backend/shubcord/Dockerfile
+    context: backend/shubcord
+    dockerfile: app/Dockerfile
 
 x-worker-image: &worker-image
   image: shubcord-worker:compose
   build:
-    context: .
-    dockerfile: backend/shubcord/worker.Host/Dockerfile
+    context: backend/shubcord
+    dockerfile: worker/Dockerfile
 
 x-worker-environment: &worker-environment
   ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=shubcord;Username=postgres;Password=postgres
@@ -244,7 +244,7 @@ services:
   realtime:
     build:
       context: backend/shubcord
-      dockerfile: realtime.Host/Dockerfile
+      dockerfile: realtime/Dockerfile
     environment:
       ASPNETCORE_HTTP_PORTS: 80
       RabbitMq__Host: rabbitmq

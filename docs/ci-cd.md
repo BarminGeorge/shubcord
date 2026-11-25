@@ -39,7 +39,7 @@ flowchart LR
 
 [CI](../.github/workflows/ci.yml) запускается на каждый PR, в том числе в чужую
 фичевую ветку, и на push в `dev` и `main`. В PR проверка запускается, только если PR меняет её папку:
-`Backend <сервис>` для `backend/shubcord/<сервис>.*/` и корня `backend/shubcord/`,
+`Backend <сервис>` для `backend/shubcord/<сервис>/**` и `backend/shubcord/shared/**`,
 `Frontend checks` для `frontend/`, `Workflow checks` для `.github/`, `Chart checks` для `deploy/`.
 Файлы `.md` проверки не запускают. Изменение `ci.yml` запускает все. На push в `dev` и `main`
 запускаются все проверки.
@@ -48,7 +48,8 @@ flowchart LR
 Новый push в PR отменяет незаконченный прогон этого PR.
 
 Новый .NET сервис добавляется в `ci.yml` двумя строками: фильтр с его папками в job `changes`
-и запись `{name, dockerfile}` в список сервисов. Его проекты должны называться `<сервис>.*`.
+и запись `{name, dockerfile, context}` в список сервисов. Его проекты должны
+называться `<сервис>.*` и лежать в папке `<сервис>/`.
 
 Actions закреплены по SHA коммита, рядом указана версия. Dependabot раз в
 месяц открывает в `dev` один PR с обновлениями всех actions. Версии младше
@@ -56,7 +57,7 @@ Actions закреплены по SHA коммита, рядом указана 
 
 | Проверка | Локальные команды |
 |---|---|
-| `Backend <сервис>` | В `backend/shubcord` под SDK .NET 8 собрать решение из проектов сервиса: `dotnet new sln -n app -o /tmp/ci` и `dotnet sln /tmp/ci/app.sln add app.*/*.csproj`. Для него выполнить `dotnet restore`, `dotnet build --no-restore`, `dotnet test --no-build --no-restore` и `dotnet format --verify-no-changes --no-restore`. Ошибки форматирования исправляет `dotnet format`. Покрытие тестами CI выводит в Summary прогона, порога нет. Уязвимые пакеты показывает `dotnet list package --vulnerable --include-transitive`: CI выводит предупреждение, проверка не падает. Затем из корня репозитория `docker build -f backend/shubcord/Dockerfile .`. |
+| `Backend <сервис>` | В `backend/shubcord` под SDK .NET 8 собрать решение из проектов сервиса: `dotnet new sln -n app -o /tmp/ci` и `dotnet sln /tmp/ci/app.sln add app/*/*.csproj shared/*/*.csproj`. Для него выполнить `dotnet restore`, `dotnet build --no-restore`, `dotnet test --no-build --no-restore` и `dotnet format --verify-no-changes --no-restore`. Ошибки форматирования исправляет `dotnet format`. Покрытие тестами CI выводит в Summary прогона, порога нет. Уязвимые пакеты показывает `dotnet list package --vulnerable --include-transitive`: CI выводит предупреждение, проверка не падает. Затем из корня репозитория `docker build -f backend/shubcord/app/Dockerfile backend/shubcord`. |
 | `Frontend checks` | В `frontend/shubcord` под Node.js 22 и pnpm из `packageManager` в `package.json` выполнить `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm exec vitest run` и `pnpm build`, который включает проверку типов. Затем из корня репозитория `docker build -f frontend/shubcord/Dockerfile .`. Уязвимости в зависимостях показывает `pnpm audit --prod`: CI выводит предупреждение, проверка не падает. |
 | `Chart checks` | Из корня репозитория выполнить `helm lint deploy/charts/<app или infra> -f deploy/values/<env>.yaml --strict` для обоих чартов и окружений. Затем отрендерить релизы `helmfile -f deploy/helmfile.yaml.gotmpl -e <env> template --skip-tests` и проверить результат `kubeconform -strict` по схемам Kubernetes 1.37 (версия `stable` в minikube) и каталогу CRD datreeio. |
 | `Workflow checks` | Из корня репозитория выполнить `actionlint` (ошибки синтаксиса и выражений) и `zizmor .github` (небезопасные настройки workflow). |

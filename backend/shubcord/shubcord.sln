@@ -1,36 +1,36 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.Host", "app.Host\app.Host.csproj", "{C237370A-3EA6-44F5-8E64-9AD63BD2FA51}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.Host", "app\app.Host\app.Host.csproj", "{C237370A-3EA6-44F5-8E64-9AD63BD2FA51}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.Domain", "app.Domain\app.Domain.csproj", "{D3E2B29D-0936-4E11-BCA2-57EFE9609E2F}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.Domain", "app\app.Domain\app.Domain.csproj", "{D3E2B29D-0936-4E11-BCA2-57EFE9609E2F}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.Infrastructure", "app.Infrastructure\app.Infrastructure.csproj", "{4DC100D0-6B42-43A0-B33A-4AC8BB31F601}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.Infrastructure", "app\app.Infrastructure\app.Infrastructure.csproj", "{4DC100D0-6B42-43A0-B33A-4AC8BB31F601}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.Application", "app.Application\app.Application.csproj", "{554A0884-5951-44DA-AC5D-F2F1A3B25312}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.Application", "app\app.Application\app.Application.csproj", "{554A0884-5951-44DA-AC5D-F2F1A3B25312}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.WebAPI", "app.WebAPI\app.WebAPI.csproj", "{50CA2E00-CB5B-48FD-BBB9-7162C2197C4A}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.WebAPI", "app\app.WebAPI\app.WebAPI.csproj", "{50CA2E00-CB5B-48FD-BBB9-7162C2197C4A}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.Application.Tests", "app.Application.Tests\app.Application.Tests.csproj", "{CCBEC39E-575B-438F-9DAF-5EDA5576C50A}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.Application.Tests", "app\app.Application.Tests\app.Application.Tests.csproj", "{CCBEC39E-575B-438F-9DAF-5EDA5576C50A}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.Infrastructure.Tests", "app.Infrastructure.Tests\app.Infrastructure.Tests.csproj", "{C533B571-674A-447D-8C93-53477A9D0797}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.Infrastructure.Tests", "app\app.Infrastructure.Tests\app.Infrastructure.Tests.csproj", "{C533B571-674A-447D-8C93-53477A9D0797}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "worker.Domain", "worker.Domain\worker.Domain.csproj", "{42E98B05-4C69-45F9-B3FA-15B536625CEE}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "worker.Domain", "worker\worker.Domain\worker.Domain.csproj", "{42E98B05-4C69-45F9-B3FA-15B536625CEE}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "worker.Application", "worker.Application\worker.Application.csproj", "{A75A37BA-343D-4F3D-9903-177BA28DA00B}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "worker.Application", "worker\worker.Application\worker.Application.csproj", "{A75A37BA-343D-4F3D-9903-177BA28DA00B}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "worker.Infrastructure", "worker.Infrastructure\worker.Infrastructure.csproj", "{D04DB3CA-0814-4515-96F6-13090D68504B}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "worker.Infrastructure", "worker\worker.Infrastructure\worker.Infrastructure.csproj", "{D04DB3CA-0814-4515-96F6-13090D68504B}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "worker.Host", "worker.Host\worker.Host.csproj", "{C627F0A1-A604-48AD-AF30-9E8C5064E478}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "worker.Host", "worker\worker.Host\worker.Host.csproj", "{C627F0A1-A604-48AD-AF30-9E8C5064E478}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "worker.Infrastructure.Tests", "worker.Infrastructure.Tests\worker.Infrastructure.Tests.csproj", "{050F4EFE-C500-42CA-83EB-83DF338F6FCF}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "worker.Infrastructure.Tests", "worker\worker.Infrastructure.Tests\worker.Infrastructure.Tests.csproj", "{050F4EFE-C500-42CA-83EB-83DF338F6FCF}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "shubcord.Contracts", "shubcord.Contracts\shubcord.Contracts.csproj", "{AB786106-68A6-4266-AB86-9AE6AEB00E6C}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "shubcord.Contracts", "shared\shubcord.Contracts\shubcord.Contracts.csproj", "{AB786106-68A6-4266-AB86-9AE6AEB00E6C}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.Host.Tests", "app.Host.Tests\app.Host.Tests.csproj", "{EACD4A5A-598D-46DE-B94F-82540B1A0420}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "app.Host.Tests", "app\app.Host.Tests\app.Host.Tests.csproj", "{EACD4A5A-598D-46DE-B94F-82540B1A0420}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "realtime.Host", "realtime.Host\realtime.Host.csproj", "{4BD53735-45A3-472C-82CF-FC4942F8CC7D}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "realtime.Host", "realtime\realtime.Host\realtime.Host.csproj", "{4BD53735-45A3-472C-82CF-FC4942F8CC7D}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "realtime.Host.Tests", "realtime.Host.Tests\realtime.Host.Tests.csproj", "{7CE06D08-7484-4778-99AB-96EAEFE139AC}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "realtime.Host.Tests", "realtime\realtime.Host.Tests\realtime.Host.Tests.csproj", "{7CE06D08-7484-4778-99AB-96EAEFE139AC}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

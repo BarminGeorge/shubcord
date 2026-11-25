@@ -25,9 +25,9 @@ compose-logs:
 	$(COMPOSE) logs -f
 
 docker-build:
-	docker build -t ghcr.io/barmingeorge/shubcord-app:latest -f backend/shubcord/Dockerfile .
-	docker build -t ghcr.io/barmingeorge/shubcord-worker:latest -f backend/shubcord/worker.Host/Dockerfile .
-	docker build -t ghcr.io/barmingeorge/shubcord-realtime:latest -f backend/shubcord/realtime.Host/Dockerfile backend/shubcord
+	docker build -t ghcr.io/barmingeorge/shubcord-app:latest -f backend/shubcord/app/Dockerfile backend/shubcord
+	docker build -t ghcr.io/barmingeorge/shubcord-worker:latest -f backend/shubcord/worker/Dockerfile backend/shubcord
+	docker build -t ghcr.io/barmingeorge/shubcord-realtime:latest -f backend/shubcord/realtime/Dockerfile backend/shubcord
 	docker build -t ghcr.io/barmingeorge/shubcord-web:latest -f frontend/shubcord/Dockerfile .
 
 # Minikube cluster
@@ -50,9 +50,9 @@ local: check-docker cluster local-images local-deploy open-bg
 	@echo "Shubcord: $(LOCAL_URL)"
 
 local-images:
-	docker build -t $(LOCAL_APP_IMAGE) -f backend/shubcord/Dockerfile .
-	docker build -t $(LOCAL_WORKER_IMAGE) -f backend/shubcord/worker.Host/Dockerfile .
-	docker build -t $(LOCAL_REALTIME_IMAGE) -f backend/shubcord/realtime.Host/Dockerfile backend/shubcord
+	docker build -t $(LOCAL_APP_IMAGE) -f backend/shubcord/app/Dockerfile backend/shubcord
+	docker build -t $(LOCAL_WORKER_IMAGE) -f backend/shubcord/worker/Dockerfile backend/shubcord
+	docker build -t $(LOCAL_REALTIME_IMAGE) -f backend/shubcord/realtime/Dockerfile backend/shubcord
 	docker build -t $(LOCAL_WEB_IMAGE) -f frontend/shubcord/Dockerfile .
 	minikube image load $(LOCAL_APP_IMAGE)
 	minikube image load $(LOCAL_WORKER_IMAGE)

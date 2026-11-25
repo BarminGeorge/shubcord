@@ -8,7 +8,7 @@
 
     <ItemGroup>
       <ProjectReference Include="..\app.Domain\app.Domain.csproj" />
-      <ProjectReference Include="../shubcord.Contracts/shubcord.Contracts.csproj" />
+      <ProjectReference Include="../../shared/shubcord.Contracts/shubcord.Contracts.csproj" />
     </ItemGroup>
 
     <ItemGroup>
