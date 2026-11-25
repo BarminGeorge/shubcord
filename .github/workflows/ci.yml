@@ -40,6 +40,17 @@ jobs:
               - .dockerignore
               - backend/shubcord/*
               - backend/shubcord/app.*/**
+            worker:
+              - *ci
+              - *md
+              - .dockerignore
+              - backend/shubcord/shubcord.sln
+              - backend/shubcord/shubcord.Contracts/**
+              - backend/shubcord/app.Application/**
+              - backend/shubcord/app.Domain/**
+              - backend/shubcord/app.Infrastructure/**
+              - backend/shubcord/worker.*/**
+              - deploy/charts/app/templates/migrate-worker.yaml
             frontend:
               - *ci
               - *md
@@ -61,7 +72,8 @@ jobs:
           jq -nr --arg event "$EVENT" --argjson changes "$CHANGES" '
             def changed($filter): $event != "pull_request" or ($changes | index($filter) != null);
             [
-              {name: "app", dockerfile: "backend/shubcord/Dockerfile"}
+              {name: "app", dockerfile: "backend/shubcord/Dockerfile"},
+              {name: "worker", dockerfile: "backend/shubcord/worker.Host/Dockerfile"}
             ] as $services
             | ($services | map(select(changed(.name)))) as $picked
             | "services=\($picked | tojson)",
@@ -97,7 +109,16 @@ jobs:
           SERVICE: ${{ matrix.service.name }}
         run: |
           dotnet new sln -n "$SERVICE" -o "$RUNNER_TEMP/solution"
-          dotnet sln "$RUNNER_TEMP/solution/$SERVICE.sln" add "$SERVICE".*/*.csproj
+          if [ "$SERVICE" = "worker" ]; then
+            dotnet sln "$RUNNER_TEMP/solution/$SERVICE.sln" add \
+              worker.*/*.csproj \
+              app.Application/*.csproj \
+              app.Domain/*.csproj \
+              app.Infrastructure/*.csproj \
+              shubcord.Contracts/*.csproj
+          else
+            dotnet sln "$RUNNER_TEMP/solution/$SERVICE.sln" add "$SERVICE".*/*.csproj
+          fi
           echo "SOLUTION=$RUNNER_TEMP/solution/$SERVICE.sln" >> "$GITHUB_ENV"
       - id: restore
         run: dotnet restore "$SOLUTION"

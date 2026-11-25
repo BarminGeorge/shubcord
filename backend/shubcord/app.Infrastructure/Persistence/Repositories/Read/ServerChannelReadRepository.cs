@@ -38,7 +38,7 @@ internal sealed class ServerChannelReadRepository(
         if (channels.Count == 0)
             return [];
 
-        var counters = await readModelDbContext.ChannelMessageCounters
+        var counters = await readModelDbContext.ServerChannels
             .AsNoTracking()
             .Where(c => serverIds.Contains(c.ServerId))
             .ToDictionaryAsync(c => c.ChannelId, ct);

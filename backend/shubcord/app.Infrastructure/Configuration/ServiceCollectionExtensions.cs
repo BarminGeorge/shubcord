@@ -21,11 +21,8 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    public static async Task MigrateDatabasesAsync(this IServiceProvider services, CancellationToken ct)
-    {
-        await services.GetRequiredService<AppDbContext>().Database.MigrateAsync(ct);
-        await services.GetRequiredService<ReadModelDbContext>().Database.MigrateAsync(ct);
-    }
+    public static Task MigrateDatabasesAsync(this IServiceProvider services, CancellationToken ct) =>
+        services.GetRequiredService<AppDbContext>().Database.MigrateAsync(ct);
 
     private static IServiceCollection AddPersistence(this IServiceCollection services, IConfiguration configuration)
     {
@@ -42,7 +39,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<DomainEventPublisher>();
         services.AddScoped<IntegrationEventEnricher>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
-        services.AddHostedService<ReadModelMigrationHostedService>();
+        services.AddHostedService<AppMigrationHostedService>();
 
         services.AddWriteRepositories();
         services.AddReadRepositories();

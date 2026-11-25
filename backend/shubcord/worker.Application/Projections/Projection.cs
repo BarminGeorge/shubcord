@@ -1,5 +1,4 @@
-using worker.Domain.Memberships;
-using worker.Domain.Messages;
+using worker.Application.State;
 
 namespace worker.Application.Projections;
 
@@ -43,6 +42,7 @@ public sealed record MessageProjection(
 
 public enum JournalEventType
 {
+    Unknown = 0,
     ServerCreated,
     ChannelCreated,
     InviteCreated,
