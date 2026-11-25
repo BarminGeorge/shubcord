@@ -40,6 +40,7 @@ jobs:
               - .dockerignore
               - backend/shubcord/*
               - backend/shubcord/app.*/**
+              - backend/shubcord/shubcord.Logging*/**
             frontend:
               - *ci
               - *md
@@ -97,7 +98,7 @@ jobs:
           SERVICE: ${{ matrix.service.name }}
         run: |
           dotnet new sln -n "$SERVICE" -o "$RUNNER_TEMP/solution"
-          dotnet sln "$RUNNER_TEMP/solution/$SERVICE.sln" add "$SERVICE".*/*.csproj
+          dotnet sln "$RUNNER_TEMP/solution/$SERVICE.sln" add "$SERVICE".*/*.csproj shubcord.Logging*/*.csproj
           echo "SOLUTION=$RUNNER_TEMP/solution/$SERVICE.sln" >> "$GITHUB_ENV"
       - id: restore
         run: dotnet restore "$SOLUTION"

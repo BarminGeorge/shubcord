@@ -9,7 +9,8 @@ namespace shubcord.Logging;
 
 public static class LoggingExtensions
 {
-    private static readonly string[] ExcludedPaths = ["/health", "/ready", "/api/health", "/metrics"];
+    private static readonly string[] ExcludedPaths =
+        ["/health", "/ready", "/api/health", "/metrics", "/internal/v1/ready"];
 
     public static WebApplicationBuilder AddShubcordLogging(this WebApplicationBuilder builder)
     {
@@ -17,6 +18,7 @@ public static class LoggingExtensions
             .MinimumLevel.Information()
             .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
             .MinimumLevel.Override("System.Net.Http.HttpClient", LogEventLevel.Warning)
+            .MinimumLevel.Override("Microsoft.EntityFrameworkCore.Database.Command", LogEventLevel.Warning)
             .ReadFrom.Configuration(builder.Configuration)
             .ReadFrom.Services(services)
             .Enrich.FromLogContext()
