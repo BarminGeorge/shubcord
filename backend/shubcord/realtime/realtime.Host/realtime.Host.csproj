@@ -17,6 +17,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="realtime.Host.Tests" />
-    <ProjectReference Include="../shubcord.Contracts/shubcord.Contracts.csproj" />
+    <ProjectReference Include="../../shared/shubcord.Contracts/shubcord.Contracts.csproj" />
   </ItemGroup>
 </Project>

@@ -40,7 +40,7 @@ ticket, следующий запрос получает `429`, поэтому �
 
 Для локальной проверки запусти app и сконфигурированный IdP. Запусти realtime
 из корня репозитория командой
-`dotnet run --project backend/shubcord/realtime.Host -- --urls http://localhost:5000`.
+`dotnet run --project backend/shubcord/realtime/realtime.Host -- --urls http://localhost:5000`.
 Настрой `Auth__Authority`, `Auth__Audience`, `InternalApi__AppUrl`,
 `InternalApi__Key` и `RabbitMq__Host` (`RabbitMq__Username`, `RabbitMq__Password`).
 Значение ключа должно совпадать с настройкой app. Без RabbitMQ сервис пишет

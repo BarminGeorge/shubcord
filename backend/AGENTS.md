@@ -7,6 +7,8 @@
 
 - Текущий target framework — `net8.0`; не меняй его и версии пакетов
   попутно с реализацией фичи.
+- Проекты сгруппированы по сервисам: `app/` (`app.*`), `worker/` (`worker.*`),
+  `realtime/` (`realtime.*`), общие контракты — `shared/shubcord.Contracts`.
 - `app.Host` — точка сборки приложения и регистрации зависимостей;
   HTTP-контроллеры и middleware относятся к `app.WebAPI`, сценарии —
   к `app.Application`, доменная логика — к `app.Domain`, внешние интеграции —
@@ -28,9 +30,9 @@
 - Восстановление и сборка: `dotnet restore shubcord.sln`, затем
   `dotnet build shubcord.sln --no-restore`.
 - Проверка форматирования: `dotnet format shubcord.sln --verify-no-changes`.
-- Запуск API: `dotnet run --project app.Host/app.Host.csproj`.
+- Запуск API: `dotnet run --project app/app.Host/app.Host.csproj`.
   Health endpoint — `/api/health`, Swagger включён в Development;
-  адреса запуска смотри в `app.Host/Properties/launchSettings.json`.
+  адреса запуска смотри в `app/app.Host/Properties/launchSettings.json`.
 - Тестовые проекты: `app.Application.Tests` (unit) и `app.Infrastructure.Tests`
   (интеграционные, Testcontainers Postgres; нужен Docker). Запускай затронутые
   через `dotnet test <путь-к-тестовому.csproj>`.
