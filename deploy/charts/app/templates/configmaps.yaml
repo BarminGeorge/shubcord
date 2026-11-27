@@ -1,4 +1,7 @@
 {{- $idpAuthority := printf "http://auth.%s:%v" .Values.domain .Values.idpPort }}
+{{- if .Values.publicHttps }}
+{{- $idpAuthority = printf "https://auth.%s" .Values.domain }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -9,7 +12,7 @@ data:
   Auth__Authority: {{ $idpAuthority | quote }}
   Auth__Audience: {{ .Values.auth.audience | quote }}
   Auth__MetadataAddress: {{ printf "%s/.well-known/openid-configuration" $idpAuthority | quote }}
-  Auth__RequireHttpsMetadata: "false"
+  Auth__RequireHttpsMetadata: {{ .Values.publicHttps | default false | quote }}
 ---
 apiVersion: v1
 kind: ConfigMap

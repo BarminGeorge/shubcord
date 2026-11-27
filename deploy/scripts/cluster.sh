@@ -15,13 +15,20 @@ if ! kubectl -n monitoring get secret grafana >/dev/null 2>&1; then
     --from-literal=admin-password="$(openssl rand -hex 16)"
 fi
 
-helmfile -f deploy/helmfile.yaml.gotmpl -l tier=cluster sync
+if [ -n "${STAGE_DOMAIN:-}" ]; then
+    kubectl -n traefik get secret shubcord-stage-tls >/dev/null
+fi
+
+helmfile -f deploy/helmfile.yaml.gotmpl -e stage -l tier=cluster sync
 
 . deploy/scripts/idp-lib.sh
 
 rules=()
 for file in deploy/values/*.yaml; do
     domain="$(sed -n 's/^domain: *//p' "$file" | tr -d '\r' | head -1)"
+    if [ "$file" = deploy/values/stage.yaml ] && [ -n "${STAGE_DOMAIN:-}" ]; then
+        domain="$STAGE_DOMAIN"
+    fi
     [ -n "$domain" ] && rules+=("    rewrite name auth.$domain traefik.traefik.svc.cluster.local")
 done
 

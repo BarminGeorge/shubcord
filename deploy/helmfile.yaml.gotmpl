@@ -22,6 +22,10 @@ helmDefaults:
   wait: true
   timeout: 300
 
+{{- $stageDomain := "" }}
+{{- if eq .Environment.Name "stage" }}
+{{- $stageDomain = env "STAGE_DOMAIN" }}
+{{- end }}
 releases:
   - name: traefik
     namespace: traefik
@@ -34,6 +38,20 @@ releases:
       tier: cluster
     values:
       - cluster/traefik-values.yaml
+      {{- if $stageDomain }}
+      - ports:
+          web:
+            expose:
+              default: false
+        gateway:
+          listeners:
+            web:
+              port: 8443
+              protocol: HTTPS
+              mode: Terminate
+              certificateRefs:
+                - name: shubcord-stage-tls
+      {{- end }}
 
   - name: victoria-logs
     namespace: logging
@@ -102,6 +120,9 @@ releases:
       tier: app
     values:
       - values/{{ .Environment.Name }}.yaml
+      {{- if $stageDomain }}
+      - publicHttps: true
+      {{- end }}
 
   - name: idp
     namespace: shubcord-{{ .Environment.Name }}
@@ -114,6 +135,19 @@ releases:
     values:
       - zitadel/values.yaml
       - values/{{ .Environment.Name }}.yaml
+      {{- if $stageDomain }}
+      - zitadel:
+          configmapConfig:
+            ExternalDomain: {{ printf "auth.%s" $stageDomain | quote }}
+            ExternalSecure: true
+            ExternalPort: 443
+        login:
+          customConfigmapConfig: |
+            ZITADEL_LOGINCLIENT_KEYFILE="/login-service-key/tls.key"
+            AUDIENCE="https://$ZITADEL_EXTERNALDOMAIN"
+            ZITADEL_API_URL="http://idp-zitadel:8080"
+            CUSTOM_REQUEST_HEADERS="Host:$ZITADEL_EXTERNALDOMAIN,X-Zitadel-Public-Host:$ZITADEL_EXTERNALDOMAIN,X-Forwarded-Proto:https"
+      {{- end }}
 
   - name: app
     namespace: shubcord-{{ .Environment.Name }}
@@ -125,6 +159,13 @@ releases:
       - shubcord-{{ .Environment.Name }}/idp
     values:
       - values/{{ .Environment.Name }}.yaml
+      {{- if $stageDomain }}
+      - domain: {{ $stageDomain | quote }}
+        publicHttps: true
+      {{- end }}
+      {{- if env "IMAGE_TAG" }}
+      - placeholders: false
+      {{- end }}
     setString:
       - name: image.tag
         value: {{ env "IMAGE_TAG" | quote }}

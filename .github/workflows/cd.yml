@@ -1,0 +1,122 @@
+name: CD
+
+on:
+  push:
+    tags: ['stage-*']
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.event.created
+    name: Publish ${{ matrix.service }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: app
+            context: .
+            dockerfile: backend/shubcord/Dockerfile
+          - service: worker
+            context: .
+            dockerfile: backend/shubcord/worker.Host/Dockerfile
+          - service: realtime
+            context: backend/shubcord
+            dockerfile: backend/shubcord/realtime.Host/Dockerfile
+          - service: web
+            context: .
+            dockerfile: frontend/shubcord/Dockerfile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Set image tags
+        id: image
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^stage-[a-zA-Z0-9_.-]+$ && ${#GITHUB_REF_NAME} -le 128 ]]
+          echo "repository=ghcr.io/${GITHUB_REPOSITORY,,}-$SERVICE" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: |
+            ${{ steps.image.outputs.repository }}:${{ steps.image.outputs.commit }}
+            ${{ steps.image.outputs.repository }}:${{ github.ref_name }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  deploy:
+    name: Deploy to stage
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: stage
+    concurrency:
+      group: deploy-stage
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    env:
+      HELM_VERSION: v4.3.1
+      HELM_SHA256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
+      HELMFILE_VERSION: 1.8.3
+      HELMFILE_SHA256: 7d79c6d2099a4819213873164eda23bdbd32f1404fec7a7104d934e5d102596f
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install Helm and Helmfile
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLo helm.tar.gz "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
+          curl -fsSLo helmfile.tar.gz "https://github.com/helmfile/helmfile/releases/download/v$HELMFILE_VERSION/helmfile_${HELMFILE_VERSION}_linux_amd64.tar.gz"
+          printf '%s  %s\n' "$HELM_SHA256" helm.tar.gz "$HELMFILE_SHA256" helmfile.tar.gz | sha256sum -c
+          sudo tar -xzf helm.tar.gz -C /usr/local/bin --strip-components=1 linux-amd64/helm
+          sudo tar -xzf helmfile.tar.gz -C /usr/local/bin helmfile
+      - name: Deploy the published commit
+        env:
+          STAGE_DOMAIN: ${{ vars.STAGE_DOMAIN }}
+          STAGE_KUBECONFIG: ${{ secrets.KUBECONFIG }}
+          GITHUB_IDP_CLIENT_ID_STAGE: ${{ secrets.GITHUB_IDP_CLIENT_ID_STAGE }}
+          GITHUB_IDP_CLIENT_SECRET_STAGE: ${{ secrets.GITHUB_IDP_CLIENT_SECRET_STAGE }}
+        run: |
+          : "${STAGE_KUBECONFIG:?Set the KUBECONFIG secret in the stage environment}"
+          : "${GITHUB_IDP_CLIENT_ID_STAGE:?Set the GitHub OAuth client ID in the stage environment}"
+          : "${GITHUB_IDP_CLIENT_SECRET_STAGE:?Set the GitHub OAuth client secret in the stage environment}"
+          if [[ ! "$STAGE_DOMAIN" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$ || "$STAGE_DOMAIN" == *.localhost ]]; then
+            echo "Set STAGE_DOMAIN in the stage environment to the public web hostname." >&2
+            exit 1
+          fi
+          umask 077
+          export KUBECONFIG
+          KUBECONFIG="$(mktemp "$RUNNER_TEMP/kubeconfig.XXXXXX")"
+          trap 'rm -f "$KUBECONFIG"' EXIT
+          printf '%s\n' "$STAGE_KUBECONFIG" > "$KUBECONFIG"
+          unset STAGE_KUBECONFIG
+
+          export IMAGE_TAG
+          IMAGE_TAG="$(git rev-parse HEAD)"
+          deploy/scripts/deploy.sh stage
+      - name: Check the public site and OIDC issuer
+        shell: bash
+        env:
+          STAGE_DOMAIN: ${{ vars.STAGE_DOMAIN }}
+        run: |
+          curl --fail --silent --show-error --retry 4 --max-time 15 "https://$STAGE_DOMAIN/" -o /dev/null
+          issuer="https://auth.$STAGE_DOMAIN"
+          curl --fail --silent --show-error --retry 4 --max-time 15 "$issuer/.well-known/openid-configuration" |
+            jq -e --arg issuer "$issuer" '.issuer == $issuer' >/dev/null

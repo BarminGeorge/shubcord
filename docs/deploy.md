@@ -219,3 +219,33 @@ RabbitMQ и применяет миграции проекций. После э�
 kubectl -n shubcord-stage create secret docker-registry ghcr \
   --docker-server=ghcr.io --docker-username=<github-user> --docker-password=<PAT с read:packages>
 ```
+
+
+## Публичный stage на K3s
+
+1. Подготовьте K3s на виртуальной машине с `--disable=traefik`. Оставьте включённым ServiceLB.
+   Направьте оба домена на публичный IP машины. Например, `stage.example.org` и
+   `auth.stage.example.org`. Откройте TCP 443 для браузеров. Обеспечьте GitHub Actions
+   доступ к API K3s по HTTPS.
+2. Подготовьте сертификат с полной цепочкой для обоих доменов. Настройте кластер
+   от имени администратора:
+
+   ```bash
+   kubectl create namespace traefik
+   kubectl -n traefik create secret tls shubcord-stage-tls --cert=fullchain.pem --key=privkey.pem
+   STAGE_DOMAIN=stage.example.org deploy/scripts/cluster.sh
+   deploy/scripts/secrets.sh stage
+   ```
+
+   Создайте Secret `ghcr` по инструкции выше. При обновлении сертификата обновите
+   `shubcord-stage-tls` в namespace `traefik`.
+3. В настройках GitHub OAuth App укажите callback `https://auth.stage.example.org/idps/callback`.
+   Подставьте свой домен входа.
+4. В GitHub Environment `stage` задайте переменную `STAGE_DOMAIN`. Укажите домен чата без схемы
+   и порта. Добавьте секреты `KUBECONFIG`, `GITHUB_IDP_CLIENT_ID_STAGE` и
+   `GITHUB_IDP_CLIENT_SECRET_STAGE`. Используйте kubeconfig с доступным адресом API,
+   встроенным CA и учётными данными. Для выкладки нужны права на ресурсы релизов в
+   `shubcord-stage`, включая чтение секретов и port-forward к ZITADEL.
+5. Отправьте тег `stage-*` на GitHub. После выкладки workflow проверит доступность чата
+   по HTTPS и адрес издателя OIDC. Для приёмки войдите через GitHub в браузере.
+   Отправьте сообщение и проверьте его появление во второй сессии.
