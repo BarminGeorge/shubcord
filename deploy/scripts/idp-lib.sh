@@ -19,10 +19,16 @@ idp_python() {
 idp_github_creds() {
     local suffix
     suffix="$(printf '%s' "${1:?usage: idp_github_creds <stage|prod>}" | tr '[:lower:]' '[:upper:]')"
-    IDP_GH_ID_VAR="GITHUB_IDP_CLIENT_ID_$suffix"
-    IDP_GH_SECRET_VAR="GITHUB_IDP_CLIENT_SECRET_$suffix"
+    IDP_GH_ID_VAR="IDP_GITHUB_CLIENT_ID_$suffix"
+    IDP_GH_SECRET_VAR="IDP_GITHUB_CLIENT_SECRET_$suffix"
     IDP_GH_CLIENT_ID="$(printenv "$IDP_GH_ID_VAR" 2>/dev/null | tr -d '\r' || true)"
     IDP_GH_CLIENT_SECRET="$(printenv "$IDP_GH_SECRET_VAR" 2>/dev/null | tr -d '\r' || true)"
+    if [ -z "$IDP_GH_CLIENT_ID" ] && [ -z "$IDP_GH_CLIENT_SECRET" ]; then
+        IDP_GH_ID_VAR="GITHUB_IDP_CLIENT_ID_$suffix"
+        IDP_GH_SECRET_VAR="GITHUB_IDP_CLIENT_SECRET_$suffix"
+        IDP_GH_CLIENT_ID="$(printenv "$IDP_GH_ID_VAR" 2>/dev/null | tr -d '\r' || true)"
+        IDP_GH_CLIENT_SECRET="$(printenv "$IDP_GH_SECRET_VAR" 2>/dev/null | tr -d '\r' || true)"
+    fi
 }
 
 idp_init() {

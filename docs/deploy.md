@@ -114,10 +114,10 @@ flowchart LR
 | Что | Локально | CI/CD |
 |---|---|---|
 | пароли БД, RabbitMQ, `InternalApi__Key`, masterkey и пароль админа ZITADEL | генерирует `secrets.sh` при первом запуске и хранит в кластере | те же скрипты; значения бэкапятся в менеджер секретов |
-| GitHub OAuth App (`GITHUB_IDP_CLIENT_ID_STAGE`/`..._SECRET_STAGE`, `..._PROD`) | `deploy/.env` (в `.gitignore`, шаблон — `deploy/.env.example`) | GitHub Environment secrets: в окружении stage — `..._STAGE`, в prod — `..._PROD` |
+| GitHub OAuth App (`GITHUB_IDP_CLIENT_ID_STAGE`/`..._SECRET_STAGE`, `..._PROD`) | `deploy/.env` (в `.gitignore`, шаблон — `deploy/.env.example`) | GitHub Environment secrets: в stage — `IDP_GITHUB_CLIENT_ID_STAGE`/`IDP_GITHUB_CLIENT_SECRET_STAGE`, в prod — `IDP_GITHUB_CLIENT_ID_PROD`/`IDP_GITHUB_CLIENT_SECRET_PROD` |
 | `ghcr` (приватные образы) | `kubectl create secret docker-registry` с PAT | `GITHUB_TOKEN` с `read:packages` |
 
-`deploy.sh` и `idp-github.sh` подхватывают `deploy/.env` автоматически; в CI файла нет — переменные приходят из secrets. Случайно сгенерированные пароли не перегенерируются: `secrets.sh` пропускает существующие Secret, а ZITADEL masterkey менять нельзя.
+`deploy.sh` и `idp-github.sh` подхватывают `deploy/.env` автоматически; в CI файла нет — секреты `IDP_GITHUB_*` приходят из GitHub Environment и передаются скриптам как переменные окружения. Случайно сгенерированные пароли не перегенерируются: `secrets.sh` пропускает существующие Secret, а ZITADEL masterkey менять нельзя.
 
 ## Окружения
 
@@ -242,8 +242,9 @@ kubectl -n shubcord-stage create secret docker-registry ghcr \
 3. В настройках GitHub OAuth App укажите callback `https://auth.stage.example.org/idps/callback`.
    Подставьте свой домен входа.
 4. В GitHub Environment `stage` задайте переменную `STAGE_DOMAIN`. Укажите домен чата без схемы
-   и порта. Добавьте секреты `KUBECONFIG`, `GITHUB_IDP_CLIENT_ID_STAGE` и
-   `GITHUB_IDP_CLIENT_SECRET_STAGE`. Используйте kubeconfig с доступным адресом API,
+   и порта. Добавьте секреты `KUBECONFIG`, `IDP_GITHUB_CLIENT_ID_STAGE` и
+   `IDP_GITHUB_CLIENT_SECRET_STAGE`. Префикс `IDP_` обязателен: GitHub не разрешает
+   имена секретов с `GITHUB_`. Используйте kubeconfig с доступным адресом API,
    встроенным CA и учётными данными. Для выкладки нужны права на ресурсы релизов в
    `shubcord-stage`, включая чтение секретов и port-forward к ZITADEL.
 5. Отправьте тег `stage-*` на GitHub. После выкладки workflow проверит доступность чата

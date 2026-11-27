@@ -91,12 +91,12 @@ jobs:
         env:
           STAGE_DOMAIN: ${{ vars.STAGE_DOMAIN }}
           STAGE_KUBECONFIG: ${{ secrets.KUBECONFIG }}
-          GITHUB_IDP_CLIENT_ID_STAGE: ${{ secrets.GITHUB_IDP_CLIENT_ID_STAGE }}
-          GITHUB_IDP_CLIENT_SECRET_STAGE: ${{ secrets.GITHUB_IDP_CLIENT_SECRET_STAGE }}
+          IDP_GITHUB_CLIENT_ID_STAGE: ${{ secrets.IDP_GITHUB_CLIENT_ID_STAGE }}
+          IDP_GITHUB_CLIENT_SECRET_STAGE: ${{ secrets.IDP_GITHUB_CLIENT_SECRET_STAGE }}
         run: |
           : "${STAGE_KUBECONFIG:?Set the KUBECONFIG secret in the stage environment}"
-          : "${GITHUB_IDP_CLIENT_ID_STAGE:?Set the GitHub OAuth client ID in the stage environment}"
-          : "${GITHUB_IDP_CLIENT_SECRET_STAGE:?Set the GitHub OAuth client secret in the stage environment}"
+          : "${IDP_GITHUB_CLIENT_ID_STAGE:?Set the IDP_GITHUB_CLIENT_ID_STAGE secret in the stage environment}"
+          : "${IDP_GITHUB_CLIENT_SECRET_STAGE:?Set the IDP_GITHUB_CLIENT_SECRET_STAGE secret in the stage environment}"
           if [[ ! "$STAGE_DOMAIN" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$ || "$STAGE_DOMAIN" == *.localhost ]]; then
             echo "Set STAGE_DOMAIN in the stage environment to the public web hostname." >&2
             exit 1
