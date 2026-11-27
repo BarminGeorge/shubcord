@@ -170,9 +170,12 @@ releases:
       - name: image.tag
         value: {{ env "IMAGE_TAG" | quote }}
       {{- range $service := list "app" "worker" "realtime" "web" }}
-      {{- with env (printf "LOCAL_%s_IMAGE" (upper $service)) }}
+      {{- if $image := env (printf "DEPLOY_%s_IMAGE" (upper $service)) }}
       - name: services.{{ $service }}.image
-        value: {{ . | quote }}
+        value: {{ $image | quote }}
+      {{- else if $image := env (printf "LOCAL_%s_IMAGE" (upper $service)) }}
+      - name: services.{{ $service }}.image
+        value: {{ $image | quote }}
       - name: services.{{ $service }}.imagePullPolicy
         value: Never
       {{- end }}

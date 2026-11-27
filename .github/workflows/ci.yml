@@ -245,13 +245,20 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           status=0
-          for env in stage prod; do
-            echo "::group::$env"
-            if helmfile -f deploy/helmfile.yaml.gotmpl -e "$env" template --skip-tests > "$RUNNER_TEMP/$env.yaml"; then
+          for scenario in stage prod public-stage; do
+            env="$scenario"
+            export STAGE_DOMAIN= IMAGE_TAG=
+            if [[ "$scenario" == public-stage ]]; then
+              env=stage
+              export STAGE_DOMAIN=stage.example.org
+              export IMAGE_TAG=0123456789abcdef0123456789abcdef01234567
+            fi
+            echo "::group::$scenario"
+            if helmfile -f deploy/helmfile.yaml.gotmpl -e "$env" template --skip-tests > "$RUNNER_TEMP/$scenario.yaml"; then
               kubeconform -strict -summary -kubernetes-version "$KUBERNETES_VERSION" \
                 -schema-location default \
                 -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/$CRDS_CATALOG_SHA/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
-                "$RUNNER_TEMP/$env.yaml" || status=1
+                "$RUNNER_TEMP/$scenario.yaml" || status=1
             else
               status=1
             fi

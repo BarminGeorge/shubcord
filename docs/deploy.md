@@ -223,10 +223,10 @@ kubectl -n shubcord-stage create secret docker-registry ghcr \
 
 ## Публичный stage на K3s
 
-1. Подготовьте K3s на виртуальной машине с `--disable=traefik`. Оставьте включённым ServiceLB.
-   Направьте оба домена на публичный IP машины. Например, `stage.example.org` и
-   `auth.stage.example.org`. Откройте TCP 443 для браузеров. Обеспечьте GitHub Actions
-   доступ к API K3s по HTTPS.
+1. Подготовьте отдельную stage-ВМ со статическим IP. Установите K3s с `--disable=traefik`
+   и оставьте включённым ServiceLB. Направьте оба домена на статический IP машины.
+   Например, `stage.example.org` и `auth.stage.example.org`. Откройте TCP 443 для
+   браузеров и TCP 22 для раннера GitHub Actions. Оставьте TCP 6443 закрытым извне.
 2. Подготовьте сертификат с полной цепочкой для обоих доменов. Настройте кластер
    от имени администратора:
 
@@ -241,12 +241,25 @@ kubectl -n shubcord-stage create secret docker-registry ghcr \
    `shubcord-stage-tls` в namespace `traefik`.
 3. В настройках GitHub OAuth App укажите callback `https://auth.stage.example.org/idps/callback`.
    Подставьте свой домен входа.
-4. В GitHub Environment `stage` задайте переменную `STAGE_DOMAIN`. Укажите домен чата без схемы
-   и порта. Добавьте секреты `KUBECONFIG`, `IDP_GITHUB_CLIENT_ID_STAGE` и
-   `IDP_GITHUB_CLIENT_SECRET_STAGE`. Префикс `IDP_` обязателен: GitHub не разрешает
-   имена секретов с `GITHUB_`. Используйте kubeconfig с доступным адресом API,
-   встроенным CA и учётными данными. Для выкладки нужны права на ресурсы релизов в
-   `shubcord-stage`, включая чтение секретов и port-forward к ZITADEL.
-5. Отправьте тег `stage-*` на GitHub. После выкладки workflow проверит доступность чата
-   по HTTPS и адрес издателя OIDC. Для приёмки войдите через GitHub в браузере.
-   Отправьте сообщение и проверьте его появление во второй сессии.
+4. На ВМ добавьте публичный ключ CI в `authorized_keys` пользователя `shubcord`.
+   Разрешите ему SSH-перенаправление на `127.0.0.1:6443` и чтение
+   `/etc/rancher/k3s/k3s.yaml` через `sudo -n cat`. Этот kubeconfig даёт права
+   администратора выделенного stage-кластера. Строку `known_hosts` составьте
+   из домена чата и публичного SSH-ключа сервера, сверенного через консоль ВМ.
+5. В GitHub Environment `stage` задайте переменные и секреты:
+
+   | Где | Имена и значения |
+   |---|---|
+   | Variables | `VM_ID` — ID stage-ВМ, `STAGE_DOMAIN` — домен чата, `SSH_KNOWN_HOSTS` — строка с проверенным ключом сервера |
+   | Secrets | `YC_SA_KEY` — JSON-ключ сервисного аккаунта с ролью `compute.operator` на этой ВМ, `SSH_PRIVATE_KEY` — приватный ключ CI |
+   | Secrets | `IDP_GITHUB_CLIENT_ID_STAGE` и `IDP_GITHUB_CLIENT_SECRET_STAGE` — ключи GitHub OAuth App |
+6. В GitHub Environment `stage` разрешите деплой только из ветки `dev`.
+   Для ручного запуска GitHub требует `.github/workflows/cd.yml` в ветке по умолчанию (`main`).
+7. Дождитесь успешного CI для последнего коммита в `dev`. Откройте **Actions → CD → Run workflow**,
+   выберите ветку `dev` и запустите workflow. Он запустит ВМ, подключится к K3s через
+   SSH-туннель и проверит HTTPS, `/api/health` и адрес издателя OIDC.
+8. Для приёмки войдите через GitHub и проверьте обмен сообщениями между двумя сессиями.
+   Workflow оставит ВМ включённой на 15 минут после проверок, затем остановит её.
+   GitHub Actions держит одну выкладку в ожидании. Если в этот момент запустить ещё
+   одну выкладку, она заменит ожидающую. При потере раннера проверьте статус ВМ
+   в консоли Яндекс Облака.
