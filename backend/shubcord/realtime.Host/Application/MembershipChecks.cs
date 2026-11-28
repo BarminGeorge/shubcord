@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
 using realtime.Host.Integrations;
 using realtime.Host.State;
 using realtime.Host.Transport;
@@ -10,7 +11,8 @@ internal sealed class MembershipChecks(
     AppUserDirectory directory,
     RealtimeSender sender,
     TimeProvider clock,
-    IHostApplicationLifetime lifetime)
+    IHostApplicationLifetime lifetime,
+    ILogger<MembershipChecks> logger)
 {
     private static readonly int[] Delays = [1, 2, 5, 10, 30];
     private readonly ConcurrentDictionary<(Guid UserId, Guid? ServerId), Retry> retries = new();
@@ -109,21 +111,33 @@ internal sealed class MembershipChecks(
         {
             // Any failure, including a cancelled caller, must leave a retry behind:
             // otherwise the pair stays paused for the user's other tabs.
-            ScheduleRetry(key, retry);
+            var delay = ScheduleRetry(key, retry);
             if (AppUserDirectory.IsUnavailable(exception, cancellationToken))
+            {
+                logger.LogDebug(exception,
+                    "Realtime membership check is unavailable for user {UserId} and server {ServerId}; retrying in {Delay}.",
+                    userId, serverId, delay);
                 return [];
+            }
+
+            logger.LogWarning(exception,
+                "Realtime membership check failed for user {UserId} and server {ServerId}.",
+                userId, serverId);
             throw;
         }
     }
 
-    private void ScheduleRetry((Guid UserId, Guid? ServerId) key, Retry? retry)
+    private TimeSpan ScheduleRetry((Guid UserId, Guid? ServerId) key, Retry? retry)
     {
         var delayIndex = Math.Min((retry?.DelayIndex ?? -1) + 1, Delays.Length - 1);
-        var due = clock.GetUtcNow().AddSeconds(Delays[delayIndex] * (0.9 + Random.Shared.NextDouble() * 0.2));
+        var delay = TimeSpan.FromSeconds(Delays[delayIndex] * (0.9 + Random.Shared.NextDouble() * 0.2));
+        var due = clock.GetUtcNow().Add(delay);
         if (retry is null)
             retries.TryAdd(key, new Retry(due, delayIndex));
         else
             retries[key] = new Retry(due, delayIndex);
+
+        return delay;
     }
 
     private sealed record Retry(DateTimeOffset Due, int DelayIndex);

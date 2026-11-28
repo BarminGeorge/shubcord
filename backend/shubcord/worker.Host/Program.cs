@@ -1,3 +1,4 @@
+using shubcord.Logging;
 using worker.Host.Configuration;
 using worker.Infrastructure;
 
@@ -23,10 +24,12 @@ public partial class Program
 
     internal static WebApplication Build(WebApplicationBuilder builder, bool deployTopologyOnly)
     {
+        builder.AddShubcordLogging();
         builder.Services.AddWorkerObservability(builder.Configuration);
         builder.Services.AddWorker(builder.Configuration, deployTopologyOnly);
 
         var app = builder.Build();
+        app.UseShubcordRequestLogging();
         app.UseWorkerHealthChecks();
         return app;
     }

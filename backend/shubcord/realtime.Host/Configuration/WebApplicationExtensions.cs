@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http.Connections;
 using realtime.Host.Transport;
-using Serilog;
+using shubcord.Logging;
 
 namespace realtime.Host.Configuration;
 
@@ -9,7 +9,7 @@ public static class WebApplicationExtensions
 {
     public static WebApplication UseRealtime(this WebApplication app)
     {
-        app.UseSerilogRequestLogging();
+        app.UseShubcordRequestLogging();
         app.UseWebSockets();
         app.Use(async (context, next) =>
         {
