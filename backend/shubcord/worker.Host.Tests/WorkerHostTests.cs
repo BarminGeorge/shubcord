@@ -56,6 +56,18 @@ public class WorkerHostTests
     }
 
     [Test]
+    public async Task Ready_ReturnsServiceUnavailableWhenDependencyIsDegraded()
+    {
+        await using var degradedFactory = new WorkerWebApplicationFactory(
+            postgres.GetConnectionString(), rabbitMq, degraded: true);
+
+        using var client = degradedFactory.CreateClient();
+        using var response = await client.GetAsync("/ready");
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+    }
+
+    [Test]
     public async Task Consumer_ProjectsEventPublishedToExchange()
     {
         using var client = factory.CreateClient();

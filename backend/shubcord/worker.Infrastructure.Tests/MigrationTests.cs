@@ -55,7 +55,14 @@ public class MigrationTests
         var connectionString = await PostgresDatabases.CreateAsync("worker_legacy");
         var configuration = TestConfiguration.Create(connectionString);
         await ApplyAppMigrationsAsync(configuration);
-        await PostgresDatabases.ExecuteAsync(connectionString, """
+
+        var server = Guid.NewGuid();
+        var channel = Guid.NewGuid();
+        var actor = Guid.NewGuid();
+        var journalEvent = Guid.NewGuid();
+        var occurredAt = new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero);
+
+        await PostgresDatabases.ExecuteAsync(connectionString, $"""
             CREATE SCHEMA read_model;
             CREATE TYPE read_model.server_event_type AS ENUM (
                 'unknown', 'server_created', 'channel_created', 'invite_created',
@@ -78,6 +85,12 @@ public class MigrationTests
                 channel_name varchar(100),
                 payload jsonb NOT NULL
             );
+            INSERT INTO read_model.channel_message_counter (channel_id, server_id, total_count, active_count)
+            VALUES ('{channel}', '{server}', 7, 5);
+            INSERT INTO read_model.server_event
+                (event_id, server_id, occurred_at, type, actor_id, actor_display_name, channel_id, channel_name, payload)
+            VALUES
+                ('{journalEvent}', '{server}', '{occurredAt:O}', 'channel_created', '{actor}', 'Actor', '{channel}', 'general', jsonb_build_object('name', 'general'));
             """);
 
         await using var worker = new ServiceCollection().AddWorker(configuration).BuildServiceProvider();
@@ -89,11 +102,35 @@ public class MigrationTests
         await AssertRelationKindAsync(dataSource, "channel_message_counter", 'v');
         await AssertRelationKindAsync(dataSource, "server_event", 'v');
 
+        var channelCounters = await ScalarAsync(
+            dataSource, "SELECT (total_count, active_count)::text FROM read_model.server_channel WHERE channel_id = @id;", channel);
+        var legacyChannelCounters = await ScalarAsync(
+            dataSource, "SELECT (total_count, active_count)::text FROM read_model.channel_message_counter WHERE channel_id = @id;", channel);
+        var journalType = await ScalarAsync(
+            dataSource, "SELECT type::text FROM read_model.server_journal_entry WHERE event_id = @id;", journalEvent);
+        var legacyJournalType = await ScalarAsync(
+            dataSource, "SELECT type::text FROM read_model.server_event WHERE event_id = @id;", journalEvent);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(channelCounters, Is.EqualTo("(7,5)"));
+            Assert.That(legacyChannelCounters, Is.EqualTo("(7,5)"));
+            Assert.That(journalType, Is.EqualTo("channel_created"));
+            Assert.That(legacyJournalType, Is.EqualTo("channel_created"));
+        });
+
         await using var history = dataSource.CreateCommand("""
             SELECT count(*) FROM read_model.__worker_migrations_history
             WHERE migration_id = '20261123000000_AddWorkerProjections';
             """);
         Assert.That(await history.ExecuteScalarAsync(), Is.EqualTo(1L));
+    }
+
+    private static async Task<object?> ScalarAsync(NpgsqlDataSource dataSource, string sql, Guid id)
+    {
+        await using var command = dataSource.CreateCommand(sql);
+        command.Parameters.AddWithValue("id", id);
+        return await command.ExecuteScalarAsync();
     }
 
     private static async Task ApplyAppMigrationsAsync(Microsoft.Extensions.Configuration.IConfiguration configuration)

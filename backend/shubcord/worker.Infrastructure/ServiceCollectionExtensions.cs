@@ -51,6 +51,7 @@ public static class ServiceCollectionExtensions
         this IServiceCollection services, IConfiguration configuration, bool deployTopologyOnly)
     {
         var rabbitMq = ReadRabbitMqSettings(configuration);
+        var delayedRedelivery = ReadDelayedRedeliveryEnabled(configuration);
 
         services.Configure<MassTransitHostOptions>(options => options.WaitUntilStarted = true);
         services.AddMassTransit(bus =>
@@ -69,6 +70,9 @@ public static class ServiceCollectionExtensions
                         host.Password(rabbitMq.Password);
                     });
 
+                if (delayedRedelivery)
+                    rabbitMqBus.UseDelayedMessageScheduler();
+
                 rabbitMqBus.ReceiveEndpoint(MessagingTopology.WorkerQueue, endpoint =>
                 {
                     endpoint.ConfigureConsumeTopology = false;
@@ -81,12 +85,20 @@ public static class ServiceCollectionExtensions
                         retry.Intervals(
                             TimeSpan.FromMilliseconds(200),
                             TimeSpan.FromSeconds(1),
-                            TimeSpan.FromSeconds(5),
-                            TimeSpan.FromSeconds(15),
-                            TimeSpan.FromSeconds(30),
-                            TimeSpan.FromMinutes(1),
-                            TimeSpan.FromMinutes(2));
+                            TimeSpan.FromSeconds(3),
+                            TimeSpan.FromSeconds(5));
                     });
+
+                    if (delayedRedelivery)
+                        endpoint.UseDelayedRedelivery(redelivery =>
+                        {
+                            redelivery.Ignore<NotSupportedException>();
+                            redelivery.Intervals(
+                                TimeSpan.FromSeconds(15),
+                                TimeSpan.FromSeconds(30),
+                                TimeSpan.FromMinutes(1),
+                                TimeSpan.FromMinutes(2));
+                        });
                     endpoint.ConfigureConsumer<ProjectionConsumer>(context);
                 });
             });
@@ -103,6 +115,9 @@ public static class ServiceCollectionExtensions
         configuration["RabbitMq:VirtualHost"] ?? "/",
         Required(configuration, "RabbitMq:Username"),
         Required(configuration, "RabbitMq:Password"));
+
+    private static bool ReadDelayedRedeliveryEnabled(IConfiguration configuration) =>
+        bool.TryParse(configuration["RabbitMq:DelayedRedelivery"], out var enabled) && enabled;
 
     private static ushort ReadPort(IConfiguration configuration)
     {
