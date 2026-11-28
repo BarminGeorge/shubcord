@@ -100,8 +100,7 @@ public sealed class BrokerDeliveryTests
         }
         Assert.That(app.TransientFailures, Is.Zero);
 
-        await ReadUntil(aliceSecond, frame => HasTarget(frame, "ServerAccessRevoked"), token);
-        await ReadUntil(aliceSecond, frame => HasTarget(frame, "ServerMembershipChanged"), token);
+        await ReadUntilAll(aliceSecond, token, "ServerAccessRevoked", "ServerMembershipChanged");
         var afterLeave = await Invoke(bobSocket, "GetPresence", args, token);
         Assert.That(afterLeave.GetProperty("result").GetProperty("onlineUserIds")
             .EnumerateArray().Select(id => id.GetGuid()), Is.EqualTo(new[] { bob }));
@@ -186,6 +185,21 @@ public sealed class BrokerDeliveryTests
                 using var document = JsonDocument.Parse(frame);
                 if (predicate(document.RootElement))
                     return document.RootElement.Clone();
+            }
+        }
+    }
+
+    private static async Task ReadUntilAll(WebSocket socket, CancellationToken token, params string[] targets)
+    {
+        var remaining = new HashSet<string>(targets, StringComparer.Ordinal);
+        while (remaining.Count > 0)
+        {
+            var text = await SubscriptionTests.ReceiveFrame(socket, token);
+            foreach (var frame in text.Split('\u001e', StringSplitOptions.RemoveEmptyEntries))
+            {
+                using var document = JsonDocument.Parse(frame);
+                if (document.RootElement.TryGetProperty("target", out var value) && value.GetString() is { } target)
+                    remaining.Remove(target);
             }
         }
     }

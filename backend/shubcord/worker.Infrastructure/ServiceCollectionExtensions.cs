@@ -3,6 +3,7 @@ using app.Application.Contracts.Events;
 using MassTransit;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using worker.Application.Projections;
 using worker.Infrastructure.Messaging;
@@ -17,6 +18,7 @@ public static class ServiceCollectionExtensions
     {
         var connectionString = configuration.GetConnectionString("Postgres")
             ?? throw new InvalidOperationException("Connection string 'Postgres' is not configured.");
+        services.AddLogging();
         services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
         services.AddSingleton<ReadModelMigrator>();
         services.AddScoped<IProjectionStore, PostgresProjectionStore>();

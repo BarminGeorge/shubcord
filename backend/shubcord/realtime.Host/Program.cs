@@ -1,4 +1,5 @@
 using realtime.Host.Configuration;
+using shubcord.Logging;
 
 namespace realtime.Host;
 
@@ -13,6 +14,7 @@ public partial class Program
 
     internal static WebApplication Build(WebApplicationBuilder builder)
     {
+        builder.AddShubcordLogging();
         builder.AddObservability();
         builder.Services.AddRealtime(builder.Configuration);
 
