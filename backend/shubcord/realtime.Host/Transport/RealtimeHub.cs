@@ -1,7 +1,77 @@
 using Microsoft.AspNetCore.SignalR;
+using realtime.Host.Health;
+using realtime.Host.Integrations;
+using realtime.Host.State;
 
 namespace realtime.Host.Transport;
 
-public sealed class RealtimeHub : Hub
+internal sealed class RealtimeHub(
+    ServerSubscriptions subscriptions,
+    AppUserDirectory directory,
+    RealtimeHealth health) : Hub
 {
+    private Guid UserId => Guid.Parse(Context.UserIdentifier!);
+
+    public override Task OnConnectedAsync()
+    {
+        subscriptions.Connect(UserId, Context.ConnectionId, Context.ConnectionAborted);
+        return Task.CompletedTask;
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        subscriptions.Disconnect(UserId, Context.ConnectionId);
+        return Task.CompletedTask;
+    }
+
+    public Task SubscribeServer(Guid serverId)
+    {
+        ValidateServer(serverId);
+        EnsureReady();
+        return subscriptions.WithUserLockAsync(UserId, async () =>
+        {
+            subscriptions.CheckSubscription(UserId, Context.ConnectionId, serverId, false);
+            if (!await CheckAppAsync(token => directory.IsMemberAsync(UserId, serverId, token)))
+            {
+                subscriptions.Unsubscribe(Context.ConnectionId, serverId);
+                throw new HubException("server.membership_required");
+            }
+
+            Context.ConnectionAborted.ThrowIfCancellationRequested();
+            EnsureReady();
+            return subscriptions.Subscribe(Context.ConnectionId, serverId);
+        }, Context.ConnectionAborted);
+    }
+
+    public Task UnsubscribeServer(Guid serverId)
+    {
+        ValidateServer(serverId);
+        return subscriptions.WithUserLockAsync(UserId,
+            () => Task.FromResult(subscriptions.Unsubscribe(Context.ConnectionId, serverId)), Context.ConnectionAborted);
+    }
+
+    private void EnsureReady()
+    {
+        if (!health.AllowHubMethods)
+            throw new HubException("service_unavailable");
+    }
+
+    private static void ValidateServer(Guid serverId)
+    {
+        if (serverId == Guid.Empty)
+            throw new HubException("validation_error");
+    }
+
+    private async Task<bool> CheckAppAsync(Func<CancellationToken, Task<bool>> action)
+    {
+        var token = Context.ConnectionAborted;
+        try
+        {
+            return await action(token);
+        }
+        catch (Exception exception) when (AppUserDirectory.IsUnavailable(exception, token))
+        {
+            throw new HubException("service_unavailable");
+        }
+    }
 }

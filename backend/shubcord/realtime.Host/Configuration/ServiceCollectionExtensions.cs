@@ -21,6 +21,7 @@ public static class ServiceCollectionExtensions
         });
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<ConnectionTickets>();
+        services.AddSingleton<ServerSubscriptions>();
         services.AddSingleton<RealtimeHealth>();
         services.AddHttpClient<AppUserDirectory>(client =>
         {

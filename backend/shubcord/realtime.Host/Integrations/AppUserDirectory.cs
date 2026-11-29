@@ -35,6 +35,24 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
         }
     }
 
+    public async Task<bool> IsMemberAsync(Guid userId, Guid serverId, CancellationToken cancellationToken)
+    {
+        var key = configuration["InternalApi:Key"];
+        if (client.BaseAddress is null || string.IsNullOrWhiteSpace(key))
+            throw new HttpRequestException("Internal app API is unconfigured.");
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/internal/v1/servers/{serverId}/members/{userId}");
+        request.Headers.Add("X-Internal-Api-Key", key);
+        using var response = await client.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<Membership>(cancellationToken);
+        return result?.IsMember ?? throw new JsonException("Internal app API returned an invalid membership.");
+    }
+
+    public static bool IsUnavailable(Exception exception, CancellationToken cancellationToken) =>
+        exception is HttpRequestException or JsonException ||
+        exception is OperationCanceledException && !cancellationToken.IsCancellationRequested;
+
     private static async Task<UserResolution> ReadUserAsync(HttpContent content, CancellationToken cancellationToken)
     {
         try
@@ -51,6 +69,7 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
     }
 
     private sealed record ResolvedUser(Guid UserId);
+    private sealed record Membership(bool? IsMember);
 }
 
 internal enum UserResolutionStatus
