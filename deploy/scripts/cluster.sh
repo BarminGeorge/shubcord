@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-GATEWAY_API_VERSION=v1.6.1
-
+# CRD Gateway API поставляет чарт Traefik, отдельная установка конфликтует с Helm.
 cd "$(dirname "$0")/../.."
-
-kubectl apply --server-side \
-  -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/standard-install.yaml"
 
 kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
 kubectl create namespace traefik --dry-run=client -o yaml | kubectl apply -f -

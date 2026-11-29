@@ -43,7 +43,7 @@
 ## Последствия
 
 - **Контроллер ставится отдельно** (`helm install traefik`), не minikube-addon.
-- **Требуются CRD Gateway API.** Чарт Traefik их не поставляет, ставим из релиза `kubernetes-sigs/gateway-api` перед чартом (`deploy/scripts/cluster.sh`).
+- **CRD Gateway API поставляет чарт Traefik.** Отдельная установка `kubernetes-sigs/gateway-api` не нужна: иначе server-side apply конфликтует с полями, которыми управляет Helm.
 - **TLS для публичного stage:** cert-manager и `ClusterIssuer` Let's Encrypt с HTTP-01 через Gateway. `Certificate` создаёт и продлевает секрет `shubcord-stage-tls`; ручной сертификат не нужен.
 - **Шаблоны не валидный YAML до рендера.** Проверка в CI: `helm lint` и `helm template`.
 - **Порядок выкатки задают релизы и hooks**, а не метки фаз: сначала `infra`, потом `app` с миграциями.
