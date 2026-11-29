@@ -11,9 +11,10 @@ import { useChatStore } from '../model/chat-store';
 
 interface MessageComposerProps {
   channelName: string;
+  onTyping?: () => void;
 }
 
-function MessageComposer({ channelName }: MessageComposerProps): ReactElement {
+function MessageComposer({ channelName, onTyping }: MessageComposerProps): ReactElement {
   const [text, setText] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -63,6 +64,9 @@ function MessageComposer({ channelName }: MessageComposerProps): ReactElement {
 
   function handleChange(e: ChangeEvent<HTMLTextAreaElement>): void {
     setText(e.target.value);
+    if (e.target.value.trim()) {
+      onTyping?.();
+    }
     adjustHeight();
   }
 

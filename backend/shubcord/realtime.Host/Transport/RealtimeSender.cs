@@ -24,6 +24,12 @@ internal sealed class RealtimeSender(IHubContext<RealtimeHub> hub)
             await SendPresenceAsync(presence, cancellationToken);
     }
 
+    public Task SendTypingAsync(TypingNotification notification, CancellationToken cancellationToken) =>
+        notification.Recipients.Length == 0
+            ? Task.CompletedTask
+            : hub.Clients.Clients(notification.Recipients).SendAsync("TypingStarted",
+                new { notification.ServerId, notification.ChannelId, notification.UserId, notification.ExpiresAt }, cancellationToken);
+
     public async Task SendPresenceAsync(PresenceNotification[] changes, CancellationToken cancellationToken)
     {
         foreach (var change in changes)

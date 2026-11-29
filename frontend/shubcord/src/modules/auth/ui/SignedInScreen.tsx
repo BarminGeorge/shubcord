@@ -1,6 +1,6 @@
 import { type ReactElement, useCallback, useEffect, useRef } from 'react';
 
-import { ChatApp, useChatStore } from '~modules/chat';
+import { ChatApp, apiGetCurrentUserId, useChatStore } from '~modules/chat';
 
 import { startRealtimeConnection } from '../lib/realtime-connection';
 import { useAuthStore } from '../model/auth-store';
@@ -11,19 +11,24 @@ function SignedInScreen(): ReactElement {
   const clearSession = useAuthStore((state) => state.clearSession);
   const disconnected = useRef(Promise.resolve());
   const realtime = useRef<ReturnType<typeof startRealtimeConnection> | undefined>(undefined);
-  const selectedServer = useRef('');
+  const selectedChannel = useRef({ serverId: '', channelId: '' });
 
-  const handleServerChange = useCallback((serverId: string): void => {
-    selectedServer.current = serverId;
-    realtime.current?.selectServer(serverId);
+  const handleChannelChange = useCallback((serverId: string, channelId: string): void => {
+    selectedChannel.current = { serverId, channelId };
+    realtime.current?.selectChannel(serverId, channelId);
+  }, []);
+
+  const handleTyping = useCallback((): void => {
+    realtime.current?.signalTyping();
   }, []);
 
   useEffect(() => {
     let active = true;
+    const profile = new AbortController();
     if (session) {
       void disconnected.current.then(() => {
         if (active) {
-          const { revokeServer, resyncServer } = useChatStore.getState();
+          const { revokeServer, resyncServer, setTypers } = useChatStore.getState();
           const connection = startRealtimeConnection(session, {
             accessRevoked: revokeServer,
             resyncRequired: resyncServer,
@@ -38,14 +43,25 @@ function SignedInScreen(): ReactElement {
               }
             },
             clearPresence: () => useChatStore.setState({ presence: null }),
+            typersChanged: setTypers,
           });
           realtime.current = connection;
-          connection.selectServer(selectedServer.current);
+          const { serverId, channelId } = selectedChannel.current;
+          connection.selectChannel(serverId, channelId);
+          void apiGetCurrentUserId(profile.signal).then(
+            (id) => {
+              if (active && id) {
+                connection.setOwnUserId(id);
+              }
+            },
+            () => undefined
+          );
         }
       });
     }
     return () => {
       active = false;
+      profile.abort();
       if (realtime.current) {
         disconnected.current = realtime.current.stop();
         realtime.current = undefined;
@@ -59,7 +75,8 @@ function SignedInScreen(): ReactElement {
 
   return (
     <ChatApp
-      onServerChange={handleServerChange}
+      onChannelChange={handleChannelChange}
+      onTyping={handleTyping}
       onSignOut={handleSignOut}
       userName={user?.name ?? undefined}
     />

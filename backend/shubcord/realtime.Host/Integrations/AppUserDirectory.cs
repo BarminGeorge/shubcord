@@ -94,6 +94,37 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
         }
     }
 
+    public async Task<bool?> ChannelExistsAsync(Guid serverId, Guid channelId, CancellationToken cancellationToken)
+    {
+        using var request = CreateRequest(HttpMethod.Get, $"/internal/v1/servers/{serverId}/channels/{channelId}");
+        if (request is null)
+            return null;
+
+        try
+        {
+            using var response = await client.SendAsync(request, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                return false;
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                logger.LogWarning("App rejected the realtime channel check with status {StatusCode}.", (int)response.StatusCode);
+            if (!response.IsSuccessStatusCode)
+                return null;
+
+            var result = await ReadPayloadAsync<Channel>(response.Content, cancellationToken);
+            return result is not null && result.ServerId == serverId && result.ChannelId == channelId
+                ? true
+                : null;
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
     private HttpRequestMessage? CreateRequest(HttpMethod method, string path)
     {
         var key = configuration["InternalApi:Key"];
@@ -120,6 +151,7 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
     private sealed record ResolvedUser(Guid UserId);
     private sealed record Membership(bool? IsMember);
     private sealed record UserServers(Guid[]? ServerIds);
+    private sealed record Channel(Guid ChannelId, Guid ServerId);
 }
 
 internal enum UserResolutionStatus

@@ -1,5 +1,6 @@
 export { ChatApp } from './ui/ChatApp';
 export { useChatStore } from './model/chat-store';
+export { apiGetCurrentUserId } from './lib/chat-api';
 export type {
   Channel,
   ChatMessage,

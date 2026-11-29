@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,7 +19,7 @@ interface TestConnection {
   stop: () => Promise<void>;
   on: (event: string, callback: (payload: unknown) => void) => void;
   onclose: (callback: () => void) => void;
-  invoke: (method: string, serverId: string) => Promise<unknown>;
+  invoke: (method: string, serverId: string, channelId?: string) => Promise<unknown>;
 }
 
 const firstServer = '2a252eb5-5c19-4634-8040-90919e105c86';
@@ -49,7 +50,9 @@ const signalr = vi.hoisted(() => {
     onclose: vi.fn((callback: () => void) => {
       onClose = callback;
     }),
-    invoke: vi.fn(async (_method: string, _serverId: string): Promise<unknown> => undefined),
+    invoke: vi.fn(
+      async (_method: string, _serverId: string, _channelId?: string): Promise<unknown> => undefined
+    ),
   };
 });
 
@@ -103,7 +106,7 @@ beforeEach(() => {
       },
     ],
   });
-  signalr.invoke.mockReset();
+  signalr.invoke.mockReset().mockResolvedValue(undefined);
   signalr.calls.length = 0;
   signalr.tickets.length = 0;
   fetchRest.mockReset();
@@ -123,6 +126,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+
+function renderSignedInScreen(): void {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <SignedInScreen />
+    </QueryClientProvider>
+  );
+}
 
 describe('chat realtime connection', () => {
   it('removes access when the connected tab receives a revocation', async () => {
@@ -152,7 +166,7 @@ describe('chat realtime connection', () => {
       curServerId: secondServer,
     });
     useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
-    render(<SignedInScreen />);
+    renderSignedInScreen();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -199,7 +213,7 @@ describe('chat realtime connection', () => {
       messages: { [key]: [{ id: 'old', u: 'me', t: '', x: 'Stale text' }] },
     });
     useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
-    render(<SignedInScreen />);
+    renderSignedInScreen();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -227,7 +241,7 @@ describe('chat realtime connection', () => {
 
   it('switches the tab subscription and restores the selected server after reconnect', async () => {
     useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
-    render(<SignedInScreen />);
+    renderSignedInScreen();
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Первый сервер/ }));
@@ -236,7 +250,7 @@ describe('chat realtime connection', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Второй сервер/ }));
     });
-    signalr.close();
+    act(() => signalr.close());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_000);
     });
@@ -264,7 +278,7 @@ describe('chat realtime connection', () => {
         onlineUserIds: ['first', 'second', 'third'],
       });
     useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
-    render(<SignedInScreen />);
+    renderSignedInScreen();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Первый сервер/ }));
       await vi.advanceTimersByTimeAsync(0);
@@ -307,7 +321,7 @@ describe('chat realtime connection', () => {
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce({ serverId: secondServer, onlineUserIds: ['other'] });
     useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
-    render(<SignedInScreen />);
+    renderSignedInScreen();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Первый сервер/ }));
       await vi.advanceTimersByTimeAsync(0);
@@ -323,6 +337,85 @@ describe('chat realtime connection', () => {
     expect(screen.queryByText('онлайн: 2')).toBeNull();
   });
 
+  it('sends typing for the composer and shows only current, unexpired signals from other people', async () => {
+    const channelId = '86d416a8-9b04-49c8-a2df-0c389e456b0a';
+    const nextChannelId = 'd1ba33d3-bfac-4de3-aa8d-fac32e083582';
+    const ownId = '4df8f47f-d402-4838-a4fb-347074eff62a';
+    const remoteId = '8c47ae1e-b070-4730-8c52-42b999202153';
+    const channels = [
+      { id: channelId, name: 'general' },
+      { id: nextChannelId, name: 'second' },
+    ];
+    fetchRest.mockImplementation(async (url) =>
+      Response.json(
+        url === '/api/v1/me'
+          ? { id: ownId }
+          : url === '/api/servers'
+            ? [{ id: firstServer, name: 'Первый сервер', channels }]
+            : String(url).endsWith('/members')
+              ? [{ userId: remoteId, displayName: 'Анна' }]
+              : { items: [] }
+      )
+    );
+    useChatStore.setState({
+      curServerId: firstServer,
+      curChannelId: channelId,
+      servers: useChatStore
+        .getState()
+        .servers.map((server) =>
+          server.id === firstServer ? { ...server, channels, open: true } : server
+        ),
+    });
+    useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
+    renderSignedInScreen();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const composer = screen.getByRole('textbox', { name: 'Сообщение в #general' });
+    fireEvent.change(composer, { target: { value: 'a' } });
+    fireEvent.change(composer, { target: { value: 'ab' } });
+    expect(signalr.invoke.mock.calls.filter(([method]) => method === 'StartTyping')).toEqual([
+      ['StartTyping', firstServer, channelId],
+    ]);
+
+    const expiresAt = (milliseconds: number): string =>
+      new Date(Date.now() + milliseconds).toISOString();
+    const signal = (userId: string, channel: string, expiry: string): void => {
+      act(() =>
+        signalr.emit('TypingStarted', {
+          serverId: firstServer,
+          channelId: channel,
+          userId,
+          expiresAt: expiry,
+        })
+      );
+    };
+    signal(ownId, channelId, expiresAt(5_000));
+    signal(remoteId, nextChannelId, expiresAt(5_000));
+    signal(remoteId, channelId, expiresAt(-1));
+    expect(screen.queryByText(/печатает/)).toBeNull();
+
+    signal(remoteId, channelId, expiresAt(5_000));
+    signal(remoteId, channelId, expiresAt(2_000));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(screen.getByText('Анна')).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_989);
+    });
+    expect(screen.getByText('Анна')).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(screen.queryByText('Анна')).toBeNull();
+
+    signal(remoteId, channelId, expiresAt(5_000));
+    fireEvent.click(screen.getByRole('button', { name: /second/ }));
+    expect(screen.queryByText('Анна')).toBeNull();
+  });
+
   it('clears the old subscription when a server change races with a pending subscribe', async () => {
     let completeSubscribe: () => void = () => undefined;
     signalr.invoke.mockImplementationOnce(
@@ -332,7 +425,7 @@ describe('chat realtime connection', () => {
         })
     );
     useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
-    render(<SignedInScreen />);
+    renderSignedInScreen();
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Первый сервер/ }));
@@ -369,7 +462,7 @@ describe('chat realtime connection', () => {
         })
     );
     useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
-    render(<SignedInScreen />);
+    renderSignedInScreen();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -388,7 +481,7 @@ describe('chat realtime connection', () => {
   it('obtains a new ticket for initial retries and for each reconnect', async () => {
     fetchTicket.mockResolvedValueOnce(new Response(null, { status: 503 }));
     useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
-    render(<SignedInScreen />);
+    renderSignedInScreen();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -423,7 +516,7 @@ describe('chat realtime connection', () => {
     };
     vi.mocked(refreshSession).mockResolvedValue({ ...session, accessToken: 'renewed' });
     useAuthStore.getState().setSession(session);
-    render(<SignedInScreen />);
+    renderSignedInScreen();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });

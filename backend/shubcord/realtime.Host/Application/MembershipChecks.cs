@@ -68,6 +68,20 @@ internal sealed class MembershipChecks(
         await sender.SendAsync(notification, cancellationToken);
     }
 
+    public async Task<bool> RecheckTypingMembershipAsync(Guid userId, Guid serverId, string connectionId,
+        SubscriptionVersion version, CancellationToken cancellationToken)
+    {
+        var (current, notification) = await subscriptions.WithUserLockAsync(userId, async () =>
+        {
+            if (subscriptions.CaptureTypingSubscription(userId, connectionId, serverId).Version != version)
+                return (false, (MembershipNotification?)null);
+
+            return (true, await CheckMembershipAsync(userId, serverId, null, cancellationToken));
+        }, cancellationToken);
+        await sender.SendAsync(notification, cancellationToken);
+        return current;
+    }
+
     public async Task RetryAsync(CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();

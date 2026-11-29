@@ -1,6 +1,7 @@
 import { HttpTransportType, HubConnectionBuilder, LogLevel } from '@microsoft/signalr';
 
 import type { AuthSession } from './auth-storage';
+import { createTypingIndicators } from './typing-indicators';
 
 interface ActiveConnection {
   subscribedServer?: string;
@@ -10,18 +11,22 @@ interface ActiveConnection {
   pendingResync?: string;
   readingPresence: boolean;
   presenceDirty: boolean;
+  lastTypingAt?: number;
 }
 
 interface RealtimeConnection {
-  selectServer: (serverId: string) => void;
+  selectChannel: (serverId: string, channelId: string) => void;
+  signalTyping: () => void;
+  setOwnUserId: (userId: string) => void;
   stop: () => Promise<void>;
 }
 
-interface MembershipEvents {
+interface RealtimeEvents {
   accessRevoked: (serverId: string) => void;
   resyncRequired: (serverId: string, signal: AbortSignal) => Promise<void>;
   presenceChanged: (serverId: string, onlineUserIds?: string[]) => void;
   clearPresence: () => void;
+  typersChanged: (userIds: string[]) => void;
 }
 
 function getServerId(payload: unknown): string | undefined {
@@ -38,7 +43,7 @@ function getServerId(payload: unknown): string | undefined {
 
 export function startRealtimeConnection(
   session: AuthSession,
-  membership: MembershipEvents
+  events: RealtimeEvents
 ): RealtimeConnection {
   const lifetime = new AbortController();
   const retryDelays = [1_000, 2_000, 5_000, 10_000];
@@ -46,6 +51,9 @@ export function startRealtimeConnection(
   let retryIndex = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let selectedServer = '';
+  let selectedChannel = '';
+  let ownUserId = '';
+  const typers = createTypingIndicators(events.typersChanged);
   let presenceEpoch = 0;
   let active: ActiveConnection | undefined;
   const connection = new HubConnectionBuilder()
@@ -89,9 +97,9 @@ export function startRealtimeConnection(
       Array.isArray(result.onlineUserIds) &&
       result.onlineUserIds.every((id: unknown) => typeof id === 'string')
     ) {
-      membership.presenceChanged(serverId, result.onlineUserIds);
+      events.presenceChanged(serverId, result.onlineUserIds);
     } else {
-      membership.presenceChanged(serverId);
+      events.presenceChanged(serverId);
     }
   }
 
@@ -117,7 +125,7 @@ export function startRealtimeConnection(
           }
         } catch {
           if (active === socket && epoch === presenceEpoch) {
-            membership.presenceChanged(serverId);
+            events.presenceChanged(serverId);
           }
         }
       }
@@ -196,7 +204,7 @@ export function startRealtimeConnection(
         const serverId = socket.pendingResync;
         socket.pendingResync = undefined;
         if (serverId === selectedServer) {
-          await membership.resyncRequired(serverId, socket.lifetime.signal);
+          await events.resyncRequired(serverId, socket.lifetime.signal);
         }
       }
     } finally {
@@ -243,15 +251,18 @@ export function startRealtimeConnection(
     if (serverId && !lifetime.signal.aborted) {
       if (serverId === selectedServer) {
         presenceEpoch++;
-        membership.clearPresence();
+        events.clearPresence();
+        typers.clear();
       }
-      membership.accessRevoked(serverId);
+      events.accessRevoked(serverId);
     }
   });
   connection.on('ServerResyncRequired', (payload: unknown) => {
     const serverId = getServerId(payload);
     if (active && serverId && serverId === selectedServer) {
       active.pendingResync = serverId;
+      active.lastTypingAt = undefined;
+      typers.clear();
       refreshPresence();
       return resync(active);
     }
@@ -261,11 +272,32 @@ export function startRealtimeConnection(
       refreshPresence();
     }
   });
+  connection.on('TypingStarted', (payload: unknown) => {
+    if (
+      !active ||
+      !selectedChannel ||
+      getServerId(payload) !== selectedServer ||
+      !payload ||
+      typeof payload !== 'object' ||
+      !('channelId' in payload) ||
+      payload.channelId !== selectedChannel ||
+      !('userId' in payload) ||
+      typeof payload.userId !== 'string' ||
+      !payload.userId ||
+      payload.userId === ownUserId ||
+      !('expiresAt' in payload) ||
+      typeof payload.expiresAt !== 'string'
+    ) {
+      return;
+    }
+    typers.add(payload.userId, Date.parse(payload.expiresAt));
+  });
   connection.onclose(() => {
     active?.lifetime.abort();
     active = undefined;
+    typers.clear();
     if (!lifetime.signal.aborted && selectedServer) {
-      membership.presenceChanged(selectedServer);
+      events.presenceChanged(selectedServer);
     }
     scheduleRetry();
   });
@@ -275,11 +307,18 @@ export function startRealtimeConnection(
   connect();
 
   return {
-    selectServer(serverId): void {
+    selectChannel(serverId, channelId): void {
+      if (serverId !== selectedServer || channelId !== selectedChannel) {
+        selectedChannel = channelId;
+        typers.clear();
+        if (active) {
+          active.lastTypingAt = undefined;
+        }
+      }
       if (selectedServer !== serverId) {
         selectedServer = serverId;
         presenceEpoch++;
-        membership.clearPresence();
+        events.clearPresence();
         if (active) {
           active.presenceDirty = Boolean(serverId) && active.subscribedServer === serverId;
         }
@@ -287,6 +326,23 @@ export function startRealtimeConnection(
       if (active) {
         void syncSubscription(active);
       }
+    },
+    signalTyping(): void {
+      const now = Date.now();
+      if (
+        !active ||
+        !selectedChannel ||
+        active.subscribedServer !== selectedServer ||
+        (active.lastTypingAt !== undefined && now - active.lastTypingAt < 3000)
+      ) {
+        return;
+      }
+      active.lastTypingAt = now;
+      void connection.invoke('StartTyping', selectedServer, selectedChannel).catch(() => undefined);
+    },
+    setOwnUserId(userId): void {
+      ownUserId = userId;
+      typers.remove(userId);
     },
     async stop(): Promise<void> {
       active?.lifetime.abort();
@@ -296,7 +352,8 @@ export function startRealtimeConnection(
       clearInterval(presenceTimer);
       document.removeEventListener('visibilitychange', refreshVisiblePresence);
       window.removeEventListener('online', refreshVisiblePresence);
-      membership.clearPresence();
+      events.clearPresence();
+      typers.clear();
       await connection.stop().catch(() => undefined);
     },
   };

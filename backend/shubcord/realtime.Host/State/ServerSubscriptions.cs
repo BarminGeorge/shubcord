@@ -7,6 +7,7 @@ internal sealed class ServerSubscriptions
     private readonly Dictionary<string, Connection> connections = new();
     private readonly Dictionary<Guid, HashSet<Guid>> memberships = new();
     private readonly HashSet<(Guid UserId, Guid ServerId)> paused = new();
+    private readonly Dictionary<(Guid UserId, Guid ServerId, Guid ChannelId), DateTimeOffset> typing = new();
 
     public async Task<T> WithUserLockAsync<T>(Guid userId, Func<Task<T>> action, CancellationToken cancellationToken)
     {
@@ -98,7 +99,7 @@ internal sealed class ServerSubscriptions
         lock (gate)
         {
             if (connections.TryGetValue(connectionId, out var connection) && !connection.Aborted.IsCancellationRequested)
-                connection.Servers.Add(serverId);
+                connection.Servers.TryAdd(serverId, new SubscriptionVersion());
             return Presence(serverId);
         }
     }
@@ -108,7 +109,7 @@ internal sealed class ServerSubscriptions
         lock (gate)
         {
             if (!connections.TryGetValue(connectionId, out var connection) ||
-                !IsUserConnection(connection, userId) || !connection.Servers.Contains(serverId))
+                !IsUserConnection(connection, userId) || !connection.Servers.ContainsKey(serverId))
                 return (false, null);
             if (paused.Contains((userId, serverId)))
                 return (true, null);
@@ -141,6 +142,11 @@ internal sealed class ServerSubscriptions
         lock (gate)
         {
             paused.Add((userId, serverId));
+            foreach (var connection in connections.Values.Where(connection =>
+                connection.UserId == userId && connection.Servers.ContainsKey(serverId)))
+                connection.Servers[serverId] = new SubscriptionVersion();
+            foreach (var key in typing.Keys.Where(key => key.UserId == userId && key.ServerId == serverId).ToArray())
+                typing.Remove(key);
         }
     }
 
@@ -161,7 +167,7 @@ internal sealed class ServerSubscriptions
 
             if (isMember)
             {
-                var subscribers = liveConnections.Where(entry => entry.Value.Servers.Contains(serverId))
+                var subscribers = liveConnections.Where(entry => entry.Value.Servers.ContainsKey(serverId))
                     .Select(entry => entry.Key).ToArray();
                 return new(serverId, isMember, subscribers,
                     presenceChanged ? PresenceChange(userId, serverId, true) : null);
@@ -178,15 +184,47 @@ internal sealed class ServerSubscriptions
         }
     }
 
+    public (bool IsPaused, SubscriptionVersion? Version) CaptureTypingSubscription(Guid userId, string connectionId, Guid serverId)
+    {
+        lock (gate)
+            return ActiveTypingSubscription(userId, connectionId, serverId);
+    }
+
+    private (bool IsPaused, SubscriptionVersion? Version) ActiveTypingSubscription(Guid userId, string connectionId, Guid serverId)
+    {
+        if (!connections.TryGetValue(connectionId, out var connection) ||
+            !IsUserConnection(connection, userId) || !connection.Servers.TryGetValue(serverId, out var version))
+            return (false, null);
+        return paused.Contains((userId, serverId)) ? (true, null) : (false, version);
+    }
+
+    public (bool IsPaused, TypingNotification? Notification) TryStartTyping(Guid userId, string connectionId, Guid serverId, Guid channelId,
+        SubscriptionVersion version, DateTimeOffset now)
+    {
+        lock (gate)
+        {
+            var (isPaused, currentVersion) = ActiveTypingSubscription(userId, connectionId, serverId);
+            if (currentVersion != version)
+                return (isPaused, null);
+
+            foreach (var key in typing.Where(pair => pair.Value <= now).Select(pair => pair.Key).ToArray())
+                typing.Remove(key);
+            if (!typing.TryAdd((userId, serverId, channelId), now.AddSeconds(3)))
+                return (false, null);
+
+            return (false, new TypingNotification(serverId, channelId, userId, now.AddSeconds(5), Recipients(serverId, userId)));
+        }
+    }
+
     public string[] GetRecipients(Guid serverId)
     {
         lock (gate)
             return Recipients(serverId);
     }
 
-    private string[] Recipients(Guid serverId) => connections
-        .Where(entry => !entry.Value.Aborted.IsCancellationRequested &&
-            entry.Value.Servers.Contains(serverId) && !paused.Contains((entry.Value.UserId, serverId)))
+    private string[] Recipients(Guid serverId, Guid? excludedUserId = null) => connections
+        .Where(entry => !entry.Value.Aborted.IsCancellationRequested && entry.Value.UserId != excludedUserId &&
+            entry.Value.Servers.ContainsKey(serverId) && !paused.Contains((entry.Value.UserId, serverId)))
         .Select(entry => entry.Key).ToArray();
 
     private PresenceSnapshot Presence(Guid serverId) => new(serverId, connections.Values
@@ -226,10 +264,13 @@ internal sealed class ServerSubscriptions
 
     private sealed record Connection(Guid UserId, CancellationToken Aborted)
     {
-        public HashSet<Guid> Servers { get; } = new();
+        public Dictionary<Guid, SubscriptionVersion> Servers { get; } = new();
     }
 }
 
 internal sealed record MembershipNotification(Guid ServerId, bool IsMember, string[] Recipients, PresenceNotification? Presence);
 internal sealed record PresenceNotification(Guid ServerId, Guid UserId, bool IsOnline, string[] Recipients);
 internal sealed record PresenceSnapshot(Guid ServerId, Guid[] OnlineUserIds);
+
+internal sealed class SubscriptionVersion { }
+internal sealed record TypingNotification(Guid ServerId, Guid ChannelId, Guid UserId, DateTimeOffset ExpiresAt, string[] Recipients);
