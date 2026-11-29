@@ -83,6 +83,38 @@ afterEach(() => {
 });
 
 describe('chat realtime connection', () => {
+  it('aborts a pending ticket request on sign-out and does not retry it', async () => {
+    const onAbort = vi.fn();
+    fetchTicket.mockImplementationOnce(
+      (_, init) =>
+        new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              onAbort();
+              reject(new DOMException('Ticket request aborted', 'AbortError'));
+            },
+            { once: true }
+          );
+        })
+    );
+    useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
+    render(<SignedInScreen />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(fetchTicket).toHaveBeenCalledTimes(1);
+
+    act(() => useAuthStore.getState().clearSession());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(onAbort).toHaveBeenCalledTimes(1);
+    expect(signalr.tickets).toEqual([]);
+    expect(fetchTicket).toHaveBeenCalledTimes(1);
+  });
+
   it('obtains a new ticket for initial retries and for each reconnect', async () => {
     fetchTicket.mockResolvedValueOnce(new Response(null, { status: 503 }));
     useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
