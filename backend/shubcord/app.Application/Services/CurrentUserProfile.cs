@@ -15,12 +15,12 @@ public sealed class CurrentUserProfile(ICurrentUser currentUser, IUserProfileCom
             return Result.Ok(userId.Value);
 
         if (!currentUser.IsAuthenticated ||
-            string.IsNullOrEmpty(currentUser.Issuer) ||
-            string.IsNullOrEmpty(currentUser.Subject))
+            string.IsNullOrWhiteSpace(currentUser.Issuer) ||
+            string.IsNullOrWhiteSpace(currentUser.Subject))
             return Result.Fail<Guid>(ApplicationErrors.AuthenticationRequired);
 
         var profile = await commands.GetOrCreateAsync(
-            currentUser.Issuer, currentUser.Subject, currentUser.DisplayName, ct);
+            currentUser.Issuer, currentUser.Subject, null, ct);
 
         if (profile.IsFailed)
             return Result.Fail<Guid>(profile.Errors);
