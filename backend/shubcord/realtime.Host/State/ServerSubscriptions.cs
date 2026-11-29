@@ -5,6 +5,7 @@ internal sealed class ServerSubscriptions
     private readonly object gate = new();
     private readonly Dictionary<Guid, UserLock> userLocks = new();
     private readonly Dictionary<string, Connection> connections = new();
+    private readonly HashSet<(Guid UserId, Guid ServerId)> paused = new();
 
     public async Task<T> WithUserLockAsync<T>(Guid userId, Func<Task<T>> action, CancellationToken cancellationToken)
     {
@@ -47,15 +48,29 @@ internal sealed class ServerSubscriptions
             connections.Add(connectionId, new Connection(userId, aborted));
     }
 
-    public Task DisconnectAsync(Guid userId, string connectionId) =>
-        WithUserLockAsync(userId, () =>
+    public void Disconnect(Guid userId, string connectionId)
+    {
+        lock (gate)
         {
-            lock (gate)
-            {
-                return Task.FromResult(connections.TryGetValue(connectionId, out var connection) &&
-                    connection.UserId == userId && connections.Remove(connectionId));
-            }
-        }, CancellationToken.None);
+            if (connections.TryGetValue(connectionId, out var connection) && connection.UserId == userId)
+                connections.Remove(connectionId);
+
+            if (!connections.Values.Any(connection => connection.UserId == userId))
+                paused.RemoveWhere(pair => pair.UserId == userId);
+        }
+    }
+
+    public bool HasConnections(Guid userId)
+    {
+        lock (gate)
+            return connections.Values.Any(connection => connection.UserId == userId && !connection.Aborted.IsCancellationRequested);
+    }
+
+    public bool IsPaused(Guid userId, Guid serverId)
+    {
+        lock (gate)
+            return paused.Contains((userId, serverId));
+    }
 
     public void Subscribe(string connectionId, Guid serverId)
     {
@@ -72,11 +87,49 @@ internal sealed class ServerSubscriptions
             return connections.TryGetValue(connectionId, out var connection) && connection.Servers.Remove(serverId);
     }
 
+    public void Pause(Guid userId, Guid serverId)
+    {
+        lock (gate)
+        {
+            paused.Add((userId, serverId));
+        }
+    }
+
+    public Notification[] CompleteMembershipCheck(Guid userId, Guid serverId, bool isMember)
+    {
+        lock (gate)
+        {
+            var wasPaused = paused.Remove((userId, serverId));
+            var targets = UserConnections(userId);
+            var notifications = new List<Notification>();
+            if (isMember && wasPaused)
+            {
+                notifications.Add(new Notification("ServerResyncRequired", new { serverId },
+                    targets.Where(id => IsSubscribed(id, serverId)).ToArray()));
+            }
+            if (!isMember)
+            {
+                foreach (var connectionId in targets)
+                    connections[connectionId].Servers.Remove(serverId);
+                notifications.Add(new Notification("ServerAccessRevoked",
+                    new { serverId, code = "server.membership_required" }, targets));
+            }
+            return notifications.ToArray();
+        }
+    }
+
+    public Notification MembershipChanged(Guid userId, Guid serverId)
+    {
+        lock (gate)
+            return new Notification("ServerMembershipChanged", new { serverId }, UserConnections(userId));
+    }
+
     public string[] GetRecipients(Guid serverId)
     {
         lock (gate)
             return connections
-                .Where(entry => !entry.Value.Aborted.IsCancellationRequested && entry.Value.Servers.Contains(serverId))
+                .Where(entry => !entry.Value.Aborted.IsCancellationRequested &&
+                    entry.Value.Servers.Contains(serverId) && !paused.Contains((entry.Value.UserId, serverId)))
                 .Select(entry => entry.Key).ToArray();
     }
 
@@ -84,6 +137,14 @@ internal sealed class ServerSubscriptions
     {
         get { lock (gate) return connections.Count; }
     }
+
+    private bool IsSubscribed(string connectionId, Guid serverId) =>
+        connections.TryGetValue(connectionId, out var connection) && !connection.Aborted.IsCancellationRequested &&
+        connection.Servers.Contains(serverId);
+
+    private string[] UserConnections(Guid userId) => connections
+        .Where(entry => entry.Value.UserId == userId && !entry.Value.Aborted.IsCancellationRequested)
+        .Select(entry => entry.Key).ToArray();
 
     private sealed class UserLock
     {
@@ -96,3 +157,5 @@ internal sealed class ServerSubscriptions
         public HashSet<Guid> Servers { get; } = new();
     }
 }
+
+internal sealed record Notification(string Name, object Payload, string[] Recipients);

@@ -13,7 +13,7 @@ internal sealed class SubscriptionCommands(ServerSubscriptions subscriptions, Ap
 
         return subscriptions.WithUserLockAsync(userId, async () =>
         {
-            if (!health.AllowHubMethods)
+            if (!health.AllowHubMethods || subscriptions.IsPaused(userId, serverId))
                 return SubscriptionResult.Unavailable;
 
             var isMember = await directory.IsMemberAsync(userId, serverId, aborted);

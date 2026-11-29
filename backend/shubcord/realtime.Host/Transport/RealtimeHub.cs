@@ -4,7 +4,7 @@ using realtime.Host.State;
 
 namespace realtime.Host.Transport;
 
-internal sealed class RealtimeHub(ServerSubscriptions subscriptions, SubscriptionCommands commands) : Hub
+internal sealed class RealtimeHub(ServerSubscriptions subscriptions, SubscriptionCommands commands, MembershipChecks checks) : Hub
 {
     private Guid UserId => Guid.Parse(Context.UserIdentifier!);
 
@@ -15,7 +15,7 @@ internal sealed class RealtimeHub(ServerSubscriptions subscriptions, Subscriptio
     }
 
     public override Task OnDisconnectedAsync(Exception? exception) =>
-        subscriptions.DisconnectAsync(UserId, Context.ConnectionId);
+        checks.DisconnectAsync(UserId, Context.ConnectionId);
 
     public async Task SubscribeServer(string? serverId)
     {
