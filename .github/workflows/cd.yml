@@ -2,6 +2,11 @@ name: CD
 
 on:
   workflow_dispatch:
+    inputs:
+      bootstrap:
+        description: Install cluster components and initial secrets
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -97,6 +102,7 @@ jobs:
     env:
       VM_ID: ${{ vars.VM_ID }}
       STAGE_DOMAIN: ${{ vars.STAGE_DOMAIN }}
+      STAGE_BOOTSTRAP: ${{ inputs.bootstrap && '1' || '0' }}
       HELM_VERSION: v4.3.1
       HELM_SHA256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
       HELMFILE_VERSION: 1.8.3
@@ -115,19 +121,28 @@ jobs:
           sudo tar -xzf helmfile.tar.gz -C /usr/local/bin helmfile
       - name: Check stage settings
         env:
+          YC_SA_KEY: ${{ secrets.YC_SA_KEY }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
           IDP_GITHUB_CLIENT_ID_STAGE: ${{ secrets.IDP_GITHUB_CLIENT_ID_STAGE }}
           IDP_GITHUB_CLIENT_SECRET_STAGE: ${{ secrets.IDP_GITHUB_CLIENT_SECRET_STAGE }}
         run: |
+          : "${VM_ID:?Set VM_ID in the stage environment}"
+          : "${YC_SA_KEY:?Set YC_SA_KEY in the stage environment}"
           : "${SSH_PRIVATE_KEY:?Set SSH_PRIVATE_KEY in the stage environment}"
           : "${SSH_KNOWN_HOSTS:?Set SSH_KNOWN_HOSTS in the stage environment}"
           : "${IDP_GITHUB_CLIENT_ID_STAGE:?Set IDP_GITHUB_CLIENT_ID_STAGE in the stage environment}"
           : "${IDP_GITHUB_CLIENT_SECRET_STAGE:?Set IDP_GITHUB_CLIENT_SECRET_STAGE in the stage environment}"
           if [[ ! "$STAGE_DOMAIN" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$ || "$STAGE_DOMAIN" == *.localhost ]]; then
-            echo "Set STAGE_DOMAIN in the stage environment to the public web hostname." >&2
+            echo "Set STAGE_DOMAIN to the public web hostname, for example stage.<static-ip>.sslip.io." >&2
             exit 1
           fi
+          for host in "$STAGE_DOMAIN" "auth.$STAGE_DOMAIN"; do
+            if ! getent hosts "$host" >/dev/null; then
+              echo "DNS does not resolve $host; point it at the stage VM static IP." >&2
+              exit 1
+            fi
+          done
       - name: Resolve published image digests
         shell: bash
         env:
@@ -152,6 +167,7 @@ jobs:
       - name: Deploy over SSH
         timeout-minutes: 35
         env:
+          GH_TOKEN: ${{ github.token }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
           IDP_GITHUB_CLIENT_ID_STAGE: ${{ secrets.IDP_GITHUB_CLIENT_ID_STAGE }}

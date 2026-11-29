@@ -112,6 +112,7 @@ flowchart LR
   check --> stop["Остановка ВМ через 15 минут"]
 ```
 
+- Первый запуск CD выполняется с `bootstrap`: `cluster.sh` ставит cluster-tier и сертификат, `secrets.sh` создаёт начальные Secret. Повторные выкладки идут без `bootstrap`.
 - Образы stage получают тег `<sha>-<run_id>` в `ghcr.io/<владелец>/<репозиторий>-<сервис>`. Helmfile развёртывает их по digest.
 - Собираются все четыре образа с одним `<sha>`: в кластере всегда согласованный набор версий. Слои кешируются в кеше GitHub Actions, поэтому это дёшево.
 - Job `migrate` запускает EF Core миграции App. Затем Job `migrate-worker` из образа Worker объявляет очередь и привязки RabbitMQ и применяет миграции проекций. Свою схему IdP ведёт сам.
@@ -145,12 +146,13 @@ flowchart LR
 ```
 
 Публичный `stage` работает на выделенной ВМ. Настройки окружений лежат в
-`deploy/values/<env>.yaml`. Для `stage` GitHub Actions передаёт публичный домен
-через `STAGE_DOMAIN`.
+`deploy/values/<env>.yaml`. Для `stage` GitHub Actions передаёт публичный хост
+через `STAGE_DOMAIN`. Домен покупать не обязательно: подойдёт
+`stage.<статический-ip>.sslip.io`, а TLS выпустит Let's Encrypt через cert-manager.
 
 `realtime` всегда `replicas: 1` в обоих окружениях: ticket хранится в памяти пода (ADR-006). При выкатке новый под поднимается до остановки старого, и ticket старого не найдётся. Поэтому для `realtime` стратегия `Recreate`, а клиент при ошибке подключения запрашивает ticket заново.
 
-CRD Gateway API и Traefik ставятся один раз на кластер (ADR-004), не в CD: CRD из релиза `kubernetes-sigs/gateway-api`, Traefik Helm-чартом. Скрипт `deploy/scripts/cluster.sh`: CRD и релизы helmfile с меткой `tier: cluster`, среди них сбор логов ([logging.md](logging.md)). Администратор запускает скрипт при подготовке кластера. Без Gateway API и Traefik CD упадёт на `HTTPRoute`.
+CRD Gateway API и Traefik ставятся один раз на кластер (ADR-004), не в CD: CRD из релиза `kubernetes-sigs/gateway-api`, Traefik Helm-чартом. Для публичного stage там же ставятся cert-manager и `Certificate` Let's Encrypt с HTTP-01 через Gateway: порт 80 открыт наружу, сертификат продлевается автоматически. Скрипт `deploy/scripts/cluster.sh`: CRD и релизы helmfile с меткой `tier: cluster`, среди них сбор логов ([logging.md](logging.md)). Администратор запускает скрипт при подготовке кластера. Без Gateway API и Traefik CD упадёт на `HTTPRoute`.
 
 В каждом namespace свой IdP со своей БД. Настройки IdP (клиенты, redirect URI) должны храниться в репозитории, а не в админке. Для ZITADEL (ADR-007) применяем их через Terraform-провайдер или Management API из CI.
 

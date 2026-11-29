@@ -223,40 +223,53 @@ kubectl -n shubcord-stage create secret docker-registry ghcr \
 
 ## Публичный stage на K3s
 
+Домен покупать не нужно: используйте `sslip.io`. Хост вида
+`stage.<статический-ip>.sslip.io` и `auth.stage.<статический-ip>.sslip.io`
+резолвятся в этот IP без настройки DNS. Например, для IP `203.0.113.10`
+это `stage.203.0.113.10.sslip.io`.
+
 1. Подготовьте отдельную stage-ВМ со статическим IP. Установите K3s с `--disable=traefik`
-   и оставьте включённым ServiceLB. Направьте оба домена на статический IP машины.
-   Например, `stage.example.org` и `auth.stage.example.org`. Откройте TCP 443 для
-   браузеров и TCP 22 для раннера GitHub Actions. Оставьте TCP 6443 закрытым извне.
-2. Подготовьте сертификат с полной цепочкой для обоих доменов. Настройте кластер
-   от имени администратора:
+   и оставьте включённым ServiceLB. Откройте TCP 443 для браузеров, TCP 22 для раннера
+   GitHub Actions и TCP 80 для HTTP-01 проверки Let's Encrypt. Оставьте TCP 6443
+   закрытым извне.
+2. Настройте кластер от имени администратора:
 
    ```bash
    kubectl create namespace traefik
-   kubectl -n traefik create secret tls shubcord-stage-tls --cert=fullchain.pem --key=privkey.pem
-   STAGE_DOMAIN=stage.example.org deploy/scripts/cluster.sh
+   STAGE_DOMAIN=stage.203.0.113.10.sslip.io deploy/scripts/cluster.sh
    deploy/scripts/secrets.sh stage
    ```
 
-   Создайте Secret `ghcr` по инструкции выше. При обновлении сертификата обновите
-   `shubcord-stage-tls` в namespace `traefik`.
-3. В настройках GitHub OAuth App укажите callback `https://auth.stage.example.org/idps/callback`.
-   Подставьте свой домен входа.
+   `cluster.sh` ставит cert-manager, Traefik, Gateway, `ClusterIssuer` Let's Encrypt
+   и `Certificate` для `$STAGE_DOMAIN` и `auth.$STAGE_DOMAIN`, затем ждёт готовности
+   сертификата. Секрет `shubcord-stage-tls` создаётся автоматически и продлевается
+   cert-manager. Если домен появится позже, укажите его в `STAGE_DOMAIN`, направьте
+   A-записи на статический IP и повторите `cluster.sh`; callback GitHub OAuth App
+   тоже нужно обновить. Схема выкладки не меняется.
+
+   CD обновляет Secret `ghcr` перед выкаткой из `GITHUB_TOKEN`; для ручной
+   выкатки создайте его по инструкции выше.
+3. В настройках GitHub OAuth App укажите callback
+   `https://auth.<STAGE_DOMAIN>/idps/callback`, например
+   `https://auth.stage.203.0.113.10.sslip.io/idps/callback`.
 4. На ВМ добавьте публичный ключ CI в `authorized_keys` пользователя `shubcord`.
    Разрешите ему SSH-перенаправление на `127.0.0.1:6443` и чтение
    `/etc/rancher/k3s/k3s.yaml` через `sudo -n cat`. Этот kubeconfig даёт права
    администратора выделенного stage-кластера. Строку `known_hosts` составьте
-   из домена чата и публичного SSH-ключа сервера, сверенного через консоль ВМ.
+   из `STAGE_DOMAIN` и публичного SSH-ключа сервера, сверенного через консоль ВМ.
 5. В GitHub Environment `stage` задайте переменные и секреты:
 
    | Где | Имена и значения |
    |---|---|
-   | Variables | `VM_ID` — ID stage-ВМ, `STAGE_DOMAIN` — домен чата, `SSH_KNOWN_HOSTS` — строка с проверенным ключом сервера |
+   | Variables | `VM_ID` — ID stage-ВМ, `STAGE_DOMAIN` — публичный хост, например `stage.203.0.113.10.sslip.io`, `SSH_KNOWN_HOSTS` — строка с проверенным ключом сервера |
    | Secrets | `YC_SA_KEY` — JSON-ключ сервисного аккаунта с ролью `compute.operator` на этой ВМ, `SSH_PRIVATE_KEY` — приватный ключ CI |
    | Secrets | `IDP_GITHUB_CLIENT_ID_STAGE` и `IDP_GITHUB_CLIENT_SECRET_STAGE` — ключи GitHub OAuth App |
 6. В GitHub Environment `stage` разрешите деплой только из ветки `dev`.
    Для ручного запуска GitHub требует `.github/workflows/cd.yml` в ветке по умолчанию (`main`).
 7. Дождитесь успешного CI для последнего коммита в `dev`. Откройте **Actions → CD → Run workflow**,
-   выберите ветку `dev` и запустите workflow. Он запустит ВМ, подключится к K3s через
+   выберите ветку `dev`. При первом запуске включите `bootstrap`: workflow выполнит
+   `cluster.sh` и `secrets.sh`, затем выкатит приложение. Повторные выкладки
+   запускайте без `bootstrap`. Workflow запустит ВМ, подключится к K3s через
    SSH-туннель и проверит HTTPS, `/api/health` и адрес издателя OIDC.
 8. Для приёмки войдите через GitHub и проверьте обмен сообщениями между двумя сессиями.
    Workflow оставит ВМ включённой на 15 минут после проверок, затем остановит её.

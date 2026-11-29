@@ -32,19 +32,24 @@ printf '%s\n' "$SSH_PRIVATE_KEY" > "$temp/key"
 printf '%s\n' "$SSH_KNOWN_HOSTS" > "$temp/known_hosts"
 unset SSH_PRIVATE_KEY
 
-for attempt in $(seq 1 15); do
+echo "Waiting for SSH on $host..."
+for attempt in $(seq 1 60); do
     if ssh "${ssh_options[@]}" -M -fNT -L 127.0.0.1:6443:127.0.0.1:6443 "$host"; then
         break
     fi
-    if [ "$attempt" -eq 15 ]; then
+    if [ "$attempt" -eq 60 ]; then
         echo "Could not establish the SSH tunnel to stage." >&2
         exit 1
     fi
     sleep 5
 done
 
+echo "Waiting for cloud-init on $host..."
+timeout 600s ssh "${ssh_options[@]}" "$host" 'cloud-init status --wait >/dev/null 2>&1 || true' || true
+
+echo "Waiting for K3s through the SSH tunnel..."
 ready=0
-for attempt in $(seq 1 15); do
+for attempt in $(seq 1 60); do
     if timeout 10s ssh "${ssh_options[@]}" "$host" 'sudo -n cat /etc/rancher/k3s/k3s.yaml' > "$KUBECONFIG" \
         && [ "$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')" = 'https://127.0.0.1:6443' ] \
         && kubectl --request-timeout=5s get --raw=/readyz >/dev/null; then
@@ -58,5 +63,22 @@ if [ "$ready" -ne 1 ]; then
     exit 1
 fi
 
+kubectl wait --for=condition=Ready node --all --timeout=300s
+
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
+
+if [ "${STAGE_BOOTSTRAP:-0}" = "1" ]; then
+    echo "Bootstrapping cluster components and secrets..."
+    "$repo_root/deploy/scripts/cluster.sh"
+    "$repo_root/deploy/scripts/secrets.sh" stage
+fi
+
+if [ -n "${GH_TOKEN:-}" ]; then
+    kubectl -n shubcord-stage create secret docker-registry ghcr \
+        --docker-server=ghcr.io \
+        --docker-username="${GITHUB_ACTOR:?Set GITHUB_ACTOR}" \
+        --docker-password="$GH_TOKEN" \
+        --dry-run=client -o yaml | kubectl apply -f -
+fi
+
 "$repo_root/deploy/scripts/deploy.sh" stage

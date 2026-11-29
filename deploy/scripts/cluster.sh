@@ -9,17 +9,19 @@ kubectl apply --server-side \
   -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/standard-install.yaml"
 
 kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+kubectl create namespace traefik --dry-run=client -o yaml | kubectl apply -f -
 if ! kubectl -n monitoring get secret grafana >/dev/null 2>&1; then
   kubectl -n monitoring create secret generic grafana \
     --from-literal=admin-user=admin \
     --from-literal=admin-password="$(openssl rand -hex 16)"
 fi
 
-if [ -n "${STAGE_DOMAIN:-}" ]; then
-    kubectl -n traefik get secret shubcord-stage-tls >/dev/null
-fi
-
 helmfile -f deploy/helmfile.yaml.gotmpl -e stage -l tier=cluster sync
+
+if [ -n "${STAGE_DOMAIN:-}" ]; then
+    kubectl wait --for=condition=Ready clusterissuer/letsencrypt --timeout=120s
+    kubectl -n traefik wait --for=condition=Ready certificate/shubcord-stage-tls --timeout=600s
+fi
 
 . deploy/scripts/idp-lib.sh
 
