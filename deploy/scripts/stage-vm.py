@@ -12,7 +12,6 @@ from urllib.request import Request, urlopen
 
 IAM_URL = "https://iam.api.cloud.yandex.net/iam/v1/tokens"
 COMPUTE_URL = "https://compute.api.cloud.yandex.net/compute/v1/instances"
-OPERATION_URL = "https://operation.api.cloud.yandex.net/operations"
 
 
 def api(url, *, token=None, payload=None):
@@ -74,14 +73,18 @@ def set_power(instance_id, token, command):
     else:
         raise RuntimeError(f"Timed out waiting to {command} the stage VM")
 
-    operation = api(f"{instance_url}:{command}", token=token, payload={})
-    while not operation.get("done") and time.monotonic() < deadline:
+    api(f"{instance_url}:{command}", token=token, payload={})
+    while time.monotonic() < deadline:
+        status = api(instance_url, token=token)["status"]
+        if status == target:
+            print(f"Stage VM {command} completed.")
+            return
+        if status == source:
+            raise RuntimeError(f"Stage VM {command} operation did not succeed")
+        if status not in {"STARTING", "STOPPING", "RESTARTING"}:
+            raise RuntimeError(f"Cannot {command} the stage VM in state {status}")
         time.sleep(5)
-        operation = api(f"{OPERATION_URL}/{operation['id']}", token=token)
-    if not operation.get("done") or operation.get("error"):
-        code = operation.get("error", {}).get("code", "timeout")
-        raise RuntimeError(f"Stage VM {command} operation did not succeed ({code})")
-    print(f"Stage VM {command} completed.")
+    raise RuntimeError(f"Timed out waiting to {command} the stage VM")
 
 
 def main():
