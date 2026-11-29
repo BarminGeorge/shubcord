@@ -21,6 +21,94 @@ public sealed class RealtimeAcceptanceTests
     private readonly Guid server = Guid.NewGuid();
     private readonly Guid channel = Guid.NewGuid();
 
+    [Test]
+    public async Task PresenceRetriesTheFirstLoadAndRemovesTheUserOnlyAfterTheLastTab()
+    {
+        var attempts = 0;
+        var retry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var host = new RealtimeWebApplicationFactory();
+        await using var factory = WithDirectory(host, async (path, token) =>
+        {
+            if (path != UserServers(author))
+                return Lookup(path);
+            if (Interlocked.Increment(ref attempts) == 1)
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            await retry.Task.WaitAsync(token);
+            return Lookup(path);
+        });
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = timeout.Token;
+        using var subscribedTab = await SubscriptionTests.Connect(factory, observer, token);
+        await Subscribe(subscribedTab, token);
+        using var firstTab = await SubscriptionTests.Connect(factory, author, token);
+        var before = await Send(subscribedTab, "GetPresence", [server], token);
+        Assert.That(OnlineUsers(await Read(subscribedTab, frame => HasInvocation(frame, before), token)), Is.EqualTo(new[] { observer }));
+
+        retry.SetResult();
+        await Read(subscribedTab, frame => IsPresenceChange(frame, author, true), token);
+        using var secondTab = await SubscriptionTests.Connect(factory, author, token);
+        await firstTab.CloseAsync(WebSocketCloseStatus.NormalClosure, null, token);
+        var whileConnected = await Send(subscribedTab, "GetPresence", [server], token);
+        Assert.That(OnlineUsers(await Read(subscribedTab, frame => HasInvocation(frame, whileConnected), token)),
+            Is.EquivalentTo(new[] { observer, author }));
+        Assert.That(attempts, Is.EqualTo(2));
+
+        await secondTab.CloseAsync(WebSocketCloseStatus.NormalClosure, null, token);
+        await Read(subscribedTab, frame => IsPresenceChange(frame, author, false), token);
+    }
+
+    [TestCase("presence")]
+    [TestCase("subscription")]
+    public async Task AnOlderAppResponseCannotOverwriteARevocation(string scenario)
+    {
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var membershipChecks = 0;
+        await using var host = new RealtimeWebApplicationFactory();
+        await using var factory = WithDirectory(host, async (path, token) =>
+        {
+            if (path == UserServers(author) && scenario == "presence")
+            {
+                pending.TrySetResult();
+                await release.Task.WaitAsync(token);
+                return Lookup(path);
+            }
+            if (path == UserMembership(author))
+            {
+                if (scenario == "subscription" && Interlocked.Increment(ref membershipChecks) == 1)
+                {
+                    pending.TrySetResult();
+                    await release.Task.WaitAsync(token);
+                    return Lookup(path);
+                }
+                return Json(new { isMember = false });
+            }
+            return Lookup(path);
+        });
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = timeout.Token;
+        using var observerSocket = await SubscriptionTests.Connect(factory, observer, token);
+        await Subscribe(observerSocket, token);
+        using var authorSocket = await SubscriptionTests.Connect(factory, author, token);
+        if (scenario == "subscription")
+            await Send(authorSocket, "SubscribeServer", [server], token);
+        await pending.Task.WaitAsync(token);
+
+        var revocation = factory.Services.GetRequiredService<MembershipChecks>().RecheckAsync(author, server, token);
+        release.SetResult();
+        await revocation;
+        await Read(authorSocket, frame => HasTarget(frame, "ServerAccessRevoked"), token);
+
+        var authorPresence = await Send(authorSocket, "GetPresence", [server], token);
+        var denied = await Read(authorSocket, frame => HasInvocation(frame, authorPresence), token);
+        Assert.That(denied.GetProperty("error").GetString(), Does.EndWith("subscription.required"));
+        var observerPresence = await Send(observerSocket, "GetPresence", [server], token);
+        Assert.That(OnlineUsers(await Read(observerSocket, frame => HasInvocation(frame, observerPresence), token)),
+            Is.EqualTo(new[] { observer }));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task UnavailableMembershipPausesDeliveryAndStopsRetryingAfterDisconnect(bool timeOut)
@@ -51,16 +139,14 @@ public sealed class RealtimeAcceptanceTests
         var checks = factory.Services.GetRequiredService<MembershipChecks>();
         await checks.RecheckAsync(author, server, token);
         Assert.That(factory.Services.GetRequiredService<ServerSubscriptions>().GetRecipients(server), Has.Length.EqualTo(1));
-        var snapshot = await Send(authorSocket, "SubscribeServer", [server], token);
+        var snapshot = await Send(authorSocket, "GetPresence", [server], token);
         Assert.That((await Read(authorSocket, frame => HasInvocation(frame, snapshot), token)).GetProperty("error").GetString(),
             Does.EndWith("service_unavailable"));
 
         var unsubscribe = await Send(authorSocket, "UnsubscribeServer", [server], token);
         await Read(authorSocket, frame => HasInvocation(frame, unsubscribe), token);
         await authorSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, token);
-        var subscriptions = factory.Services.GetRequiredService<ServerSubscriptions>();
-        while (subscriptions.HasConnections(author))
-            await Task.Delay(20, token);
+        await Read(observerSocket, frame => IsPresenceChange(frame, author, false), token);
 
         clock.Offset = TimeSpan.FromMinutes(1);
         await checks.RetryAsync(token);
@@ -110,11 +196,41 @@ public sealed class RealtimeAcceptanceTests
         Assert.That(subscriptions.GetRecipients(server), Has.Length.EqualTo(3), "The retry resumes both tabs.");
     }
 
+    [Test]
+    public async Task AFailedConnectLeavesNoGhostConnection()
+    {
+        await using var host = new RealtimeWebApplicationFactory();
+        await using var factory = WithDirectory(host, (path, _) => path == UserServers(author)
+            ? throw new NotSupportedException("Synthetic unexpected response.")
+            : Task.FromResult(Lookup(path)));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = timeout.Token;
+        using var observerSocket = await SubscriptionTests.Connect(factory, observer, token);
+        await Subscribe(observerSocket, token);
+        var subscriptions = factory.Services.GetRequiredService<ServerSubscriptions>();
+
+        try
+        {
+            using var failed = await SubscriptionTests.Connect(factory, author, token);
+            await SubscriptionTests.ReceiveFrame(failed, token);
+        }
+        catch (Exception exception) when (exception is WebSocketException or AssertionException)
+        {
+        }
+
+        while (subscriptions.ConnectionCount != 1)
+            await Task.Delay(20, token);
+        Assert.That(subscriptions.HasConnections(author), Is.False);
+        var presence = await Send(observerSocket, "GetPresence", [server], token);
+        Assert.That(OnlineUsers(await Read(observerSocket, frame => HasInvocation(frame, presence), token)),
+            Is.EqualTo(new[] { observer }));
+    }
+
     private async Task Subscribe(WebSocket socket, CancellationToken token)
     {
         var id = await Send(socket, "SubscribeServer", [server], token);
         var completion = await Read(socket, frame => HasInvocation(frame, id), token);
-        Assert.That(completion.TryGetProperty("error", out _), Is.False);
+        Assert.That(completion.TryGetProperty("result", out _), Is.True);
     }
 
     private HttpResponseMessage Lookup(string path)

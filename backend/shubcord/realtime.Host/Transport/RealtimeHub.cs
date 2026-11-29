@@ -14,15 +14,11 @@ internal sealed class RealtimeHub(
 {
     private Guid UserId => Guid.Parse(Context.UserIdentifier!);
 
-    public override Task OnConnectedAsync()
-    {
-        subscriptions.Connect(UserId, Context.ConnectionId, Context.ConnectionAborted);
-        return Task.CompletedTask;
-    }
+    public override Task OnConnectedAsync() => checks.ConnectAsync(UserId, Context.ConnectionId, Context.ConnectionAborted);
 
     public override Task OnDisconnectedAsync(Exception? exception) => checks.DisconnectAsync(UserId, Context.ConnectionId);
 
-    public Task SubscribeServer(Guid serverId)
+    public Task<PresenceSnapshot> SubscribeServer(Guid serverId)
     {
         ValidateServer(serverId);
         EnsureReady();
@@ -46,6 +42,13 @@ internal sealed class RealtimeHub(
         ValidateServer(serverId);
         return subscriptions.WithUserLockAsync(UserId,
             () => Task.FromResult(subscriptions.Unsubscribe(Context.ConnectionId, serverId)), Context.ConnectionAborted);
+    }
+
+    public PresenceSnapshot GetPresence(Guid serverId)
+    {
+        ValidateServer(serverId);
+        EnsureReady();
+        return subscriptions.GetPresence(UserId, Context.ConnectionId, serverId);
     }
 
     private void EnsureReady()
