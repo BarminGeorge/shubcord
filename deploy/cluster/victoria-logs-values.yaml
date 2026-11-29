@@ -1,0 +1,15 @@
+server:
+  fullnameOverride: victoria-logs
+  retentionPeriod: 7d
+  retentionMaxDiskUsagePercent: 80
+  persistentVolume:
+    enabled: true
+    size: 1Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+      ephemeral-storage: 64Mi
+    limits:
+      memory: 512Mi
+      ephemeral-storage: 256Mi

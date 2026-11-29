@@ -1,0 +1,24 @@
+{{- range $name, $path := dict "app" "/api" "realtime" "/hub" "web" "/" }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/part-of: shubcord
+spec:
+  parentRefs:
+    - name: shubcord
+      namespace: traefik
+      sectionName: web
+  hostnames:
+    - {{ $.Values.domain }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ $path }}
+      backendRefs:
+        - name: {{ $name }}
+          port: 80
+{{- end }}

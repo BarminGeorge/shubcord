@@ -1,0 +1,31 @@
+using app.Domain.Errors;
+using app.Domain.Messages;
+using FluentResults;
+
+namespace app.Domain.Servers;
+
+public static class ServerAccessPolicy
+{
+    public static Result EnsureMember(ServerMember? membership, Guid serverId)
+    {
+        return membership is not null && membership.ServerId == serverId
+            ? Result.Ok()
+            : Result.Fail(DomainErrors.MembershipRequired);
+    }
+
+    public static Result EnsureOwner(Server server, Guid userId)
+    {
+        return server.IsOwner(userId) ? Result.Ok() : Result.Fail(DomainErrors.OwnerRequired);
+    }
+
+    public static Result EnsureCanModifyMessage(Message message, ServerMember? membership)
+    {
+        var member = EnsureMember(membership, message.ServerId);
+        if (member.IsFailed)
+            return member;
+
+        return message.AuthorId == membership!.UserId
+            ? Result.Ok()
+            : Result.Fail(DomainErrors.MessageNotAuthor);
+    }
+}

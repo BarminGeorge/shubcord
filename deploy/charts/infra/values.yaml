@@ -1,0 +1,12 @@
+storage: 1Gi
+
+rabbitmq:
+  memoryLimitMi: 512
+
+databases:
+  postgres:
+    name: shubcord
+    user: shubcord
+  idp-postgres:
+    name: idp
+    user: idp

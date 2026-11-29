@@ -1,0 +1,223 @@
+environments:
+  stage: {}
+  prod: {}
+
+---
+
+repositories:
+  - name: traefik
+    url: https://traefik.github.io/charts
+  - name: vm
+    url: https://victoriametrics.github.io/helm-charts
+  - name: vector
+    url: https://helm.vector.dev
+  - name: prometheus-community
+    url: https://prometheus-community.github.io/helm-charts
+  - name: grafana-community
+    url: https://grafana-community.github.io/helm-charts
+  - name: zitadel
+    url: https://charts.zitadel.com
+  - name: jetstack
+    url: https://charts.jetstack.io
+
+helmDefaults:
+  wait: true
+  timeout: 300
+
+{{- $stageDomain := "" }}
+{{- if eq .Environment.Name "stage" }}
+{{- $stageDomain = env "STAGE_DOMAIN" }}
+{{- end }}
+releases:
+  - name: traefik
+    namespace: traefik
+    chart: traefik/traefik
+    version: 42.1.1
+    # LoadBalancer в minikube остаётся pending: helm не дождётся ingress IP.
+    # Готовность Gateway проверяет cluster.sh.
+    wait: false
+    labels:
+      tier: cluster
+    values:
+      - cluster/traefik-values.yaml
+      {{- if $stageDomain }}
+      - ports:
+          web:
+            exposedPort: 80
+            expose:
+              default: true
+        gateway:
+          listeners:
+            web:
+              port: 8443
+              protocol: HTTPS
+              mode: Terminate
+              certificateRefs:
+                - name: shubcord-stage-tls
+            acme:
+              port: 8000
+              protocol: HTTP
+              namespacePolicy:
+                from: All
+      {{- end }}
+
+  {{- if $stageDomain }}
+
+  - name: cert-manager
+    namespace: cert-manager
+    chart: jetstack/cert-manager
+    version: v1.21.3
+    createNamespace: true
+    labels:
+      tier: cluster
+    values:
+      - crds:
+          enabled: true
+
+  - name: tls
+    namespace: traefik
+    chart: ./charts/tls
+    labels:
+      tier: cluster
+    needs:
+      - cert-manager/cert-manager
+      - traefik/traefik
+    values:
+      - domain: {{ $stageDomain | quote }}
+
+  {{- end }}
+
+  - name: victoria-logs
+    namespace: logging
+    chart: vm/victoria-logs-single
+    version: 0.13.10
+    labels:
+      tier: cluster
+    values:
+      - cluster/victoria-logs-values.yaml
+
+  - name: vector
+    namespace: logging
+    chart: vector/vector
+    version: 0.60.0
+    labels:
+      tier: cluster
+    needs:
+      - logging/victoria-logs
+    values:
+      - cluster/vector-values.yaml
+
+  - name: victoria-metrics
+    namespace: monitoring
+    chart: vm/victoria-metrics-single
+    version: 0.51.0
+    labels:
+      tier: cluster
+    values:
+      - cluster/victoria-metrics-values.yaml
+
+  - name: kube-state-metrics
+    namespace: monitoring
+    chart: prometheus-community/kube-state-metrics
+    version: 9.0.1
+    labels:
+      tier: cluster
+    values:
+      - cluster/kube-state-metrics-values.yaml
+
+  - name: victoria-traces
+    namespace: monitoring
+    chart: vm/victoria-traces-single
+    version: 0.1.13
+    labels:
+      tier: cluster
+    values:
+      - cluster/victoria-traces-values.yaml
+
+  - name: grafana
+    namespace: monitoring
+    chart: grafana-community/grafana
+    version: 14.4.1
+    labels:
+      tier: cluster
+    needs:
+      - monitoring/victoria-metrics
+      - monitoring/victoria-traces
+    values:
+      - cluster/grafana-values.yaml
+      - cluster/grafana-dashboards.yaml.gotmpl
+
+  - name: infra
+    namespace: shubcord-{{ .Environment.Name }}
+    chart: ./charts/infra
+    labels:
+      tier: app
+    values:
+      - values/{{ .Environment.Name }}.yaml
+      {{- if $stageDomain }}
+      - publicHttps: true
+      {{- end }}
+
+  - name: idp
+    namespace: shubcord-{{ .Environment.Name }}
+    chart: zitadel/zitadel
+    version: 10.4.0
+    labels:
+      tier: app
+    needs:
+      - shubcord-{{ .Environment.Name }}/infra
+    values:
+      - zitadel/values.yaml
+      - values/{{ .Environment.Name }}.yaml
+      {{- if $stageDomain }}
+      - zitadel:
+          configmapConfig:
+            ExternalDomain: {{ printf "auth.%s" $stageDomain | quote }}
+            ExternalSecure: true
+            ExternalPort: 443
+        login:
+          customConfigmapConfig: |
+            ZITADEL_LOGINCLIENT_KEYFILE="/login-service-key/tls.key"
+            AUDIENCE="https://$ZITADEL_EXTERNALDOMAIN"
+            ZITADEL_API_URL="http://idp-zitadel:8080"
+            CUSTOM_REQUEST_HEADERS="Host:$ZITADEL_EXTERNALDOMAIN,X-Zitadel-Public-Host:$ZITADEL_EXTERNALDOMAIN,X-Forwarded-Proto:https"
+      {{- end }}
+
+  - name: app
+    namespace: shubcord-{{ .Environment.Name }}
+    chart: ./charts/app
+    labels:
+      tier: app
+    needs:
+      - shubcord-{{ .Environment.Name }}/infra
+      - shubcord-{{ .Environment.Name }}/idp
+    values:
+      - values/{{ .Environment.Name }}.yaml
+      {{- if $stageDomain }}
+      - domain: {{ $stageDomain | quote }}
+        publicHttps: true
+      {{- end }}
+      {{- if env "IMAGE_TAG" }}
+      - placeholders: false
+      {{- end }}
+    setString:
+      - name: image.tag
+        value: {{ env "IMAGE_TAG" | quote }}
+      {{- range $service := list "app" "worker" "realtime" "web" }}
+      {{- if $image := env (printf "DEPLOY_%s_IMAGE" (upper $service)) }}
+      - name: services.{{ $service }}.image
+        value: {{ $image | quote }}
+      {{- else if $image := env (printf "LOCAL_%s_IMAGE" (upper $service)) }}
+      - name: services.{{ $service }}.image
+        value: {{ $image | quote }}
+      - name: services.{{ $service }}.imagePullPolicy
+        value: Never
+      {{- end }}
+      {{- end }}
+      - name: auth.audience
+        value: {{ env "IDP_AUDIENCE" | quote }}
+      - name: auth.clientId
+        value: {{ env "IDP_CLIENT_ID" | quote }}
+      - name: auth.githubIdpId
+        value: {{ env "IDP_GITHUB_ID" | quote }}
+    timeout: 600

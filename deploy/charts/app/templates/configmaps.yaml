@@ -1,0 +1,30 @@
+{{- $idpAuthority := printf "http://auth.%s:%v" .Values.domain .Values.idpPort }}
+{{- if .Values.publicHttps }}
+{{- $idpAuthority = printf "https://auth.%s" .Values.domain }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: auth
+  labels:
+    app.kubernetes.io/part-of: shubcord
+data:
+  Auth__Authority: {{ $idpAuthority | quote }}
+  Auth__Audience: {{ .Values.auth.audience | quote }}
+  Auth__MetadataAddress: {{ printf "%s/.well-known/openid-configuration" $idpAuthority | quote }}
+  Auth__RequireHttpsMetadata: {{ .Values.publicHttps | default false | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+  labels:
+    app.kubernetes.io/part-of: shubcord
+data:
+  config.js: |
+    window.SHUBCORD_CONFIG = {
+      authority: "{{ $idpAuthority }}",
+      clientId: "{{ .Values.auth.clientId }}",
+      projectId: "{{ .Values.auth.audience }}",
+      githubIdpId: "{{ .Values.auth.githubIdpId }}",
+    };

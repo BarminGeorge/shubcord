@@ -1,0 +1,15 @@
+server:
+  fullnameOverride: victoria-traces
+  retentionPeriod: 7d
+  retentionDiskSpaceUsage: 800MiB
+  persistentVolume:
+    enabled: true
+    size: 1Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+      ephemeral-storage: 64Mi
+    limits:
+      memory: 256Mi
+      ephemeral-storage: 256Mi

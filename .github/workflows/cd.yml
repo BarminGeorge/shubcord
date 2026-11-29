@@ -1,0 +1,193 @@
+name: CD
+
+on:
+  workflow_dispatch:
+    inputs:
+      bootstrap:
+        description: Install cluster components and initial secrets
+        type: boolean
+        default: false
+
+permissions: {}
+
+env:
+  IMAGE_TAG: ${{ github.sha }}-${{ github.run_id }}
+
+jobs:
+  verify-ci:
+    name: Verify dev CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Require successful CI for the selected commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/dev ]]; then
+            echo "::error::Select the dev branch when running CD."
+            exit 1
+          fi
+
+          result="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f branch=dev -f event=push -f head_sha="$GITHUB_SHA" -F per_page=1 \
+            --jq '.workflow_runs[0] | .conclusion // .status // "missing"')"
+          if [[ "$result" != success ]]; then
+            echo "::error::CI for $GITHUB_SHA on dev must finish successfully before deployment. Current result: $result."
+            exit 1
+          fi
+
+  publish:
+    needs: verify-ci
+    name: Publish ${{ matrix.service }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: app
+            context: .
+            dockerfile: backend/shubcord/Dockerfile
+          - service: worker
+            context: .
+            dockerfile: backend/shubcord/worker.Host/Dockerfile
+          - service: realtime
+            context: backend/shubcord
+            dockerfile: backend/shubcord/realtime.Host/Dockerfile
+          - service: web
+            context: .
+            dockerfile: frontend/shubcord/Dockerfile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Set image repository
+        id: image
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          repository="$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          printf 'repository=ghcr.io/%s-%s\n' "$repository" "$SERVICE" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: ${{ steps.image.outputs.repository }}:${{ env.IMAGE_TAG }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  deploy:
+    name: Deploy to stage
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    environment: stage
+    concurrency:
+      group: deploy-stage
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      VM_ID: ${{ vars.VM_ID }}
+      STAGE_DOMAIN: ${{ vars.STAGE_DOMAIN }}
+      STAGE_BOOTSTRAP: ${{ inputs.bootstrap && '1' || '0' }}
+      HELM_VERSION: v4.3.1
+      HELM_SHA256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
+      HELMFILE_VERSION: 1.8.3
+      HELMFILE_SHA256: 7d79c6d2099a4819213873164eda23bdbd32f1404fec7a7104d934e5d102596f
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install Helm and Helmfile
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLo helm.tar.gz "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz"
+          curl -fsSLo helmfile.tar.gz "https://github.com/helmfile/helmfile/releases/download/v$HELMFILE_VERSION/helmfile_${HELMFILE_VERSION}_linux_amd64.tar.gz"
+          printf '%s  %s\n' "$HELM_SHA256" helm.tar.gz "$HELMFILE_SHA256" helmfile.tar.gz | sha256sum -c
+          sudo tar -xzf helm.tar.gz -C /usr/local/bin --strip-components=1 linux-amd64/helm
+          sudo tar -xzf helmfile.tar.gz -C /usr/local/bin helmfile
+      - name: Check stage settings
+        env:
+          YC_SA_KEY: ${{ secrets.YC_SA_KEY }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+          IDP_GITHUB_CLIENT_ID_STAGE: ${{ secrets.IDP_GITHUB_CLIENT_ID_STAGE }}
+          IDP_GITHUB_CLIENT_SECRET_STAGE: ${{ secrets.IDP_GITHUB_CLIENT_SECRET_STAGE }}
+        run: |
+          : "${VM_ID:?Set VM_ID in the stage environment}"
+          : "${YC_SA_KEY:?Set YC_SA_KEY in the stage environment}"
+          : "${SSH_PRIVATE_KEY:?Set SSH_PRIVATE_KEY in the stage environment}"
+          : "${SSH_KNOWN_HOSTS:?Set SSH_KNOWN_HOSTS in the stage environment}"
+          : "${IDP_GITHUB_CLIENT_ID_STAGE:?Set IDP_GITHUB_CLIENT_ID_STAGE in the stage environment}"
+          : "${IDP_GITHUB_CLIENT_SECRET_STAGE:?Set IDP_GITHUB_CLIENT_SECRET_STAGE in the stage environment}"
+          if [[ ! "$STAGE_DOMAIN" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$ || "$STAGE_DOMAIN" == *.localhost ]]; then
+            echo "Set STAGE_DOMAIN to the public web hostname, for example stage.<static-ip>.sslip.io." >&2
+            exit 1
+          fi
+          for host in "$STAGE_DOMAIN" "auth.$STAGE_DOMAIN"; do
+            if ! getent hosts "$host" >/dev/null; then
+              echo "DNS does not resolve $host; point it at the stage VM static IP." >&2
+              exit 1
+            fi
+          done
+      - name: Resolve published image digests
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s\n' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+
+          prefix="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          for service in app worker realtime web; do
+            repository="$prefix-$service"
+            digest="$(docker buildx imagetools inspect "$repository:$IMAGE_TAG" --format '{{json .Manifest}}' |
+              jq -er '.digest | select(test("^sha256:[a-f0-9]{64}$"))')"
+            service_key="$(printf '%s' "$service" | tr '[:lower:]' '[:upper:]')"
+            printf 'DEPLOY_%s_IMAGE=%s@%s\n' "$service_key" "$repository" "$digest" >> "$GITHUB_ENV"
+          done
+      - name: Start the stage VM
+        id: start-vm
+        env:
+          YC_SA_KEY: ${{ secrets.YC_SA_KEY }}
+        run: python3 deploy/scripts/stage-vm.py start
+      - name: Deploy over SSH
+        timeout-minutes: 35
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+          IDP_GITHUB_CLIENT_ID_STAGE: ${{ secrets.IDP_GITHUB_CLIENT_ID_STAGE }}
+          IDP_GITHUB_CLIENT_SECRET_STAGE: ${{ secrets.IDP_GITHUB_CLIENT_SECRET_STAGE }}
+        run: bash deploy/scripts/stage-deploy.sh
+      - name: Check the public site, API and OIDC issuer
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          curl_options=(--fail --silent --show-error --retry 4 --retry-all-errors --max-time 15)
+          curl "${curl_options[@]}" "https://$STAGE_DOMAIN/" -o /dev/null
+          curl "${curl_options[@]}" "https://$STAGE_DOMAIN/api/health" -o /dev/null
+          issuer="https://auth.$STAGE_DOMAIN"
+          curl "${curl_options[@]}" "$issuer/.well-known/openid-configuration" |
+            jq -e --arg issuer "$issuer" '.issuer == $issuer' >/dev/null
+      - name: Wait for stage review
+        if: always() && !cancelled() && steps.start-vm.outcome == 'success'
+        run: sleep 900
+      - name: Stop the stage VM
+        if: always() && steps.start-vm.outcome != 'skipped' && steps.start-vm.outcome != ''
+        env:
+          YC_SA_KEY: ${{ secrets.YC_SA_KEY }}
+        run: python3 deploy/scripts/stage-vm.py stop

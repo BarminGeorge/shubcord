@@ -1,0 +1,131 @@
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.service }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/part-of: shubcord
+spec:
+  selector:
+    app.kubernetes.io/name: {{ $name }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/part-of: shubcord
+spec:
+  replicas: {{ $svc.replicas }}
+  strategy:
+    {{- if eq ($svc.strategy | default "") "Recreate" }}
+    type: Recreate
+    {{- else }}
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    {{- end }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $name }}
+      {{- if or $svc.auth $svc.webConfig $svc.metrics }}
+      annotations:
+        {{- if or $svc.auth $svc.webConfig }}
+        checksum/config: {{ include (print $.Template.BasePath "/configmaps.yaml") $ | sha256sum }}
+        {{- end }}
+        {{- if $svc.metrics }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9464"
+        {{- end }}
+      {{- end }}
+    spec:
+      {{- include "app.podSecurity" $ | trim | nindent 6 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "app.image" (list $ $name $svc) }}
+          {{- with $svc.imagePullPolicy }}
+          imagePullPolicy: {{ . }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 80
+            {{- if $svc.metrics }}
+            - name: metrics
+              containerPort: 9464
+            {{- end }}
+          {{- if $svc.auth }}
+          envFrom:
+            - configMapRef:
+                name: auth
+          {{- end }}
+          {{- if or $svc.env $svc.tracing }}
+          env:
+            {{- range $svc.env }}
+            {{- include (print "app.env." .) $ | trim | nindent 12 }}
+            {{- end }}
+            {{- if $svc.metrics }}
+            - name: ASPNETCORE_URLS
+              value: "http://+:80;http://+:9464"
+            - name: Realtime__MetricsPort
+              value: "9464"
+            {{- end }}
+            {{- if $svc.tracing }}
+            {{- include "app.env.tracing" (list $ $name) | trim | nindent 12 }}
+            {{- end }}
+          {{- end }}
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          {{- if $svc.service }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          {{- end }}
+          {{- include "app.containerSecurity" $ | trim | nindent 10 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if $svc.webConfig }}
+            - name: config
+              mountPath: /usr/share/nginx/html/config.js
+              subPath: config.js
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
+        {{- if $svc.webConfig }}
+        - name: config
+          configMap:
+            name: web-config
+        {{- end }}
+{{- end }}

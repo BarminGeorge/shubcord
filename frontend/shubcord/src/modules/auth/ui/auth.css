@@ -1,0 +1,275 @@
+/* Экран входа по мотивам omarchy.org: пиксельное поле, логотип из клеток, всё по центру. */
+
+.gl-field {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.gl-auth {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: 40px 16px 48px;
+  overflow: auto;
+  font-family: var(--gl-font-hero);
+}
+
+.gl-auth__in {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 28px;
+  width: min(960px, 100%);
+  text-align: center;
+}
+
+.gl-logo {
+  display: block;
+  max-width: 100%;
+}
+
+.gl-auth__title {
+  margin: 0;
+  color: var(--gl-ink);
+  font: 500 clamp(20px, 3.2vw, 30px) / 1.3 var(--gl-font-hero);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.gl-auth__lede {
+  margin: -14px 0 0;
+  max-width: 54ch;
+  color: var(--gl-ink-2);
+  font-size: var(--gl-text-md);
+  line-height: 1.75;
+  text-wrap: balance;
+}
+
+.gl-box {
+  position: relative;
+  width: min(440px, 100%);
+  min-width: 0;
+  margin-top: 6px;
+  padding: 20px 14px 12px;
+  border: 1px solid var(--gl-line-strong);
+  border-radius: var(--gl-r-box);
+  background: var(--gl-bg);
+  text-align: left;
+}
+
+.gl-box--focus {
+  border-color: var(--gl-accent);
+}
+
+.gl-box__title {
+  position: absolute;
+  top: -0.8em;
+  right: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  line-height: 1.6;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.gl-box__title b {
+  min-width: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  color: var(--gl-ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  background: var(--gl-bg);
+}
+
+.gl-box--focus .gl-box__title b {
+  color: var(--gl-accent);
+}
+
+.gl-box__glaze {
+  position: relative;
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 24px;
+  pointer-events: none;
+}
+
+.gl-box__glaze::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 1px);
+  right: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--gl-glaze-a), var(--gl-glaze-b));
+}
+
+.gl-box__body {
+  display: grid;
+  gap: 14px;
+}
+
+.gl-box__hint {
+  margin: 0;
+  color: var(--gl-ink-2);
+  font-size: var(--gl-text-sm);
+  line-height: 1.65;
+}
+
+.gl-alert {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--gl-err);
+  border-radius: 8px;
+  color: var(--gl-err);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.gl-btn {
+  --edge: color-mix(in srgb, var(--gl-raise) 55%, #000);
+
+  border: 0;
+  border-radius: var(--gl-r-ctl);
+  background: var(--gl-raise);
+  box-shadow: inset 0 -2px 0 var(--edge);
+  color: var(--gl-ink-2);
+  font: 600 var(--gl-text-sm) / 1 var(--gl-font-mono);
+  transition:
+    background-color var(--gl-t-fast),
+    color var(--gl-t-fast);
+}
+
+.gl-btn:hover {
+  background: color-mix(in srgb, var(--gl-raise) 65%, var(--gl-line-strong));
+  color: var(--gl-ink);
+}
+
+.gl-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: inset 0 -1px 0 var(--edge);
+}
+
+.gl-btn--hot {
+  --edge: color-mix(in srgb, var(--gl-hot) 58%, #000);
+
+  background: var(--gl-hot);
+  color: var(--gl-on-accent);
+}
+
+.gl-btn--hot:hover {
+  background: color-mix(in srgb, var(--gl-hot) 86%, var(--gl-ink));
+  color: var(--gl-on-accent);
+}
+
+.gl-btn__icon {
+  flex: none;
+}
+
+.gl-btn__icon--spin {
+  animation: gl-spin 900ms linear infinite;
+}
+
+.gl-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--gl-ink-2);
+  font-size: var(--gl-text-sm);
+}
+
+.gl-zitadel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--gl-line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gl-bg) 80%, transparent);
+  color: var(--gl-ink-3);
+  font-size: var(--gl-text-xs);
+  text-decoration: none;
+  transition:
+    border-color var(--gl-t-fast),
+    color var(--gl-t-fast);
+}
+
+.gl-zitadel:hover {
+  border-color: var(--gl-line-strong);
+  color: var(--gl-ink-2);
+}
+
+.gl-zitadel b {
+  color: var(--gl-ink-2);
+  font-weight: 600;
+}
+
+.gl-zitadel__mark {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.gl-signed {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 24px;
+  min-height: 100%;
+  padding: 40px 16px;
+}
+
+.gl-signed__box {
+  width: min(520px, 100%);
+  text-align: center;
+}
+
+.gl-signed__body {
+  justify-items: center;
+  text-align: center;
+}
+
+.gl-signed__eyebrow {
+  margin: 0;
+  color: var(--gl-ink-3);
+  font-size: var(--gl-text-xs);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.gl-signed__name {
+  margin: 0;
+  background: var(--gl-grad);
+  background-clip: text;
+  color: transparent;
+  font: 600 clamp(20px, 3vw, 28px) / 1.2 var(--gl-font-hero);
+}
+
+.gl-signed__meta {
+  margin: 0;
+  color: var(--gl-ink-3);
+  font-size: var(--gl-text-sm);
+}
+
+@keyframes gl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gl-btn__icon--spin {
+    animation: none;
+  }
+}

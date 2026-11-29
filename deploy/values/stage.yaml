@@ -1,0 +1,5 @@
+domain: stage.shubcord.localhost
+
+zitadel:
+  configmapConfig:
+    ExternalDomain: auth.stage.shubcord.localhost
