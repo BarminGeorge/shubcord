@@ -127,6 +127,38 @@ public sealed class RealtimeAcceptanceTests
         await Read(subscribedTab, frame => IsPresenceChange(frame, author, false), token);
     }
 
+    [Test]
+    public async Task BackgroundRetryFailureFailsHealthAndNotifiesExistingConnections()
+    {
+        var attempts = 0;
+        await using var host = new RealtimeWebApplicationFactory();
+        await using var factory = WithDirectory(host, (path, _) =>
+        {
+            if (path != UserServers(author))
+                return Task.FromResult(Lookup(path));
+            if (Interlocked.Increment(ref attempts) > 1)
+                throw new InvalidOperationException("Synthetic background failure.");
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        }, new RealtimeHealth { Ready = true });
+
+        using var client = factory.CreateClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = timeout.Token;
+        using var socket = await SubscriptionTests.Connect(factory, observer, token);
+        await Subscribe(socket, token);
+        using var failingUser = await SubscriptionTests.Connect(factory, author, token);
+        var notification = await Read(socket, frame => HasTarget(frame, "ServiceStateChanged"), token);
+        Assert.That(notification.GetProperty("arguments")[0].GetProperty("isAvailable").GetBoolean(), Is.False);
+
+        using var live = await client.GetAsync("/health", token);
+        using var ready = await client.GetAsync("/ready", token);
+        Assert.That(live.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+        Assert.That(ready.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+        var presence = await Send(socket, "GetPresence", [server], token);
+        Assert.That((await Read(socket, frame => HasInvocation(frame, presence), token)).GetProperty("error").GetString(),
+            Does.EndWith("service_unavailable"));
+    }
+
     [TestCase("presence")]
     [TestCase("subscription")]
     public async Task AnOlderAppResponseCannotOverwriteARevocation(string scenario)

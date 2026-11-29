@@ -2,8 +2,7 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 
-# Install pnpm 9 to match project lockfile
-RUN npm install -g pnpm@9
+RUN corepack enable
 
 # Copy dependency manifests
 COPY frontend/shubcord/package.json frontend/shubcord/pnpm-lock.yaml ./

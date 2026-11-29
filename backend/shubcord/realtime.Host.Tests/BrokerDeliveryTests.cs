@@ -47,12 +47,13 @@ public sealed class BrokerDeliveryTests
             }))
             .ConfigureServices(services => services.PostConfigure<HttpClientFactoryOptions>("AppUserDirectory", options =>
                 options.HttpMessageHandlerBuilderActions.Add(handler => handler.PrimaryHandler = app))));
-        var busControl = factory.Services.GetRequiredService<IBusControl>();
+        using var client = factory.CreateClient();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         var token = timeout.Token;
         while (true)
         {
-            if (busControl.CheckHealth().Status == BusHealthStatus.Healthy)
+            using var ready = await client.GetAsync("/ready", token);
+            if (ready.IsSuccessStatusCode)
                 break;
             await Task.Delay(150, token);
         }
@@ -122,6 +123,19 @@ public sealed class BrokerDeliveryTests
         var unsubscribed = await Invoke(aliceSecond, "GetPresence", args, token);
         Assert.That(unsubscribed.GetProperty("error").GetString(), Does.EndWith("subscription.required"));
 
+        app.FailReadiness = true;
+        await ReadUntil(bobSocket, frame => Availability(frame, false), token);
+        using var unavailable = await client.GetAsync("/ready", token);
+        using var healthy = await client.GetAsync("/health", token);
+        Assert.That(unavailable.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+        Assert.That(healthy.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        var duringOutage = await Invoke(bobSocket, "GetPresence", args, token);
+        Assert.That(duringOutage.GetProperty("error").GetString(), Does.EndWith("service_unavailable"));
+        app.FailReadiness = false;
+        await ReadUntil(bobSocket, frame => Availability(frame, true), token);
+        var afterOutage = await Invoke(bobSocket, "GetPresence", args, token);
+        Assert.That(afterOutage.TryGetProperty("result", out _), Is.True);
+
         await Send(bus, new MemberLeft(Guid.NewGuid(), 2, now, alice, server), token);
         await Send(bus, new MemberLeft(Guid.Empty, 1, now, alice, server), token);
         var queue = await bus.GetSendEndpoint(new Uri($"exchange:{MessagingTopology.RealtimeQueue}"));
@@ -135,6 +149,10 @@ public sealed class BrokerDeliveryTests
             await Task.Delay(150, token);
         }
 
+        var traces = host.Activities;
+        Assert.That(traces.Any(activity => activity.OperationName == "signalr.send"), Is.True);
+        using var metrics = await client.GetAsync("/metrics", token);
+        Assert.That(await metrics.Content.ReadAsStringAsync(token), Does.Contain("shubcord_realtime_sends"));
     }
 
     private static async Task Send(IBus bus, IntegrationEvent message, CancellationToken token)

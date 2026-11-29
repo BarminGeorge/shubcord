@@ -51,6 +51,13 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
         return result is not null && result.ServerId == serverId && result.ChannelId == channelId;
     }
 
+    public async Task CheckAsync(CancellationToken cancellationToken)
+    {
+        using var request = CreateRequest(HttpMethod.Get, "/internal/v1/ready");
+        using var response = await client.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+    }
+
     public static bool IsUnavailable(Exception exception, CancellationToken cancellationToken) =>
         exception is HttpRequestException or JsonException ||
         exception is OperationCanceledException && !cancellationToken.IsCancellationRequested;

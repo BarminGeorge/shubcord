@@ -4,6 +4,7 @@ IDP_HOST = $(if $(filter stage,$(ENV)),auth.stage.shubcord.localhost,auth.shubco
 LOCAL_IMAGE_TAG ?= latest
 LOCAL_APP_IMAGE ?= shubcord-app:$(LOCAL_IMAGE_TAG)
 LOCAL_WORKER_IMAGE ?= shubcord-worker:$(LOCAL_IMAGE_TAG)
+LOCAL_REALTIME_IMAGE ?= shubcord-realtime:$(LOCAL_IMAGE_TAG)
 LOCAL_WEB_IMAGE ?= shubcord-web:$(LOCAL_IMAGE_TAG)
 LOCAL_URL = http://stage.shubcord.localhost:8000
 
@@ -26,6 +27,7 @@ compose-logs:
 docker-build:
 	docker build -t ghcr.io/barmingeorge/shubcord-app:latest -f backend/shubcord/Dockerfile .
 	docker build -t ghcr.io/barmingeorge/shubcord-worker:latest -f backend/shubcord/worker.Host/Dockerfile .
+	docker build -t ghcr.io/barmingeorge/shubcord-realtime:latest -f backend/shubcord/realtime.Host/Dockerfile backend/shubcord
 	docker build -t ghcr.io/barmingeorge/shubcord-web:latest -f frontend/shubcord/Dockerfile .
 
 # Minikube cluster
@@ -50,13 +52,16 @@ local: check-docker cluster local-images local-deploy open-bg
 local-images:
 	docker build -t $(LOCAL_APP_IMAGE) -f backend/shubcord/Dockerfile .
 	docker build -t $(LOCAL_WORKER_IMAGE) -f backend/shubcord/worker.Host/Dockerfile .
+	docker build -t $(LOCAL_REALTIME_IMAGE) -f backend/shubcord/realtime.Host/Dockerfile backend/shubcord
 	docker build -t $(LOCAL_WEB_IMAGE) -f frontend/shubcord/Dockerfile .
 	minikube image load $(LOCAL_APP_IMAGE)
 	minikube image load $(LOCAL_WORKER_IMAGE)
+	minikube image load $(LOCAL_REALTIME_IMAGE)
 	minikube image load $(LOCAL_WEB_IMAGE)
 
 local-deploy:
-	LOCAL_APP_IMAGE=$(LOCAL_APP_IMAGE) LOCAL_WORKER_IMAGE=$(LOCAL_WORKER_IMAGE) LOCAL_WEB_IMAGE=$(LOCAL_WEB_IMAGE) $(MAKE) deploy
+	LOCAL_APP_IMAGE=$(LOCAL_APP_IMAGE) LOCAL_WORKER_IMAGE=$(LOCAL_WORKER_IMAGE) LOCAL_REALTIME_IMAGE=$(LOCAL_REALTIME_IMAGE) LOCAL_WEB_IMAGE=$(LOCAL_WEB_IMAGE) $(MAKE) deploy
+	kubectl -n shubcord-$(ENV) rollout status deployment/realtime --timeout=300s
 
 open-bg:
 	@if curl -sf -o /dev/null -H 'Host: stage.shubcord.localhost' $(LOCAL_URL); then \

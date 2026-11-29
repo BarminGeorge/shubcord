@@ -42,9 +42,15 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: {{ $name }}
-      {{- if or $svc.auth $svc.webConfig }}
+      {{- if or $svc.auth $svc.webConfig $svc.metrics }}
       annotations:
+        {{- if or $svc.auth $svc.webConfig }}
         checksum/config: {{ include (print $.Template.BasePath "/configmaps.yaml") $ | sha256sum }}
+        {{- end }}
+        {{- if $svc.metrics }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9464"
+        {{- end }}
       {{- end }}
     spec:
       {{- include "app.podSecurity" $ | trim | nindent 6 }}
@@ -57,6 +63,10 @@ spec:
           ports:
             - name: http
               containerPort: 80
+            {{- if $svc.metrics }}
+            - name: metrics
+              containerPort: 9464
+            {{- end }}
           {{- if $svc.auth }}
           envFrom:
             - configMapRef:
@@ -66,6 +76,12 @@ spec:
           env:
             {{- range $svc.env }}
             {{- include (print "app.env." .) $ | trim | nindent 12 }}
+            {{- end }}
+            {{- if $svc.metrics }}
+            - name: ASPNETCORE_URLS
+              value: "http://+:80;http://+:9464"
+            - name: Realtime__MetricsPort
+              value: "9464"
             {{- end }}
             {{- if $svc.tracing }}
             {{- include "app.env.tracing" (list $ $name) | trim | nindent 12 }}
