@@ -21,6 +21,75 @@ public sealed class RealtimeAcceptanceTests
     private readonly Guid server = Guid.NewGuid();
     private readonly Guid channel = Guid.NewGuid();
 
+    [TestCase("unsubscribe")]
+    [TestCase("revoke")]
+    [TestCase("recheck")]
+    [TestCase("wrong_channel")]
+    [TestCase("app_unavailable")]
+    public async Task TypingRequiresAccessAtTheEndOfTheChannelCheck(string scenario)
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var result = new TaskCompletionSource<HttpStatusCode>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var authorIsMember = true;
+        await using var host = new RealtimeWebApplicationFactory();
+        await using var factory = WithDirectory(host, async (path, token) =>
+        {
+            if (path == $"/internal/v1/servers/{server}/members/{author}")
+                return Json(new { isMember = authorIsMember });
+            if (!path.Contains("/channels/", StringComparison.Ordinal))
+                return Lookup(path);
+            entered.TrySetResult();
+            var status = await result.Task.WaitAsync(token);
+            return status == HttpStatusCode.OK
+                ? Json(new { serverId = server, channelId = channel })
+                : new HttpResponseMessage(status);
+        });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var token = timeout.Token;
+        using var authorSocket = await SubscriptionTests.Connect(factory, author, token);
+        using var observerSocket = await SubscriptionTests.Connect(factory, observer, token);
+        await Subscribe(authorSocket, token);
+        await Subscribe(observerSocket, token);
+
+        var typing = await Send(authorSocket, "StartTyping", [server, channel], token);
+        await entered.Task.WaitAsync(token);
+        if (scenario == "unsubscribe")
+        {
+            var unsub = await Send(authorSocket, "UnsubscribeServer", [server], token);
+            var firstResult = await Read(authorSocket, frame => HasInvocation(frame, typing) || HasInvocation(frame, unsub), token);
+            Assert.That(HasInvocation(firstResult, unsub), Is.True, "The tab must unsubscribe while app's response is still pending.");
+        }
+        else if (scenario is "revoke" or "recheck")
+        {
+            authorIsMember = scenario == "recheck";
+            await factory.Services.GetRequiredService<MembershipChecks>()
+                .RecheckAsync(author, server, token);
+            var expected = authorIsMember ? "ServerResyncRequired" : "ServerAccessRevoked";
+            await Read(authorSocket, frame => HasTarget(frame, expected), token);
+        }
+
+        result.SetResult(scenario switch
+        {
+            "wrong_channel" => HttpStatusCode.NotFound,
+            "app_unavailable" => HttpStatusCode.ServiceUnavailable,
+            _ => HttpStatusCode.OK
+        });
+        var completion = await Read(authorSocket, frame => HasInvocation(frame, typing), token);
+        if (scenario == "wrong_channel")
+            Assert.That(completion.GetProperty("error").GetString(), Does.EndWith("resource.not_found"));
+        else if (scenario == "app_unavailable")
+            Assert.That(completion.GetProperty("error").GetString(), Does.EndWith("service_unavailable"));
+        else
+            Assert.That(completion.TryGetProperty("error", out _), Is.False);
+
+        var presence = await Send(observerSocket, "GetPresence", [server], token);
+        await Read(observerSocket, frame =>
+        {
+            Assert.That(HasTarget(frame, "TypingStarted"), Is.False);
+            return HasInvocation(frame, presence);
+        }, token);
+    }
+
     [Test]
     public async Task PresenceRetriesTheFirstLoadAndRemovesTheUserOnlyAfterTheLastTab()
     {

@@ -10,7 +10,9 @@ internal sealed class RealtimeHub(
     ServerSubscriptions subscriptions,
     AppUserDirectory directory,
     MembershipChecks checks,
-    RealtimeHealth health) : Hub
+    RealtimeSender sender,
+    RealtimeHealth health,
+    TimeProvider clock) : Hub
 {
     private Guid UserId => Guid.Parse(Context.UserIdentifier!);
 
@@ -49,6 +51,30 @@ internal sealed class RealtimeHub(
         ValidateServer(serverId);
         EnsureReady();
         return subscriptions.GetPresence(UserId, Context.ConnectionId, serverId);
+    }
+
+    public async Task StartTyping(Guid serverId, Guid channelId)
+    {
+        ValidateServer(serverId);
+        if (channelId == Guid.Empty)
+            throw new HubException("validation_error");
+        EnsureReady();
+
+        var subscription = subscriptions.TypingSubscription(UserId, Context.ConnectionId, serverId);
+        if (!await CheckAppAsync(token => directory.IsMemberAsync(UserId, serverId, token)))
+        {
+            await checks.RecheckAsync(UserId, serverId, Context.ConnectionAborted);
+            throw new HubException("server.membership_required");
+        }
+        if (!await CheckAppAsync(token => directory.ChannelExistsAsync(serverId, channelId, token)))
+            throw new HubException("resource.not_found");
+
+        Context.ConnectionAborted.ThrowIfCancellationRequested();
+        EnsureReady();
+        var notification = subscriptions.StartTyping(UserId, Context.ConnectionId, serverId, channelId,
+            subscription, clock.GetUtcNow());
+        if (notification is not null)
+            await sender.SendAsync(notification, Context.ConnectionAborted);
     }
 
     private void EnsureReady()

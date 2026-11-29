@@ -40,6 +40,17 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
         return result?.ServerIds ?? throw new JsonException("Internal app API returned an invalid server list.");
     }
 
+    public async Task<bool> ChannelExistsAsync(Guid serverId, Guid channelId, CancellationToken cancellationToken)
+    {
+        using var request = CreateRequest(HttpMethod.Get, $"/internal/v1/servers/{serverId}/channels/{channelId}");
+        using var response = await client.SendAsync(request, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return false;
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<Channel>(cancellationToken);
+        return result is not null && result.ServerId == serverId && result.ChannelId == channelId;
+    }
+
     public static bool IsUnavailable(Exception exception, CancellationToken cancellationToken) =>
         exception is HttpRequestException or JsonException ||
         exception is OperationCanceledException && !cancellationToken.IsCancellationRequested;
@@ -58,4 +69,5 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
     private sealed record ResolvedUser(Guid UserId);
     private sealed record Membership(bool? IsMember);
     private sealed record UserServers(Guid[] ServerIds);
+    private sealed record Channel(Guid ChannelId, Guid ServerId);
 }
