@@ -5,6 +5,11 @@ namespace realtime.Host.Transport;
 
 internal sealed class RealtimeSender(IHubContext<RealtimeHub> hub)
 {
+    public Task SendAsync(Notification notification, CancellationToken cancellationToken) =>
+        notification.Recipients.Length == 0
+            ? Task.CompletedTask
+            : hub.Clients.Clients(notification.Recipients).SendAsync(notification.Name, notification.Payload, cancellationToken);
+
     public async Task SendAsync(MembershipNotification? notification, CancellationToken cancellationToken)
     {
         if (notification is null)
@@ -42,3 +47,5 @@ internal sealed class RealtimeSender(IHubContext<RealtimeHub> hub)
             : hub.Clients.Clients(change.Recipients).SendAsync("PresenceChanged",
                 new { change.ServerId, change.UserId, change.IsOnline }, cancellationToken);
 }
+
+internal sealed record Notification(string Name, object Payload, string[] Recipients);

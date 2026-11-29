@@ -16,6 +16,8 @@ interface MessageComposerProps {
 
 function MessageComposer({ channelName, onTyping }: MessageComposerProps): ReactElement {
   const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const attempt = useRef<{ body: string; key: string } | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const sendMessage = useChatStore((state) => state.sendMessage);
@@ -23,6 +25,7 @@ function MessageComposer({ channelName, onTyping }: MessageComposerProps): React
   const curServerId = useChatStore((state) => state.curServerId);
   const curChannelId = useChatStore((state) => state.curChannelId);
   const messages = useChatStore((state) => state.messages);
+  const offline = useChatStore((state) => state.offline);
 
   function adjustHeight(): void {
     const el = textareaRef.current;
@@ -32,21 +35,30 @@ function MessageComposer({ channelName, onTyping }: MessageComposerProps): React
     }
   }
 
-  function handleSend(): void {
-    if (!text.trim()) {
+  async function handleSend(): Promise<void> {
+    if (offline || sending || !text.trim()) {
       return;
     }
-    sendMessage(text);
-    setText('');
-    if (textareaRef.current) {
-      textareaRef.current.style.height = '22px';
+    const body = text.trimEnd();
+    if (attempt.current?.body !== body) {
+      attempt.current = { body, key: crypto.randomUUID() };
+    }
+
+    setSending(true);
+    try {
+      if (await sendMessage(body, attempt.current.key)) {
+        attempt.current = null;
+        setText((current) => (current === text ? '' : current));
+      }
+    } finally {
+      setSending(false);
     }
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): void {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      handleSend();
+      void handleSend();
       return;
     }
 
@@ -100,7 +112,16 @@ function MessageComposer({ channelName, onTyping }: MessageComposerProps): React
             <kbd>enter</kbd> отправить · <kbd>shift+enter</kbd> перенос · <kbd>↑</kbd> изменить
             последнее
           </span>
-          <button type="button" className="k k-hot" data-mn="о" id="sendBtn" onClick={handleSend}>
+          <button
+            type="button"
+            className="k k-hot"
+            data-mn="о"
+            id="sendBtn"
+            disabled={offline || sending}
+            onClick={(): void => {
+              void handleSend();
+            }}
+          >
             Отправить
           </button>
         </div>

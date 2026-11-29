@@ -2,6 +2,7 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using shubcord.Logging;
+using realtime.Host.Integrations;
 
 namespace realtime.Host.Configuration;
 
@@ -13,7 +14,7 @@ public static class ObservabilityExtensions
 
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService("shubcord-realtime").AddEnvironmentVariableDetector())
-            .WithMetrics(metrics => metrics.AddMeter("Microsoft.AspNetCore.Hosting")
+            .WithMetrics(metrics => metrics.AddMeter("Microsoft.AspNetCore.Hosting", RealtimeMessaging.MeterName)
                 .AddView("http.server.request.duration", new ExplicitBucketHistogramConfiguration
                 {
                     TagKeys = ["http.request.method", "http.response.status_code", "http.route"]

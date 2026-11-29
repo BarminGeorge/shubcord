@@ -22,6 +22,8 @@ interface RealtimeConnection {
 }
 
 interface RealtimeEvents {
+  connectionChanged: (connected: boolean) => void;
+  brokerEvent: (name: string, payload: unknown) => void;
   accessRevoked: (serverId: string) => void;
   resyncRequired: (serverId: string, signal: AbortSignal) => Promise<void>;
   presenceChanged: (serverId: string, onlineUserIds?: string[]) => void;
@@ -241,11 +243,27 @@ export function startRealtimeConnection(
           presenceDirty: false,
           lifetime: new AbortController(),
         };
+        events.connectionChanged(true);
         void syncSubscription(active);
       }, scheduleRetry);
     }
   }
 
+  for (const name of [
+    'ChannelCreated',
+    'MemberJoined',
+    'MemberLeft',
+    'MessageCreated',
+    'MessageEdited',
+    'MessageDeleted',
+    'ServerMembershipChanged',
+  ]) {
+    connection.on(name, (payload: unknown) => {
+      if (active) {
+        events.brokerEvent(name, payload);
+      }
+    });
+  }
   connection.on('ServerAccessRevoked', (payload: unknown) => {
     const serverId = getServerId(payload);
     if (serverId && !lifetime.signal.aborted) {
@@ -298,6 +316,9 @@ export function startRealtimeConnection(
     typers.clear();
     if (!lifetime.signal.aborted && selectedServer) {
       events.presenceChanged(selectedServer);
+    }
+    if (!lifetime.signal.aborted) {
+      events.connectionChanged(false);
     }
     scheduleRetry();
   });

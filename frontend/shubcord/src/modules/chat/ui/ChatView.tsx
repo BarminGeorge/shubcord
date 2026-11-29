@@ -52,7 +52,7 @@ function ChatView({ onTyping }: ChatViewProps): ReactElement {
         <TypingIndicator />
       </section>
 
-      <MessageComposer channelName={channelName} onTyping={onTyping} />
+      {channel && <MessageComposer key={key} channelName={channelName} onTyping={onTyping} />}
     </>
   );
 }

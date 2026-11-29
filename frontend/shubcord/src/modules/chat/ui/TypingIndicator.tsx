@@ -1,7 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
 import { type ReactElement, useEffect, useState } from 'react';
 
-import { apiGetServerMemberNames } from '../lib/chat-api';
 import { getUserColor } from '../lib/chat-utils';
 import { useChatStore } from '../model/chat-store';
 
@@ -9,20 +7,12 @@ const POOL = 'абвгдежзиклмнопрстуфхцчшщэюяABCDEFGHJK
 
 function TypingIndicator(): ReactElement {
   const typers = useChatStore((state) => state.typers);
-  const serverId = useChatStore((state) => state.curServerId);
   const users = useChatStore((state) => state.users);
   const offline = useChatStore((state) => state.offline);
 
   const [scramble, setScramble] = useState('k#4@xЖ§2');
 
   const activeTypers = !offline ? typers.filter((u) => u !== 'me') : [];
-
-  const { data: memberNames } = useQuery({
-    queryKey: ['typing-member-names', serverId],
-    queryFn: ({ signal }) => apiGetServerMemberNames(serverId, signal),
-    enabled: Boolean(serverId) && activeTypers.length > 0,
-    staleTime: 30_000,
-  });
 
   useEffect(() => {
     if (activeTypers.length === 0) {
@@ -46,7 +36,7 @@ function TypingIndicator(): ReactElement {
 
   function renderName(userId: string): ReactElement {
     const user = users[userId];
-    const firstName = (memberNames?.[userId] ?? user?.name)?.split(' ')[0] || 'Кто-то';
+    const firstName = user?.name.split(' ')[0] || 'Кто-то';
     const color = getUserColor(userId);
 
     return (

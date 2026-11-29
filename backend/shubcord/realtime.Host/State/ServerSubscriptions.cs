@@ -216,6 +216,12 @@ internal sealed class ServerSubscriptions
         }
     }
 
+    public string[] GetUserConnections(Guid userId)
+    {
+        lock (gate)
+            return connections.Where(entry => IsUserConnection(entry.Value, userId)).Select(entry => entry.Key).ToArray();
+    }
+
     public string[] GetRecipients(Guid serverId)
     {
         lock (gate)

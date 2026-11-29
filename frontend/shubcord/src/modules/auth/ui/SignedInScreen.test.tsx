@@ -88,7 +88,6 @@ beforeEach(() => {
         id: firstServer,
         name: 'Первый сервер',
         img: null,
-        code: '',
         owner: '',
         members: [],
         open: false,
@@ -98,7 +97,6 @@ beforeEach(() => {
         id: secondServer,
         name: 'Второй сервер',
         img: null,
-        code: '',
         owner: '',
         members: [],
         open: false,
@@ -106,11 +104,29 @@ beforeEach(() => {
       },
     ],
   });
-  signalr.invoke.mockReset().mockResolvedValue(undefined);
+  signalr.invoke
+    .mockReset()
+    .mockImplementation(async (method, serverId) =>
+      method === 'SubscribeServer' || method === 'GetPresence'
+        ? { serverId, onlineUserIds: [] }
+        : undefined
+    );
   signalr.calls.length = 0;
   signalr.tickets.length = 0;
   fetchRest.mockReset();
-  fetchRest.mockImplementation(async () => Response.json([]));
+  fetchRest.mockImplementation(async (url) =>
+    Response.json(
+      url === '/api/v1/me'
+        ? { id: 'current-user', displayName: 'Вы' }
+        : url === '/api/v1/servers'
+          ? useChatStore
+              .getState()
+              .servers.map((server) => ({ ...server, ownerId: 'current-user' }))
+          : String(url).endsWith('/members')
+            ? []
+            : { items: [] }
+    )
+  );
   vi.stubGlobal('fetch', (url: RequestInfo | URL, init?: RequestInit) =>
     (url === '/hub/ticket' ? fetchTicket : fetchRest)(url, init)
   );
@@ -146,7 +162,6 @@ describe('chat realtime connection', () => {
           id: firstServer,
           name: 'First',
           img: null,
-          code: '',
           owner: '',
           members: [],
           open: true,
@@ -156,7 +171,6 @@ describe('chat realtime connection', () => {
           id: secondServer,
           name: 'Second',
           img: null,
-          code: '',
           owner: '',
           members: [],
           open: false,
@@ -201,7 +215,6 @@ describe('chat realtime connection', () => {
           id: firstServer,
           name: 'Before',
           img: null,
-          code: '',
           owner: '',
           members: [],
           open: true,
@@ -210,7 +223,7 @@ describe('chat realtime connection', () => {
       ],
       curServerId: firstServer,
       curChannelId: channelId,
-      messages: { [key]: [{ id: 'old', u: 'me', t: '', x: 'Stale text' }] },
+      messages: { [key]: [{ id: 'old', u: 'me', t: '', x: 'Stale text', revision: 1 }] },
     });
     useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
     renderSignedInScreen();
@@ -218,11 +231,26 @@ describe('chat realtime connection', () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     fetchRest.mockClear();
-    fetchRest.mockResolvedValueOnce(Response.json([{ id: firstServer, name: 'After', channels }]));
-    fetchRest.mockResolvedValueOnce(
-      Response.json({
-        items: [{ id: 'new', body: 'Fresh text', createdAt: '2026-11-29T12:00:00Z' }],
-      })
+    fetchRest.mockImplementation(async (url) =>
+      Response.json(
+        url === '/api/v1/servers'
+          ? [{ id: firstServer, name: 'After', channels }]
+          : String(url).endsWith('/messages')
+            ? {
+                items: [
+                  {
+                    id: 'new',
+                    body: 'Fresh text',
+                    authorId: 'current-user',
+                    createdAt: '2026-11-29T12:00:00Z',
+                    revision: 1,
+                  },
+                ],
+              }
+            : String(url).endsWith('/members')
+              ? []
+              : { items: [] }
+      )
     );
 
     await act(async () => {
@@ -230,10 +258,12 @@ describe('chat realtime connection', () => {
       signalr.emit('ServerResyncRequired', { serverId: firstServer });
     });
 
-    expect(fetchRest.mock.calls.map(([url]) => url)).toEqual([
-      '/api/servers',
-      `/api/servers/${firstServer}/messages?channelId=${channelId}`,
-    ]);
+    expect(fetchRest.mock.calls.map(([url]) => url)).toEqual(
+      expect.arrayContaining([
+        '/api/v1/servers',
+        `/api/v1/servers/${firstServer}/channels/${channelId}/messages`,
+      ])
+    );
     expect(screen.getByRole('button', { name: /After/ })).toBeTruthy();
     expect(screen.getByText('Fresh text')).toBeTruthy();
     expect(useChatStore.getState().messages[key]).toMatchObject([{ id: 'new', x: 'Fresh text' }]);
@@ -350,7 +380,7 @@ describe('chat realtime connection', () => {
       Response.json(
         url === '/api/v1/me'
           ? { id: ownId }
-          : url === '/api/servers'
+          : url === '/api/v1/servers'
             ? [{ id: firstServer, name: 'Первый сервер', channels }]
             : String(url).endsWith('/members')
               ? [{ userId: remoteId, displayName: 'Анна' }]
@@ -401,19 +431,70 @@ describe('chat realtime connection', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10);
     });
-    expect(screen.getByText('Анна')).toBeTruthy();
+    expect(screen.getByText('Анна', { selector: '.typing b' })).toBeTruthy();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(4_989);
     });
-    expect(screen.getByText('Анна')).toBeTruthy();
+    expect(screen.getByText('Анна', { selector: '.typing b' })).toBeTruthy();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
-    expect(screen.queryByText('Анна')).toBeNull();
+    expect(screen.queryByText('Анна', { selector: '.typing b' })).toBeNull();
 
     signal(remoteId, channelId, expiresAt(5_000));
     fireEvent.click(screen.getByRole('button', { name: /second/ }));
-    expect(screen.queryByText('Анна')).toBeNull();
+    expect(screen.queryByText('Анна', { selector: '.typing b' })).toBeNull();
+  });
+
+  it('reuses the message idempotency key after an ambiguous send failure', async () => {
+    const channelId = '86d416a8-9b04-49c8-a2df-0c389e456b0a';
+    const keys: (string | null)[] = [];
+    fetchRest.mockImplementation(async (url, request) => {
+      if (request?.method === 'POST' && String(url).endsWith('/messages')) {
+        keys.push(new Headers(request.headers).get('Idempotency-Key'));
+        if (keys.length === 1) {
+          throw new TypeError('Connection lost before the response');
+        }
+        return Response.json({ id: 'new-message' });
+      }
+
+      return Response.json(
+        url === '/api/v1/me'
+          ? { id: 'current-user', displayName: 'Вы' }
+          : url === '/api/v1/servers'
+            ? [
+                {
+                  id: firstServer,
+                  name: 'Сервер',
+                  ownerId: 'current-user',
+                  channels: [{ id: channelId, name: 'general' }],
+                },
+              ]
+            : String(url).endsWith('/members')
+              ? []
+              : { items: [] }
+      );
+    });
+    useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
+    renderSignedInScreen();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const composer = screen.getByRole('textbox', {
+      name: 'Сообщение в #general',
+    }) as HTMLTextAreaElement;
+    fireEvent.change(composer, { target: { value: 'Черновик' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    });
+    expect(composer.value).toBe('Черновик');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    });
+
+    expect(keys).toEqual([expect.any(String), keys[0]]);
+    expect(composer.value).toBe('');
   });
 
   it('clears the old subscription when a server change races with a pending subscribe', async () => {
@@ -501,7 +582,7 @@ describe('chat realtime connection', () => {
       await vi.advanceTimersByTimeAsync(1_000);
     });
     expect(signalr.tickets).toEqual(['ticket-2']);
-    signalr.close();
+    act(() => signalr.close());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_000);
     });
@@ -538,7 +619,7 @@ describe('chat realtime connection', () => {
     });
     expect(signalr.tickets).toEqual(['ticket-1', 'ticket-2']);
     expect(signalr.calls).toEqual(['Bearer first', 'stop', 'Bearer renewed']);
-    signalr.close();
+    act(() => signalr.close());
     act(() => useAuthStore.getState().clearSession());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);

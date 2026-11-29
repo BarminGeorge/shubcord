@@ -1,11 +1,13 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { type ReactElement, useCallback, useEffect, useRef } from 'react';
 
-import { ChatApp, apiGetCurrentUserId, useChatStore } from '~modules/chat';
+import { ChatApp, createChatRefresh, useChatStore } from '~modules/chat';
 
 import { startRealtimeConnection } from '../lib/realtime-connection';
 import { useAuthStore } from '../model/auth-store';
 
 function SignedInScreen(): ReactElement {
+  const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
   const session = useAuthStore((state) => state.session);
   const clearSession = useAuthStore((state) => state.clearSession);
@@ -24,50 +26,57 @@ function SignedInScreen(): ReactElement {
 
   useEffect(() => {
     let active = true;
-    const profile = new AbortController();
+    let refresh: ReturnType<typeof createChatRefresh> | undefined;
+    let detachIdentity: (() => void) | undefined;
     if (session) {
       void disconnected.current.then(() => {
         if (active) {
-          const { revokeServer, resyncServer, setTypers } = useChatStore.getState();
+          const chat = createChatRefresh(queryClient);
+          refresh = chat;
           const connection = startRealtimeConnection(session, {
-            accessRevoked: revokeServer,
-            resyncRequired: resyncServer,
+            connectionChanged: chat.connectionChanged,
+            brokerEvent: chat.receive,
+            accessRevoked: (serverId) => chat.receive('ServerAccessRevoked', { serverId }),
+            resyncRequired: (serverId) => {
+              chat.receive('ServerResyncRequired', { serverId });
+              return Promise.resolve();
+            },
             presenceChanged: (serverId, onlineUserIds) => {
-              const { curServerId, presence } = useChatStore.getState();
-              if (serverId === curServerId) {
-                if (onlineUserIds) {
-                  useChatStore.setState({ presence: { serverId, onlineUserIds, stale: false } });
-                } else if (presence?.serverId === serverId) {
-                  useChatStore.setState({ presence: { ...presence, stale: true } });
-                }
+              const state = useChatStore.getState();
+              if (serverId === state.curServerId) {
+                useChatStore.setState({
+                  presence: onlineUserIds
+                    ? { serverId, onlineUserIds, stale: false }
+                    : state.presence && { ...state.presence, stale: true },
+                });
+                chat.presenceChanged(Boolean(onlineUserIds));
               }
             },
             clearPresence: () => useChatStore.setState({ presence: null }),
-            typersChanged: setTypers,
+            typersChanged: (typers) => useChatStore.setState({ typers }),
           });
           realtime.current = connection;
           const { serverId, channelId } = selectedChannel.current;
           connection.selectChannel(serverId, channelId);
-          void apiGetCurrentUserId(profile.signal).then(
-            (id) => {
-              if (active && id) {
-                connection.setOwnUserId(id);
-              }
-            },
-            () => undefined
-          );
+          connection.setOwnUserId(useChatStore.getState().meId);
+          detachIdentity = useChatStore.subscribe((state, previous) => {
+            if (state.meId !== previous.meId) {
+              connection.setOwnUserId(state.meId);
+            }
+          });
         }
       });
     }
     return () => {
       active = false;
-      profile.abort();
+      detachIdentity?.();
+      refresh?.dispose();
       if (realtime.current) {
         disconnected.current = realtime.current.stop();
         realtime.current = undefined;
       }
     };
-  }, [session]);
+  }, [queryClient, session]);
 
   function handleSignOut(): void {
     clearSession();
