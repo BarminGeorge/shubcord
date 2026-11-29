@@ -1,4 +1,5 @@
 using OpenTelemetry.Resources;
+using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using Serilog;
 using Serilog.Formatting.Compact;
@@ -17,6 +18,12 @@ public static class ObservabilityExtensions
 
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService("shubcord-realtime").AddEnvironmentVariableDetector())
+            .WithMetrics(metrics => metrics.AddMeter("Microsoft.AspNetCore.Hosting")
+                .AddView("http.server.request.duration", new ExplicitBucketHistogramConfiguration
+                {
+                    TagKeys = ["http.request.method", "http.response.status_code", "http.route"]
+                })
+                .AddPrometheusExporter())
             .WithTracing(tracing => tracing
                 .AddAspNetCoreInstrumentation(options =>
                 {
