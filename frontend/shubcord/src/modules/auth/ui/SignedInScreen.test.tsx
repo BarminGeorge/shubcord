@@ -18,7 +18,7 @@ interface TestConnection {
   stop: () => Promise<void>;
   on: (event: string, callback: (payload: unknown) => void) => void;
   onclose: (callback: () => void) => void;
-  invoke: (method: string, serverId: string) => Promise<void>;
+  invoke: (method: string, serverId: string) => Promise<unknown>;
 }
 
 const firstServer = '2a252eb5-5c19-4634-8040-90919e105c86';
@@ -49,7 +49,7 @@ const signalr = vi.hoisted(() => {
     onclose: vi.fn((callback: () => void) => {
       onClose = callback;
     }),
-    invoke: vi.fn(async (_method: string, _serverId: string) => {}),
+    invoke: vi.fn(async (_method: string, _serverId: string): Promise<unknown> => undefined),
   };
 });
 
@@ -103,6 +103,7 @@ beforeEach(() => {
       },
     ],
   });
+  signalr.invoke.mockReset();
   signalr.calls.length = 0;
   signalr.tickets.length = 0;
   fetchRest.mockReset();
@@ -246,6 +247,80 @@ describe('chat realtime connection', () => {
       ['SubscribeServer', secondServer],
       ['SubscribeServer', secondServer],
     ]);
+  });
+
+  it('shows the initial online count and coalesces presence signals during a read', async () => {
+    let finishRead: (snapshot: unknown) => void = () => undefined;
+    signalr.invoke
+      .mockResolvedValueOnce({ serverId: firstServer, onlineUserIds: ['first'] })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishRead = resolve;
+          })
+      )
+      .mockResolvedValueOnce({
+        serverId: firstServer,
+        onlineUserIds: ['first', 'second', 'third'],
+      });
+    useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
+    render(<SignedInScreen />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Первый сервер/ }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText('онлайн: 1')).toBeTruthy();
+
+    await act(async () => {
+      signalr.emit('PresenceChanged', { serverId: firstServer, userId: 'second', isOnline: true });
+      signalr.emit('PresenceChanged', { serverId: firstServer, userId: 'third', isOnline: true });
+      signalr.emit('PresenceChanged', { serverId: firstServer, userId: 'fourth', isOnline: true });
+      signalr.emit('PresenceChanged', { serverId: secondServer, userId: 'other', isOnline: true });
+    });
+    expect(signalr.invoke.mock.calls).toEqual([
+      ['SubscribeServer', firstServer],
+      ['GetPresence', firstServer],
+    ]);
+    expect(screen.getByText('онлайн: 1')).toBeTruthy();
+
+    await act(async () => {
+      finishRead({ serverId: firstServer, onlineUserIds: ['first', 'second'] });
+    });
+    expect(signalr.invoke.mock.calls).toEqual([
+      ['SubscribeServer', firstServer],
+      ['GetPresence', firstServer],
+      ['GetPresence', firstServer],
+    ]);
+    expect(screen.getByText('онлайн: 3')).toBeTruthy();
+  });
+
+  it('ignores a presence reply after switching servers', async () => {
+    let finishRead: (snapshot: unknown) => void = () => undefined;
+    signalr.invoke
+      .mockResolvedValueOnce({ serverId: firstServer, onlineUserIds: ['first'] })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishRead = resolve;
+          })
+      )
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ serverId: secondServer, onlineUserIds: ['other'] });
+    useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
+    render(<SignedInScreen />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Первый сервер/ }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      signalr.emit('PresenceChanged', { serverId: firstServer });
+      fireEvent.click(screen.getByRole('button', { name: /Второй сервер/ }));
+    });
+    await act(async () => {
+      finishRead({ serverId: firstServer, onlineUserIds: ['first', 'second'] });
+    });
+    expect(screen.getByText('онлайн: 1')).toBeTruthy();
+    expect(screen.queryByText('онлайн: 2')).toBeNull();
   });
 
   it('clears the old subscription when a server change races with a pending subscribe', async () => {

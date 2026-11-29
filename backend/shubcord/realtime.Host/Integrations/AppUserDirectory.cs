@@ -66,6 +66,34 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
         }
     }
 
+    public async Task<Guid[]?> GetServersAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        using var request = CreateRequest(HttpMethod.Get, $"/internal/v1/users/{userId}/servers");
+        if (request is null)
+            return null;
+
+        try
+        {
+            using var response = await client.SendAsync(request, cancellationToken);
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                logger.LogWarning("App rejected the realtime presence load with status {StatusCode}.", (int)response.StatusCode);
+
+            if (!response.IsSuccessStatusCode)
+                return null;
+
+            var result = await ReadPayloadAsync<UserServers>(response.Content, cancellationToken);
+            return result?.ServerIds;
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
     private HttpRequestMessage? CreateRequest(HttpMethod method, string path)
     {
         var key = configuration["InternalApi:Key"];
@@ -91,6 +119,7 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
 
     private sealed record ResolvedUser(Guid UserId);
     private sealed record Membership(bool? IsMember);
+    private sealed record UserServers(Guid[]? ServerIds);
 }
 
 internal enum UserResolutionStatus

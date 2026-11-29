@@ -328,9 +328,15 @@ public sealed class SubscriptionTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
-            Assert.That(path, Does.StartWith($"/internal/v1/servers/{serverId}/members/"));
             Assert.That(request.Method, Is.EqualTo(HttpMethod.Get));
             Assert.That(request.Headers.GetValues("X-Internal-Api-Key"), Is.EqualTo(new[] { InternalKey }));
+            if (path.StartsWith("/internal/v1/users/", StringComparison.Ordinal) && path.EndsWith("/servers", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new { serverIds = Array.Empty<Guid>() })
+                });
+
+            Assert.That(path, Does.StartWith($"/internal/v1/servers/{serverId}/members/"));
             return check(Guid.Parse(path[(path.LastIndexOf('/') + 1)..]), cancellationToken);
         }
     }

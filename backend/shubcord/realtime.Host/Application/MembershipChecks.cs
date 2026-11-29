@@ -9,26 +9,51 @@ internal sealed class MembershipChecks(
     ServerSubscriptions subscriptions,
     AppUserDirectory directory,
     RealtimeSender sender,
-    TimeProvider clock)
+    TimeProvider clock,
+    IHostApplicationLifetime lifetime)
 {
     private static readonly int[] Delays = [1, 2, 5, 10, 30];
-    private readonly ConcurrentDictionary<(Guid UserId, Guid ServerId), Retry> retries = new();
+    private readonly ConcurrentDictionary<(Guid UserId, Guid? ServerId), Retry> retries = new();
 
-    public Task ConnectAsync(Guid userId, string connectionId, CancellationToken aborted) =>
-        subscriptions.WithUserLockAsync(userId, () =>
+    public async Task ConnectAsync(Guid userId, string connectionId, CancellationToken aborted)
+    {
+        var registered = false;
+        var disconnected = Array.Empty<PresenceNotification>();
+        try
         {
-            if (subscriptions.Connect(userId, connectionId, aborted))
-                ClearRetries(userId);
-            return Task.CompletedTask;
-        }, aborted);
+            var changes = await subscriptions.WithUserLockAsync(userId, async () =>
+            {
+                var (firstConnection, offlineChanges) = subscriptions.Connect(userId, connectionId, aborted);
+                registered = true;
+                disconnected = offlineChanges;
+                if (!firstConnection)
+                    return [];
 
-    public Task DisconnectAsync(Guid userId, string connectionId) =>
-        subscriptions.WithUserLockAsync(userId, () =>
-        {
-            if (subscriptions.Disconnect(userId, connectionId))
                 ClearRetries(userId);
-            return Task.CompletedTask;
+                return await LoadPresenceAsync(userId, null, lifetime.ApplicationStopping);
+            }, aborted);
+            await sender.SendPresenceAsync(disconnected, lifetime.ApplicationStopping);
+            await sender.SendPresenceAsync(changes, lifetime.ApplicationStopping);
+        }
+        catch when (registered)
+        {
+            // SignalR skips OnDisconnectedAsync if OnConnectedAsync throws.
+            await DisconnectAsync(userId, connectionId);
+            throw;
+        }
+    }
+
+    public async Task DisconnectAsync(Guid userId, string connectionId)
+    {
+        var changes = await subscriptions.WithUserLockAsync(userId, () =>
+        {
+            var (lastConnection, notifications) = subscriptions.Disconnect(userId, connectionId);
+            if (lastConnection)
+                ClearRetries(userId);
+            return Task.FromResult(notifications);
         }, CancellationToken.None);
+        await sender.SendPresenceAsync(changes, CancellationToken.None);
+    }
 
     private void ClearRetries(Guid userId)
     {
@@ -39,7 +64,7 @@ internal sealed class MembershipChecks(
     public async Task RecheckAsync(Guid userId, Guid serverId, CancellationToken cancellationToken)
     {
         var notification = await subscriptions.WithUserLockAsync(userId,
-            () => CheckAsync(userId, serverId, null, cancellationToken), cancellationToken);
+            () => CheckMembershipAsync(userId, serverId, null, cancellationToken), cancellationToken);
         await sender.SendAsync(notification, cancellationToken);
     }
 
@@ -49,19 +74,53 @@ internal sealed class MembershipChecks(
         await Parallel.ForEachAsync(retries.Where(item => item.Value.Due <= now), cancellationToken, async (item, token) =>
         {
             var (userId, serverId) = item.Key;
-            var notification = await subscriptions.WithUserLockAsync(userId, () =>
-                retries.TryGetValue(item.Key, out var current) && ReferenceEquals(current, item.Value)
-                    ? CheckAsync(userId, serverId, current, token)
-                    : Task.FromResult<MembershipNotification?>(null), token);
-            await sender.SendAsync(notification, token);
+            if (serverId is { } id)
+            {
+                var notification = await subscriptions.WithUserLockAsync(userId, () =>
+                    IsCurrentRetry(item.Key, item.Value)
+                        ? CheckMembershipAsync(userId, id, item.Value, token)
+                        : Task.FromResult<MembershipNotification?>(null), token);
+                await sender.SendAsync(notification, token);
+            }
+            else
+            {
+                var changes = await subscriptions.WithUserLockAsync(userId, () =>
+                    IsCurrentRetry(item.Key, item.Value)
+                        ? LoadPresenceAsync(userId, item.Value, token)
+                        : Task.FromResult(Array.Empty<PresenceNotification>()), token);
+                await sender.SendPresenceAsync(changes, token);
+            }
         });
     }
 
-    private async Task<MembershipNotification?> CheckAsync(Guid userId, Guid serverId, Retry? retry,
+    private bool IsCurrentRetry((Guid UserId, Guid? ServerId) key, Retry retry) =>
+        retries.TryGetValue(key, out var current) && ReferenceEquals(current, retry);
+
+    private async Task<PresenceNotification[]> LoadPresenceAsync(Guid userId, Retry? retry, CancellationToken cancellationToken)
+    {
+        var key = (userId, (Guid?)null);
+        if (!subscriptions.HasConnections(userId))
+        {
+            retries.TryRemove(key, out _);
+            return [];
+        }
+
+        var servers = await directory.GetServersAsync(userId, cancellationToken);
+        if (servers is null)
+        {
+            ScheduleRetry(key, retry);
+            return [];
+        }
+
+        retries.TryRemove(key, out _);
+        return subscriptions.LoadPresence(userId, servers);
+    }
+
+    private async Task<MembershipNotification?> CheckMembershipAsync(Guid userId, Guid serverId, Retry? retry,
         CancellationToken cancellationToken)
     {
         var key = (userId, serverId);
-        if (retry is null ? !subscriptions.HasConnections(userId) : !subscriptions.HasDesiredSubscription(userId, serverId))
+        if (!subscriptions.HasConnections(userId))
         {
             subscriptions.ClearPause(userId, serverId);
             retries.TryRemove(key, out _);
@@ -91,7 +150,7 @@ internal sealed class MembershipChecks(
         }
     }
 
-    private void ScheduleRetry((Guid UserId, Guid ServerId) key, Retry? retry)
+    private void ScheduleRetry((Guid UserId, Guid? ServerId) key, Retry? retry)
     {
         var delayIndex = Math.Min((retry?.DelayIndex ?? -1) + 1, Delays.Length - 1);
         var due = clock.GetUtcNow().AddSeconds(Delays[delayIndex] * (0.9 + Random.Shared.NextDouble() * 0.2));

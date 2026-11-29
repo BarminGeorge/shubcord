@@ -5,15 +5,34 @@ namespace realtime.Host.Transport;
 
 internal sealed class RealtimeSender(IHubContext<RealtimeHub> hub)
 {
-    public Task SendAsync(MembershipNotification? notification, CancellationToken cancellationToken)
+    public async Task SendAsync(MembershipNotification? notification, CancellationToken cancellationToken)
     {
-        if (notification is null || notification.Recipients.Length == 0)
-            return Task.CompletedTask;
+        if (notification is null)
+            return;
 
         var serverId = notification.ServerId;
-        var clients = hub.Clients.Clients(notification.Recipients);
-        return notification.IsMember
-            ? clients.SendAsync("ServerResyncRequired", new { serverId }, cancellationToken)
-            : clients.SendAsync("ServerAccessRevoked", new { serverId, code = "server.membership_required" }, cancellationToken);
+        if (notification.Recipients.Length != 0)
+        {
+            var clients = hub.Clients.Clients(notification.Recipients);
+            if (notification.IsMember)
+                await clients.SendAsync("ServerResyncRequired", new { serverId }, cancellationToken);
+            else
+                await clients.SendAsync("ServerAccessRevoked", new { serverId, code = "server.membership_required" }, cancellationToken);
+        }
+
+        if (notification.Presence is { } presence)
+            await SendPresenceAsync(presence, cancellationToken);
     }
+
+    public async Task SendPresenceAsync(PresenceNotification[] changes, CancellationToken cancellationToken)
+    {
+        foreach (var change in changes)
+            await SendPresenceAsync(change, cancellationToken);
+    }
+
+    private Task SendPresenceAsync(PresenceNotification change, CancellationToken cancellationToken) =>
+        change.Recipients.Length == 0
+            ? Task.CompletedTask
+            : hub.Clients.Clients(change.Recipients).SendAsync("PresenceChanged",
+                new { change.ServerId, change.UserId, change.IsOnline }, cancellationToken);
 }

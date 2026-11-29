@@ -36,6 +36,7 @@ interface ChatStoreState {
   creatingServer: boolean;
   newLogId: string | null;
   typers: string[];
+  presence: { serverId: string; onlineUserIds: string[]; stale: boolean } | null;
   toasts: ToastItem[];
 
   setView: (view: ChatViewMode) => void;
@@ -102,6 +103,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
   creatingServer: false,
   newLogId: null,
   typers: [],
+  presence: null,
   toasts: [],
 
   setView: (view: ChatViewMode): void => {

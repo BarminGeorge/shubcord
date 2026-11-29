@@ -27,6 +27,17 @@ function SignedInScreen(): ReactElement {
           const connection = startRealtimeConnection(session, {
             accessRevoked: revokeServer,
             resyncRequired: resyncServer,
+            presenceChanged: (serverId, onlineUserIds) => {
+              const { curServerId, presence } = useChatStore.getState();
+              if (serverId === curServerId) {
+                if (onlineUserIds) {
+                  useChatStore.setState({ presence: { serverId, onlineUserIds, stale: false } });
+                } else if (presence?.serverId === serverId) {
+                  useChatStore.setState({ presence: { ...presence, stale: true } });
+                }
+              }
+            },
+            clearPresence: () => useChatStore.setState({ presence: null }),
           });
           realtime.current = connection;
           connection.selectServer(selectedServer.current);
