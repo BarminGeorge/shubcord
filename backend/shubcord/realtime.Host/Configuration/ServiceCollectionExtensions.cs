@@ -26,6 +26,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<MembershipChecks>();
         services.AddSingleton<RealtimeSender>();
         services.AddSingleton<RealtimeHealth>();
+        services.AddRealtimeMessaging(configuration);
         services.AddHostedService<RealtimeBackgroundService>();
         services.AddHttpClient<AppUserDirectory>(client =>
         {

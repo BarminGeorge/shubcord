@@ -59,7 +59,26 @@ vi.mock('@microsoft/signalr', () => ({
   },
 }));
 vi.mock('../lib/oidc', () => ({ refreshSession: vi.fn() }));
-vi.mock('~modules/chat', () => ({ ChatApp: () => null }));
+const chat = vi.hoisted(() => ({
+  attach: vi.fn(),
+  connected: vi.fn(),
+  disconnected: vi.fn(),
+  resumed: vi.fn(),
+  dispose: vi.fn(),
+}));
+
+vi.mock('~modules/chat', () => ({
+  ChatApp: () => null,
+  attachChatRealtime: () => {
+    chat.attach();
+    return {
+      connected: chat.connected,
+      disconnected: chat.disconnected,
+      resumed: chat.resumed,
+      dispose: chat.dispose,
+    };
+  },
+}));
 
 const fetchTicket = vi.fn<typeof fetch>();
 
@@ -143,6 +162,10 @@ describe('chat realtime connection', () => {
     });
     expect(signalr.tickets).toEqual(['ticket-1', 'ticket-2']);
     expect(signalr.calls).toEqual(['Bearer first', 'stop', 'Bearer renewed']);
+    expect(chat.attach).toHaveBeenCalledTimes(1);
+    expect(chat.dispose).not.toHaveBeenCalled();
+    expect(chat.disconnected).not.toHaveBeenCalled();
+    expect(chat.resumed).toHaveBeenCalledTimes(1);
     signalr.close();
     act(() => useAuthStore.getState().clearSession());
     await act(async () => {

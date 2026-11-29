@@ -55,6 +55,14 @@ internal sealed class MembershipChecks(
         await sender.SendAsync(notifications, CancellationToken.None);
     }
 
+    public async Task MembershipChangedAsync(Guid userId, Guid serverId, string name, object payload,
+        CancellationToken cancellationToken)
+    {
+        await RecheckAsync(userId, serverId, cancellationToken);
+        await sender.SendAsync(new Notification(name, payload, subscriptions.GetRecipients(serverId)), cancellationToken);
+        await sender.SendAsync(subscriptions.MembershipChanged(userId, serverId), cancellationToken);
+    }
+
     public async Task RecheckAsync(Guid userId, Guid serverId, CancellationToken cancellationToken)
     {
         var notifications = await subscriptions.WithUserLockAsync(userId,

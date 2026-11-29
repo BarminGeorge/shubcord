@@ -1,6 +1,6 @@
 import { type ReactElement, useEffect } from 'react';
 
-import { useChatStore } from '../model/chat-store';
+import { resetChat, useChatStore } from '../model/chat-store';
 import { AppDialogs } from './AppDialogs';
 import { ChatView } from './ChatView';
 import { EmptyView } from './EmptyView';
@@ -64,11 +64,7 @@ function ChatApp({ onSignOut, userName }: ChatAppProps): ReactElement {
   const openChannel = useChatStore((state) => state.openChannel);
   const setUserName = useChatStore((state) => state.setUserName);
   const addToast = useChatStore((state) => state.addToast);
-  const initChat = useChatStore((state) => state.initChat);
-
-  useEffect(() => {
-    initChat().catch(() => {});
-  }, [initChat]);
+  useEffect(() => resetChat, []);
 
   useEffect(() => {
     if (userName) {
@@ -205,7 +201,7 @@ function ChatApp({ onSignOut, userName }: ChatAppProps): ReactElement {
 
   return (
     <div className="gl-app-wrapper">
-      <div className={`app${navOpen ? 'nav-open' : ''}`}>
+      <div className={['app', navOpen ? 'nav-open' : ''].filter(Boolean).join(' ')}>
         <div
           className="nav-scrim"
           id="navScrim"

@@ -15,6 +15,7 @@ interface MessageComposerProps {
 
 function MessageComposer({ channelName }: MessageComposerProps): ReactElement {
   const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const sendMessage = useChatStore((state) => state.sendMessage);
@@ -22,6 +23,8 @@ function MessageComposer({ channelName }: MessageComposerProps): ReactElement {
   const curServerId = useChatStore((state) => state.curServerId);
   const curChannelId = useChatStore((state) => state.curChannelId);
   const messages = useChatStore((state) => state.messages);
+  const offline = useChatStore((state) => state.offline);
+  const signalTyping = useChatStore((state) => state.signalTyping);
 
   function adjustHeight(): void {
     const el = textareaRef.current;
@@ -31,21 +34,24 @@ function MessageComposer({ channelName }: MessageComposerProps): ReactElement {
     }
   }
 
-  function handleSend(): void {
-    if (!text.trim()) {
+  async function handleSend(): Promise<void> {
+    if (offline || sending || !text.trim()) {
       return;
     }
-    sendMessage(text);
-    setText('');
-    if (textareaRef.current) {
-      textareaRef.current.style.height = '22px';
+    setSending(true);
+    try {
+      if (await sendMessage(text)) {
+        setText((current) => (current === text ? '' : current));
+      }
+    } finally {
+      setSending(false);
     }
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): void {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      handleSend();
+      void handleSend();
       return;
     }
 
@@ -63,6 +69,9 @@ function MessageComposer({ channelName }: MessageComposerProps): ReactElement {
 
   function handleChange(e: ChangeEvent<HTMLTextAreaElement>): void {
     setText(e.target.value);
+    if (e.target.value.trim()) {
+      signalTyping();
+    }
     adjustHeight();
   }
 
@@ -96,7 +105,16 @@ function MessageComposer({ channelName }: MessageComposerProps): ReactElement {
             <kbd>enter</kbd> отправить · <kbd>shift+enter</kbd> перенос · <kbd>↑</kbd> изменить
             последнее
           </span>
-          <button type="button" className="k k-hot" data-mn="о" id="sendBtn" onClick={handleSend}>
+          <button
+            type="button"
+            className="k k-hot"
+            data-mn="о"
+            id="sendBtn"
+            disabled={offline || sending}
+            onClick={(): void => {
+              void handleSend();
+            }}
+          >
             Отправить
           </button>
         </div>
