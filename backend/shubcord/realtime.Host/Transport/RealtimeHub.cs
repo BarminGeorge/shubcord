@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.SignalR;
+using realtime.Host.Application;
 using realtime.Host.Health;
 using realtime.Host.Integrations;
 using realtime.Host.State;
@@ -8,6 +9,7 @@ namespace realtime.Host.Transport;
 internal sealed class RealtimeHub(
     ServerSubscriptions subscriptions,
     AppUserDirectory directory,
+    MembershipChecks checks,
     RealtimeHealth health) : Hub
 {
     private Guid UserId => Guid.Parse(Context.UserIdentifier!);
@@ -18,11 +20,7 @@ internal sealed class RealtimeHub(
         return Task.CompletedTask;
     }
 
-    public override Task OnDisconnectedAsync(Exception? exception)
-    {
-        subscriptions.Disconnect(UserId, Context.ConnectionId);
-        return Task.CompletedTask;
-    }
+    public override Task OnDisconnectedAsync(Exception? exception) => checks.DisconnectAsync(UserId, Context.ConnectionId);
 
     public Task SubscribeServer(Guid serverId)
     {

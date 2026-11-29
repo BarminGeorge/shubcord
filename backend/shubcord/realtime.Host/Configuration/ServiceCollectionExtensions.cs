@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using realtime.Host.Application;
 using realtime.Host.Health;
 using realtime.Host.Integrations;
 using realtime.Host.State;
@@ -22,7 +23,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<ConnectionTickets>();
         services.AddSingleton<ServerSubscriptions>();
+        services.AddSingleton<MembershipChecks>();
+        services.AddSingleton<RealtimeSender>();
         services.AddSingleton<RealtimeHealth>();
+        services.AddHostedService<RealtimeBackgroundService>();
         services.AddHttpClient<AppUserDirectory>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(2);

@@ -5,6 +5,7 @@ internal sealed class ServerSubscriptions
     private readonly object gate = new();
     private readonly Dictionary<Guid, UserLock> userLocks = new();
     private readonly Dictionary<string, Connection> connections = new();
+    private readonly HashSet<(Guid UserId, Guid ServerId)> paused = new();
 
     public async Task<T> WithUserLockAsync<T>(Guid userId, Func<Task<T>> action, CancellationToken cancellationToken)
     {
@@ -56,13 +57,25 @@ internal sealed class ServerSubscriptions
         lock (gate)
         {
             connections.Remove(connectionId);
+            if (connections.Values.Any(connection => connection.UserId == userId))
+                return;
+
+            paused.RemoveWhere(pair => pair.UserId == userId);
         }
+    }
+
+    public bool HasConnections(Guid userId)
+    {
+        lock (gate)
+            return UserConnections(userId).Length > 0;
     }
 
     public void CheckSubscription(Guid userId, string connectionId, Guid serverId, bool requireSubscription)
     {
         lock (gate)
         {
+            if (paused.Contains((userId, serverId)))
+                throw new Microsoft.AspNetCore.SignalR.HubException("service_unavailable");
             if (requireSubscription && !IsSubscribed(connectionId, serverId))
                 throw new Microsoft.AspNetCore.SignalR.HubException("subscription.required");
         }
@@ -81,6 +94,43 @@ internal sealed class ServerSubscriptions
     {
         lock (gate)
             return connections.TryGetValue(connectionId, out var connection) && connection.Servers.Remove(serverId);
+    }
+
+    public void Pause(Guid userId, Guid serverId)
+    {
+        lock (gate)
+        {
+            paused.Add((userId, serverId));
+        }
+    }
+
+    public Notification[] CompleteMembershipCheck(Guid userId, Guid serverId, bool isMember)
+    {
+        lock (gate)
+        {
+            var wasPaused = paused.Remove((userId, serverId));
+            var targets = UserConnections(userId);
+            var notifications = new List<Notification>();
+            if (isMember && wasPaused)
+            {
+                notifications.Add(new Notification("ServerResyncRequired", new { serverId },
+                    targets.Where(id => IsSubscribed(id, serverId)).ToArray()));
+            }
+            if (!isMember)
+            {
+                foreach (var connectionId in targets)
+                    connections[connectionId].Servers.Remove(serverId);
+                notifications.Add(new Notification("ServerAccessRevoked",
+                    new { serverId, code = "server.membership_required" }, targets));
+            }
+            return notifications.ToArray();
+        }
+    }
+
+    public Notification MembershipChanged(Guid userId, Guid serverId)
+    {
+        lock (gate)
+            return new Notification("ServerMembershipChanged", new { serverId }, UserConnections(userId));
     }
 
     public string[] GetRecipients(Guid serverId)
@@ -103,7 +153,7 @@ internal sealed class ServerSubscriptions
         .Select(entry => entry.Key).ToArray();
 
     private string[] Recipients(Guid serverId, Guid? except = null) => connections
-        .Where(entry => entry.Value.UserId != except &&
+        .Where(entry => entry.Value.UserId != except && !paused.Contains((entry.Value.UserId, serverId)) &&
             IsSubscribed(entry.Key, serverId))
         .Select(entry => entry.Key).ToArray();
 
@@ -118,3 +168,5 @@ internal sealed class ServerSubscriptions
         public HashSet<Guid> Servers { get; } = new();
     }
 }
+
+internal sealed record Notification(string Name, object Payload, string[] Recipients);
