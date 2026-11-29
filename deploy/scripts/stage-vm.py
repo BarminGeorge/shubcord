@@ -79,9 +79,7 @@ def set_power(instance_id, token, command):
         if status == target:
             print(f"Stage VM {command} completed.")
             return
-        if status == source:
-            raise RuntimeError(f"Stage VM {command} operation did not succeed")
-        if status not in {"STARTING", "STOPPING", "RESTARTING"}:
+        if status not in {"STARTING", "STOPPING", "RESTARTING", source}:
             raise RuntimeError(f"Cannot {command} the stage VM in state {status}")
         time.sleep(5)
     raise RuntimeError(f"Timed out waiting to {command} the stage VM")

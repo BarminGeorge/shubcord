@@ -70,13 +70,19 @@ releases:
     createNamespace: true
     labels:
       tier: cluster
+    needs:
+      - traefik/traefik
     values:
       - crds:
           enabled: true
+        config:
+          gatewayAPI:
+            enabled: true
 
   - name: tls
     namespace: traefik
     chart: ./charts/tls
+    wait: false
     labels:
       tier: cluster
     needs:
