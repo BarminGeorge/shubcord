@@ -1,0 +1,13 @@
+domain: ""
+
+gateway:
+  name: shubcord
+  namespace: traefik
+  sectionName: acme
+
+issuer:
+  name: letsencrypt
+  secretName: letsencrypt-account-key
+
+certificate:
+  secretName: shubcord-stage-tls

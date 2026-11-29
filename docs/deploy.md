@@ -114,10 +114,10 @@ flowchart LR
 | Что | Локально | CI/CD |
 |---|---|---|
 | пароли БД, RabbitMQ, `InternalApi__Key`, masterkey и пароль админа ZITADEL | генерирует `secrets.sh` при первом запуске и хранит в кластере | те же скрипты; значения бэкапятся в менеджер секретов |
-| GitHub OAuth App (`GITHUB_IDP_CLIENT_ID_STAGE`/`..._SECRET_STAGE`, `..._PROD`) | `deploy/.env` (в `.gitignore`, шаблон — `deploy/.env.example`) | GitHub Environment secrets: в окружении stage — `..._STAGE`, в prod — `..._PROD` |
+| GitHub OAuth App (`GITHUB_IDP_CLIENT_ID_STAGE`/`..._SECRET_STAGE`, `..._PROD`) | `deploy/.env` (в `.gitignore`, шаблон — `deploy/.env.example`) | GitHub Environment secrets: в stage — `IDP_GITHUB_CLIENT_ID_STAGE`/`IDP_GITHUB_CLIENT_SECRET_STAGE`, в prod — `IDP_GITHUB_CLIENT_ID_PROD`/`IDP_GITHUB_CLIENT_SECRET_PROD` |
 | `ghcr` (приватные образы) | `kubectl create secret docker-registry` с PAT | `GITHUB_TOKEN` с `read:packages` |
 
-`deploy.sh` и `idp-github.sh` подхватывают `deploy/.env` автоматически; в CI файла нет — переменные приходят из secrets. Случайно сгенерированные пароли не перегенерируются: `secrets.sh` пропускает существующие Secret, а ZITADEL masterkey менять нельзя.
+`deploy.sh` и `idp-github.sh` подхватывают `deploy/.env` автоматически; в CI файла нет — секреты `IDP_GITHUB_*` приходят из GitHub Environment и передаются скриптам как переменные окружения. Случайно сгенерированные пароли не перегенерируются: `secrets.sh` пропускает существующие Secret, а ZITADEL masterkey менять нельзя.
 
 ## Окружения
 
@@ -219,3 +219,60 @@ RabbitMQ и применяет миграции проекций. После э�
 kubectl -n shubcord-stage create secret docker-registry ghcr \
   --docker-server=ghcr.io --docker-username=<github-user> --docker-password=<PAT с read:packages>
 ```
+
+
+## Публичный stage на K3s
+
+Домен покупать не нужно: используйте `sslip.io`. Хост вида
+`stage.<статический-ip>.sslip.io` и `auth.stage.<статический-ip>.sslip.io`
+резолвятся в этот IP без настройки DNS. Например, для IP `203.0.113.10`
+это `stage.203.0.113.10.sslip.io`.
+
+1. Подготовьте отдельную stage-ВМ со статическим IP. Установите K3s с `--disable=traefik`
+   и оставьте включённым ServiceLB. Откройте TCP 443 для браузеров, TCP 22 для раннера
+   GitHub Actions и TCP 80 для HTTP-01 проверки Let's Encrypt. Оставьте TCP 6443
+   закрытым извне.
+2. Настройте кластер от имени администратора:
+
+   ```bash
+   kubectl create namespace traefik
+   STAGE_DOMAIN=stage.203.0.113.10.sslip.io deploy/scripts/cluster.sh
+   deploy/scripts/secrets.sh stage
+   ```
+
+   `cluster.sh` ставит cert-manager, Traefik, Gateway, `ClusterIssuer` Let's Encrypt
+   и `Certificate` для `$STAGE_DOMAIN` и `auth.$STAGE_DOMAIN`, затем ждёт готовности
+   сертификата. Секрет `shubcord-stage-tls` создаётся автоматически и продлевается
+   cert-manager. Если домен появится позже, укажите его в `STAGE_DOMAIN`, направьте
+   A-записи на статический IP и повторите `cluster.sh`; callback GitHub OAuth App
+   тоже нужно обновить. Схема выкладки не меняется.
+
+   CD обновляет Secret `ghcr` перед выкаткой из `GITHUB_TOKEN`; для ручной
+   выкатки создайте его по инструкции выше.
+3. В настройках GitHub OAuth App укажите callback
+   `https://auth.<STAGE_DOMAIN>/idps/callback`, например
+   `https://auth.stage.203.0.113.10.sslip.io/idps/callback`.
+4. На ВМ добавьте публичный ключ CI в `authorized_keys` пользователя `shubcord`.
+   Разрешите ему SSH-перенаправление на `127.0.0.1:6443` и чтение
+   `/etc/rancher/k3s/k3s.yaml` через `sudo -n cat`. Этот kubeconfig даёт права
+   администратора выделенного stage-кластера. Строку `known_hosts` составьте
+   из `STAGE_DOMAIN` и публичного SSH-ключа сервера, сверенного через консоль ВМ.
+5. В GitHub Environment `stage` задайте переменные и секреты:
+
+   | Где | Имена и значения |
+   |---|---|
+   | Variables | `VM_ID` — ID stage-ВМ, `STAGE_DOMAIN` — публичный хост, например `stage.203.0.113.10.sslip.io`, `SSH_KNOWN_HOSTS` — строка с проверенным ключом сервера |
+   | Secrets | `YC_SA_KEY` — JSON-ключ сервисного аккаунта с ролью `compute.operator` на этой ВМ, `SSH_PRIVATE_KEY` — приватный ключ CI |
+   | Secrets | `IDP_GITHUB_CLIENT_ID_STAGE` и `IDP_GITHUB_CLIENT_SECRET_STAGE` — ключи GitHub OAuth App |
+6. В GitHub Environment `stage` разрешите деплой только из ветки `dev`.
+   Для ручного запуска GitHub требует `.github/workflows/cd.yml` в ветке по умолчанию (`main`).
+7. Дождитесь успешного CI для последнего коммита в `dev`. Откройте **Actions → CD → Run workflow**,
+   выберите ветку `dev`. При первом запуске включите `bootstrap`: workflow выполнит
+   `cluster.sh` и `secrets.sh`, затем выкатит приложение. Повторные выкладки
+   запускайте без `bootstrap`. Workflow запустит ВМ, подключится к K3s через
+   SSH-туннель и проверит HTTPS, `/api/health` и адрес издателя OIDC.
+8. Для приёмки войдите через GitHub и проверьте обмен сообщениями между двумя сессиями.
+   Workflow оставит ВМ включённой на 15 минут после проверок, затем остановит её.
+   GitHub Actions держит одну выкладку в ожидании. Если в этот момент запустить ещё
+   одну выкладку, она заменит ожидающую. При потере раннера проверьте статус ВМ
+   в консоли Яндекс Облака.

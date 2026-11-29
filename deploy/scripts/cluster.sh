@@ -9,19 +9,28 @@ kubectl apply --server-side \
   -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/standard-install.yaml"
 
 kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+kubectl create namespace traefik --dry-run=client -o yaml | kubectl apply -f -
 if ! kubectl -n monitoring get secret grafana >/dev/null 2>&1; then
   kubectl -n monitoring create secret generic grafana \
     --from-literal=admin-user=admin \
     --from-literal=admin-password="$(openssl rand -hex 16)"
 fi
 
-helmfile -f deploy/helmfile.yaml.gotmpl -l tier=cluster sync
+helmfile -f deploy/helmfile.yaml.gotmpl -e stage -l tier=cluster sync
+
+if [ -n "${STAGE_DOMAIN:-}" ]; then
+    kubectl wait --for=condition=Ready clusterissuer/letsencrypt --timeout=120s
+    kubectl -n traefik wait --for=condition=Ready certificate/shubcord-stage-tls --timeout=600s
+fi
 
 . deploy/scripts/idp-lib.sh
 
 rules=()
 for file in deploy/values/*.yaml; do
     domain="$(sed -n 's/^domain: *//p' "$file" | tr -d '\r' | head -1)"
+    if [ "$file" = deploy/values/stage.yaml ] && [ -n "${STAGE_DOMAIN:-}" ]; then
+        domain="$STAGE_DOMAIN"
+    fi
     [ -n "$domain" ] && rules+=("    rewrite name auth.$domain traefik.traefik.svc.cluster.local")
 done
 

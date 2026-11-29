@@ -27,13 +27,13 @@ deploy/
 flowchart LR
   pr[PR] --> ci[CI]
   ci -->|merge| dev[dev]
-  dev -->|tag stage-*| stage[(stage)]
+  dev -->|"Run workflow после CI"| stage[(stage)]
   dev -->|merge| main[main]
   main -->|tag v*| prod[(prod)]
 ```
 
 - Для блокировки слияния администратор должен сделать проверки CI обязательными.
-- Тег на `dev` выкатывает на stage, тег на `main` выкатывает в prod.
+- Выкладка на `stage` запускается вручную из `dev`. Выкладка в `prod` по тегу на `main` остаётся в плане.
 
 ## CI
 
@@ -97,24 +97,30 @@ Actions закреплены по SHA коммита, рядом указана 
 
 ## CD
 
-На тег `stage-*` или `v*`.
+Откройте **Actions → CD → Run workflow** и выберите `dev`. CD проверит последний запуск
+`ci.yml` по push в `dev` для выбранного SHA. Публикация начнётся после успешного CI.
+Для появления кнопки файл `cd.yml` должен быть в ветке по умолчанию (`main`).
+[Подготовка stage](deploy.md#публичный-stage-на-k3s).
 
 ```mermaid
 flowchart LR
-  tag[tag] --> push[docker build + push]
-  push --> infra[helmfile sync: infra]
-  infra --> app[helmfile sync: app<br/>hook: Job миграций]
-  app --> check[--wait: поды Ready]
+  run["Run workflow · dev"] --> verify["Успешный CI для SHA"]
+  verify --> push[docker build + push]
+  push --> vm["Запуск ВМ и SSH-туннель"]
+  vm --> deploy["Helmfile: infra → idp → app"]
+  deploy --> check["HTTPS, /api/health и OIDC"]
+  check --> stop["Остановка ВМ через 15 минут"]
 ```
 
-- Образы: `ghcr.io/barmingeorge/shubcord-<сервис>`, теги `<sha>` и git-тег (`stage-12`, `v1.3.0`).
+- Первый запуск CD выполняется с `bootstrap`: `cluster.sh` ставит cluster-tier и сертификат, `secrets.sh` создаёт начальные Secret. Повторные выкладки идут без `bootstrap`.
+- Образы stage получают тег `<sha>-<run_id>` в `ghcr.io/<владелец>/<репозиторий>-<сервис>`. Helmfile развёртывает их по digest.
 - Собираются все четыре образа с одним `<sha>`: в кластере всегда согласованный набор версий. Слои кешируются в кеше GitHub Actions, поэтому это дёшево.
 - Job `migrate` запускает EF Core миграции App. Затем Job `migrate-worker` из образа Worker объявляет очередь и привязки RabbitMQ и применяет миграции проекций. Свою схему IdP ведёт сам.
 - Оба задания являются hook релиза `app`. Helm обновляет сервисы после успешного завершения обоих заданий.
 - Миграции обратно совместимые: пока идёт выкатка, старый код работает с новой схемой. Колонку сначала добавляем, удаляем следующим релизом.
 - Релизы ставит `deploy.sh` через helmfile (ADR-008), на раннере нужен `helmfile` v1.
 - `wait` у релизов ждёт, пока поды пройдут readiness. Не прошли, значит job падает.
-- Откат: `helm rollback app` или перезапустить CD предыдущего тега.
+- Откат релиза приложения выполняется через `helm rollback app`. Перед откатом проверьте совместимость с уже выполненными миграциями.
 
 ## Чистка образов
 
@@ -123,10 +129,10 @@ Workflow по расписанию на `snok/container-retention-policy`, по 
 | Образы | Храним |
 |---|---|
 | prod (`v*`) | последние 5 |
-| stage (`stage-*`, без `v*`) | последние 10 |
+| stage (тег `<sha>-<run_id>`, без `v*`) | последние 10 |
 | без тегов | удаляем |
 
-Лимиты раздельные: частые деплои на stage не вытесняют образ, который крутится в prod. Образ с тегами `stage-*` и `v*` одновременно считается prod.
+Лимиты раздельные: частые деплои на stage не вытесняют образ, который крутится в prod. Образ с тегом `v*` считается prod.
 
 Кеш образов на нодах кластера чистит kubelet сам.
 
@@ -134,19 +140,19 @@ Workflow по расписанию на `snok/container-retention-policy`, по 
 
 ```mermaid
 flowchart LR
-  gh[GitHub Actions] -->|kubeconfig| k8s
-  subgraph k8s[кластер]
-    s[ns shubcord-stage]
-    p[ns shubcord-prod]
-  end
-  ghcr[(ghcr.io)] --> k8s
+  gh[GitHub Actions] -->|Запуск и остановка| yc[Яндекс Облако]
+  gh -->|SSH-туннель| stage[K3s на stage-ВМ]
+  registry[GHCR] -->|Образы| stage
 ```
 
-Один кластер, окружения разделены namespace. Отличия задаются в `deploy/values/<env>.yaml`: реплики, диски, домен.
+Публичный `stage` работает на выделенной ВМ. Настройки окружений лежат в
+`deploy/values/<env>.yaml`. Для `stage` GitHub Actions передаёт публичный хост
+через `STAGE_DOMAIN`. Домен покупать не обязательно: подойдёт
+`stage.<статический-ip>.sslip.io`, а TLS выпустит Let's Encrypt через cert-manager.
 
 `realtime` всегда `replicas: 1` в обоих окружениях: ticket хранится в памяти пода (ADR-006). При выкатке новый под поднимается до остановки старого, и ticket старого не найдётся. Поэтому для `realtime` стратегия `Recreate`, а клиент при ошибке подключения запрашивает ticket заново.
 
-CRD Gateway API и Traefik ставятся один раз на кластер (ADR-004), не в CD: CRD из релиза `kubernetes-sigs/gateway-api`, Traefik Helm-чартом. Скрипт `deploy/scripts/cluster.sh`: CRD и релизы helmfile с меткой `tier: cluster`, среди них сбор логов ([logging.md](logging.md)). Для этого отдельный workflow с ручным запуском. Без них CD упадёт на `HTTPRoute`.
+CRD Gateway API и Traefik ставятся один раз на кластер (ADR-004), не в CD: CRD из релиза `kubernetes-sigs/gateway-api`, Traefik Helm-чартом. Для публичного stage там же ставятся cert-manager и `Certificate` Let's Encrypt с HTTP-01 через Gateway: порт 80 открыт наружу, сертификат продлевается автоматически. Скрипт `deploy/scripts/cluster.sh`: CRD и релизы helmfile с меткой `tier: cluster`, среди них сбор логов ([logging.md](logging.md)). Администратор запускает скрипт при подготовке кластера. Без Gateway API и Traefik CD упадёт на `HTTPRoute`.
 
 В каждом namespace свой IdP со своей БД. Настройки IdP (клиенты, redirect URI) должны храниться в репозитории, а не в админке. Для ZITADEL (ADR-007) применяем их через Terraform-провайдер или Management API из CI.
 
@@ -156,7 +162,7 @@ CRD Gateway API и Traefik ставятся один раз на кластер 
 
 | Где | Что |
 |---|---|
-| GitHub Secrets | `KUBECONFIG`, PAT для чистки образов: фильтр по тегам не работает со встроенным `GITHUB_TOKEN` |
+| GitHub Secrets | `YC_SA_KEY`, `SSH_PRIVATE_KEY`, OAuth-секреты GitHub |
 | K8s Secrets | пароли БД, БД IdP и RabbitMQ, `InternalApi__Key`, masterkey ZITADEL, учётка админа IdP, `imagePullSecret` для ghcr |
 
 Общего ключа JWT нет: сервисы проверяют токен по публичным ключам IdP (JWKS). `Auth__Authority`, `Auth__Audience`, `Auth__MetadataAddress`, `Auth__RequireHttpsMetadata` в env сервисов из ConfigMap `auth`, не секреты.
@@ -167,5 +173,4 @@ CRD Gateway API и Traefik ставятся один раз на кластер 
 
 ## Открытые вопросы
 
-- Куда деплоим?
 - Как применять настройки ZITADEL из репозитория: Terraform-провайдер vs Management API (ADR-007).
