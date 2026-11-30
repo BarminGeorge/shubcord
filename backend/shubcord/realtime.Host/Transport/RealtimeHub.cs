@@ -1,14 +1,10 @@
 using Microsoft.AspNetCore.SignalR;
-using realtime.Host.Health;
-using realtime.Host.Integrations;
+using realtime.Host.Application;
 using realtime.Host.State;
 
 namespace realtime.Host.Transport;
 
-internal sealed class RealtimeHub(
-    ServerSubscriptions subscriptions,
-    AppUserDirectory directory,
-    RealtimeHealth health) : Hub
+internal sealed class RealtimeHub(ServerSubscriptions subscriptions, SubscriptionCommands commands) : Hub
 {
     private Guid UserId => Guid.Parse(Context.UserIdentifier!);
 
@@ -18,60 +14,24 @@ internal sealed class RealtimeHub(
         return Task.CompletedTask;
     }
 
-    public override Task OnDisconnectedAsync(Exception? exception)
-    {
-        subscriptions.Disconnect(UserId, Context.ConnectionId);
-        return Task.CompletedTask;
-    }
+    public override Task OnDisconnectedAsync(Exception? exception) =>
+        subscriptions.DisconnectAsync(UserId, Context.ConnectionId);
 
-    public Task SubscribeServer(Guid serverId)
+    public async Task SubscribeServer(string? serverId)
     {
-        ValidateServer(serverId);
-        EnsureReady();
-        return subscriptions.WithUserLockAsync(UserId, async () =>
-        {
-            subscriptions.CheckSubscription(UserId, Context.ConnectionId, serverId, false);
-            if (!await CheckAppAsync(token => directory.IsMemberAsync(UserId, serverId, token)))
-            {
-                subscriptions.Unsubscribe(Context.ConnectionId, serverId);
-                throw new HubException("server.membership_required");
-            }
-
-            Context.ConnectionAborted.ThrowIfCancellationRequested();
-            EnsureReady();
-            return subscriptions.Subscribe(Context.ConnectionId, serverId);
-        }, Context.ConnectionAborted);
-    }
-
-    public Task UnsubscribeServer(Guid serverId)
-    {
-        ValidateServer(serverId);
-        return subscriptions.WithUserLockAsync(UserId,
-            () => Task.FromResult(subscriptions.Unsubscribe(Context.ConnectionId, serverId)), Context.ConnectionAborted);
-    }
-
-    private void EnsureReady()
-    {
-        if (!health.AllowHubMethods)
+        var id = ParseServerId(serverId);
+        var result = await commands.SubscribeAsync(UserId, Context.ConnectionId, id, Context.ConnectionAborted);
+        if (result == SubscriptionResult.MembershipRequired)
+            throw new HubException("server.membership_required");
+        if (result == SubscriptionResult.Unavailable)
             throw new HubException("service_unavailable");
     }
 
-    private static void ValidateServer(Guid serverId)
-    {
-        if (serverId == Guid.Empty)
-            throw new HubException("validation_error");
-    }
+    public Task UnsubscribeServer(string? serverId) =>
+        commands.UnsubscribeAsync(UserId, Context.ConnectionId, ParseServerId(serverId), Context.ConnectionAborted);
 
-    private async Task<bool> CheckAppAsync(Func<CancellationToken, Task<bool>> action)
-    {
-        var token = Context.ConnectionAborted;
-        try
-        {
-            return await action(token);
-        }
-        catch (Exception exception) when (AppUserDirectory.IsUnavailable(exception, token))
-        {
-            throw new HubException("service_unavailable");
-        }
-    }
+    private static Guid ParseServerId(string? serverId) =>
+        Guid.TryParseExact(serverId, "D", out var id) && id != Guid.Empty
+            ? id
+            : throw new HubException("validation_error");
 }

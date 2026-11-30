@@ -1,4 +1,4 @@
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { refreshSession } from '../lib/oidc';
@@ -15,7 +15,11 @@ interface TestConnection {
   start: () => Promise<void>;
   stop: () => Promise<void>;
   onclose: (callback: () => void) => void;
+  invoke: (method: string, serverId: string) => Promise<void>;
 }
+
+const firstServer = '2a252eb5-5c19-4634-8040-90919e105c86';
+const secondServer = 'ed55bce3-c27d-4e31-8ac3-c6c0b1165d49';
 
 const signalr = vi.hoisted(() => {
   let options: ConnectionOptions;
@@ -39,6 +43,7 @@ const signalr = vi.hoisted(() => {
     onclose: vi.fn((callback: () => void) => {
       onClose = callback;
     }),
+    invoke: vi.fn(async (_method: string, _serverId: string) => {}),
   };
 });
 
@@ -55,11 +60,19 @@ vi.mock('@microsoft/signalr', () => ({
       start: signalr.start,
       stop: signalr.stop,
       onclose: signalr.onclose,
+      invoke: signalr.invoke,
     });
   },
 }));
 vi.mock('../lib/oidc', () => ({ refreshSession: vi.fn() }));
-vi.mock('~modules/chat', () => ({ ChatApp: () => null }));
+vi.mock('~modules/chat', () => ({
+  ChatApp: ({ onServerChange }: { onServerChange?: (id: string) => void }) => (
+    <>
+      <button onClick={() => onServerChange?.(firstServer)}>Первый сервер</button>
+      <button onClick={() => onServerChange?.(secondServer)}>Второй сервер</button>
+    </>
+  ),
+}));
 
 const fetchTicket = vi.fn<typeof fetch>();
 
@@ -83,6 +96,92 @@ afterEach(() => {
 });
 
 describe('chat realtime connection', () => {
+  it('switches the tab subscription and restores the selected server after reconnect', async () => {
+    useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
+    render(<SignedInScreen />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByText('Первый сервер'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText('Второй сервер'));
+    });
+    signalr.close();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+
+    expect(signalr.invoke.mock.calls).toEqual([
+      ['SubscribeServer', firstServer],
+      ['UnsubscribeServer', firstServer],
+      ['SubscribeServer', secondServer],
+      ['SubscribeServer', secondServer],
+    ]);
+  });
+
+  it('clears the old subscription when a server change races with a pending subscribe', async () => {
+    let completeSubscribe: () => void = () => undefined;
+    signalr.invoke.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          completeSubscribe = resolve;
+        })
+    );
+    useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
+    render(<SignedInScreen />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByText('Первый сервер'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText('Второй сервер'));
+    });
+    expect(signalr.invoke.mock.calls).toEqual([['SubscribeServer', firstServer]]);
+
+    await act(async () => {
+      completeSubscribe();
+    });
+    expect(signalr.invoke.mock.calls).toEqual([
+      ['SubscribeServer', firstServer],
+      ['UnsubscribeServer', firstServer],
+      ['SubscribeServer', secondServer],
+    ]);
+  });
+
+  it('aborts a pending ticket request on sign-out and does not retry it', async () => {
+    const onAbort = vi.fn();
+    fetchTicket.mockImplementationOnce(
+      (_, init) =>
+        new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              onAbort();
+              reject(new DOMException('Ticket request aborted', 'AbortError'));
+            },
+            { once: true }
+          );
+        })
+    );
+    useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
+    render(<SignedInScreen />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(fetchTicket).toHaveBeenCalledTimes(1);
+
+    act(() => useAuthStore.getState().clearSession());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(onAbort).toHaveBeenCalledTimes(1);
+    expect(signalr.tickets).toEqual([]);
+    expect(fetchTicket).toHaveBeenCalledTimes(1);
+  });
+
   it('obtains a new ticket for initial retries and for each reconnect', async () => {
     fetchTicket.mockResolvedValueOnce(new Response(null, { status: 503 }));
     useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });

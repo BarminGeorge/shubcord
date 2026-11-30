@@ -2,12 +2,24 @@ import { HttpTransportType, HubConnectionBuilder, LogLevel } from '@microsoft/si
 
 import type { AuthSession } from './auth-storage';
 
-export function startRealtimeConnection(session: AuthSession): () => Promise<void> {
+interface ActiveConnection {
+  subscribedServer?: string;
+  syncing: boolean;
+}
+
+interface RealtimeConnection {
+  selectServer: (serverId: string) => void;
+  stop: () => Promise<void>;
+}
+
+export function startRealtimeConnection(session: AuthSession): RealtimeConnection {
   const lifetime = new AbortController();
   const retryDelays = [1_000, 2_000, 5_000, 10_000];
   const maxRetryDelay = 30_000;
   let retryIndex = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let selectedServer = '';
+  let active: ActiveConnection | undefined;
   const connection = new HubConnectionBuilder()
     .withUrl('/hub', {
       transport: HttpTransportType.WebSockets,
@@ -40,6 +52,34 @@ export function startRealtimeConnection(session: AuthSession): () => Promise<voi
     .configureLogging(LogLevel.None)
     .build();
 
+  async function syncSubscription(socket: ActiveConnection): Promise<void> {
+    if (socket.syncing) {
+      return;
+    }
+
+    socket.syncing = true;
+    let target = selectedServer;
+    try {
+      while (active === socket && (socket.subscribedServer ?? '') !== selectedServer) {
+        target = selectedServer;
+        if (socket.subscribedServer) {
+          await connection.invoke('UnsubscribeServer', socket.subscribedServer);
+          socket.subscribedServer = undefined;
+        } else if (target) {
+          await connection.invoke('SubscribeServer', target);
+          socket.subscribedServer = target;
+        }
+      }
+    } catch {
+      // A later selection or a new connection can attempt the subscription again.
+    } finally {
+      socket.syncing = false;
+      if (active === socket && target !== selectedServer) {
+        void syncSubscription(socket);
+      }
+    }
+  }
+
   function scheduleRetry(): void {
     if (lifetime.signal.aborted || retryTimer !== undefined) {
       return;
@@ -58,17 +98,34 @@ export function startRealtimeConnection(session: AuthSession): () => Promise<voi
   function connect(): void {
     if (!lifetime.signal.aborted && Date.now() < session.expiresAt) {
       void connection.start().then(() => {
+        if (lifetime.signal.aborted) {
+          return;
+        }
         retryIndex = 0;
+        active = { syncing: false };
+        void syncSubscription(active);
       }, scheduleRetry);
     }
   }
 
-  connection.onclose(scheduleRetry);
+  connection.onclose(() => {
+    active = undefined;
+    scheduleRetry();
+  });
   connect();
 
-  return async () => {
-    lifetime.abort();
-    clearTimeout(retryTimer);
-    await connection.stop().catch(() => undefined);
+  return {
+    selectServer(serverId): void {
+      selectedServer = serverId;
+      if (active) {
+        void syncSubscription(active);
+      }
+    },
+    async stop(): Promise<void> {
+      active = undefined;
+      lifetime.abort();
+      clearTimeout(retryTimer);
+      await connection.stop().catch(() => undefined);
+    },
   };
 }

@@ -9,7 +9,7 @@ internal sealed class ServerSubscriptions
     public async Task<T> WithUserLockAsync<T>(Guid userId, Func<Task<T>> action, CancellationToken cancellationToken)
     {
         UserLock userLock;
-        lock (gate)
+        lock (userLocks)
         {
             if (!userLocks.TryGetValue(userId, out userLock!))
                 userLocks.Add(userId, userLock = new UserLock());
@@ -30,7 +30,7 @@ internal sealed class ServerSubscriptions
         }
         finally
         {
-            lock (gate)
+            lock (userLocks)
             {
                 if (--userLock.References == 0)
                 {
@@ -41,38 +41,27 @@ internal sealed class ServerSubscriptions
         }
     }
 
-    public bool Connect(Guid userId, string connectionId, CancellationToken aborted)
+    public void Connect(Guid userId, string connectionId, CancellationToken aborted)
     {
         lock (gate)
-        {
-            var first = UserConnections(userId).Length == 0;
             connections.Add(connectionId, new Connection(userId, aborted));
-            return first;
-        }
     }
 
-    public void Disconnect(Guid userId, string connectionId)
+    public Task DisconnectAsync(Guid userId, string connectionId) =>
+        WithUserLockAsync(userId, () =>
+        {
+            lock (gate)
+            {
+                return Task.FromResult(connections.TryGetValue(connectionId, out var connection) &&
+                    connection.UserId == userId && connections.Remove(connectionId));
+            }
+        }, CancellationToken.None);
+
+    public void Subscribe(string connectionId, Guid serverId)
     {
         lock (gate)
         {
-            connections.Remove(connectionId);
-        }
-    }
-
-    public void CheckSubscription(Guid userId, string connectionId, Guid serverId, bool requireSubscription)
-    {
-        lock (gate)
-        {
-            if (requireSubscription && !IsSubscribed(connectionId, serverId))
-                throw new Microsoft.AspNetCore.SignalR.HubException("subscription.required");
-        }
-    }
-
-    public bool Subscribe(string connectionId, Guid serverId)
-    {
-        lock (gate)
-        {
-            return connections.TryGetValue(connectionId, out var connection) && !connection.Aborted.IsCancellationRequested &&
+            if (connections.TryGetValue(connectionId, out var connection) && !connection.Aborted.IsCancellationRequested)
                 connection.Servers.Add(serverId);
         }
     }
@@ -86,26 +75,15 @@ internal sealed class ServerSubscriptions
     public string[] GetRecipients(Guid serverId)
     {
         lock (gate)
-            return Recipients(serverId);
+            return connections
+                .Where(entry => !entry.Value.Aborted.IsCancellationRequested && entry.Value.Servers.Contains(serverId))
+                .Select(entry => entry.Key).ToArray();
     }
 
     public int ConnectionCount
     {
         get { lock (gate) return connections.Count; }
     }
-
-    private bool IsSubscribed(string connectionId, Guid serverId) =>
-        connections.TryGetValue(connectionId, out var connection) && !connection.Aborted.IsCancellationRequested &&
-        connection.Servers.Contains(serverId);
-
-    private string[] UserConnections(Guid userId) => connections
-        .Where(entry => entry.Value.UserId == userId && !entry.Value.Aborted.IsCancellationRequested)
-        .Select(entry => entry.Key).ToArray();
-
-    private string[] Recipients(Guid serverId, Guid? except = null) => connections
-        .Where(entry => entry.Value.UserId != except &&
-            IsSubscribed(entry.Key, serverId))
-        .Select(entry => entry.Key).ToArray();
 
     private sealed class UserLock
     {
