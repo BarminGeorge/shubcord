@@ -15,25 +15,29 @@ internal sealed class MembershipChecks(
     private static readonly int[] Delays = [1, 2, 5, 10, 30];
     private readonly ConcurrentDictionary<(Guid UserId, Guid? ServerId), Retry> retries = new();
 
-    public async Task ConnectAsync(Guid userId, string connectionId, CancellationToken cancellationToken)
+    public async Task ConnectAsync(Guid userId, string connectionId, CancellationToken aborted)
     {
         var registered = false;
+        var disconnected = Array.Empty<PresenceNotification>();
         try
         {
-            var notifications = await subscriptions.WithUserLockAsync(userId, async () =>
+            var changes = await subscriptions.WithUserLockAsync(userId, async () =>
             {
+                var (firstConnection, offlineChanges) = subscriptions.Connect(userId, connectionId, aborted);
                 registered = true;
-                if (!subscriptions.Connect(userId, connectionId, cancellationToken))
+                disconnected = offlineChanges;
+                if (!firstConnection)
                     return [];
 
-                return await CheckAsync(userId, null, null, lifetime.ApplicationStopping);
-            }, cancellationToken);
-
-            await sender.SendAsync(notifications, lifetime.ApplicationStopping);
+                ClearRetries(userId);
+                return await LoadPresenceAsync(userId, null, lifetime.ApplicationStopping);
+            }, aborted);
+            await sender.SendPresenceAsync(disconnected, lifetime.ApplicationStopping);
+            await sender.SendPresenceAsync(changes, lifetime.ApplicationStopping);
         }
         catch when (registered)
         {
-            // SignalR skips OnDisconnectedAsync when OnConnectedAsync fails, so the entry is removed here.
+            // SignalR skips OnDisconnectedAsync if OnConnectedAsync throws.
             await DisconnectAsync(userId, connectionId);
             throw;
         }
@@ -41,25 +45,27 @@ internal sealed class MembershipChecks(
 
     public async Task DisconnectAsync(Guid userId, string connectionId)
     {
-        var notifications = await subscriptions.WithUserLockAsync(userId, () =>
+        var changes = await subscriptions.WithUserLockAsync(userId, () =>
         {
-            var messages = subscriptions.Disconnect(userId, connectionId);
-            if (!subscriptions.HasConnections(userId))
-            {
-                foreach (var key in retries.Keys.Where(key => key.UserId == userId))
-                    retries.TryRemove(key, out _);
-            }
-            return Task.FromResult(messages);
+            var (lastConnection, notifications) = subscriptions.Disconnect(userId, connectionId);
+            if (lastConnection)
+                ClearRetries(userId);
+            return Task.FromResult(notifications);
         }, CancellationToken.None);
+        await sender.SendPresenceAsync(changes, CancellationToken.None);
+    }
 
-        await sender.SendAsync(notifications, CancellationToken.None);
+    private void ClearRetries(Guid userId)
+    {
+        foreach (var pair in retries.Where(item => item.Key.UserId == userId))
+            retries.TryRemove(pair.Key, out _);
     }
 
     public async Task RecheckAsync(Guid userId, Guid serverId, CancellationToken cancellationToken)
     {
-        var notifications = await subscriptions.WithUserLockAsync(userId,
-            () => CheckAsync(userId, serverId, null, cancellationToken), cancellationToken);
-        await sender.SendAsync(notifications, cancellationToken);
+        var notification = await subscriptions.WithUserLockAsync(userId,
+            () => CheckMembershipAsync(userId, serverId, null, cancellationToken), cancellationToken);
+        await sender.SendAsync(notification, cancellationToken);
     }
 
     public async Task RetryAsync(CancellationToken cancellationToken)
@@ -68,42 +74,78 @@ internal sealed class MembershipChecks(
         await Parallel.ForEachAsync(retries.Where(item => item.Value.Due <= now), cancellationToken, async (item, token) =>
         {
             var (userId, serverId) = item.Key;
-            var notifications = await subscriptions.WithUserLockAsync(userId, () =>
-                retries.TryGetValue(item.Key, out var current) && ReferenceEquals(current, item.Value)
-                    ? CheckAsync(userId, serverId, current, token)
-                    : Task.FromResult<Notification[]>([]), token);
-            await sender.SendAsync(notifications, token);
+            if (serverId is { } id)
+            {
+                var notification = await subscriptions.WithUserLockAsync(userId, () =>
+                    IsCurrentRetry(item.Key, item.Value)
+                        ? CheckMembershipAsync(userId, id, item.Value, token)
+                        : Task.FromResult<MembershipNotification?>(null), token);
+                await sender.SendAsync(notification, token);
+            }
+            else
+            {
+                var changes = await subscriptions.WithUserLockAsync(userId, () =>
+                    IsCurrentRetry(item.Key, item.Value)
+                        ? LoadPresenceAsync(userId, item.Value, token)
+                        : Task.FromResult(Array.Empty<PresenceNotification>()), token);
+                await sender.SendPresenceAsync(changes, token);
+            }
         });
     }
 
-    private async Task<Notification[]> CheckAsync(Guid userId, Guid? serverId, Retry? retry,
-        CancellationToken cancellationToken)
+    private bool IsCurrentRetry((Guid UserId, Guid? ServerId) key, Retry retry) =>
+        retries.TryGetValue(key, out var current) && ReferenceEquals(current, retry);
+
+    private async Task<PresenceNotification[]> LoadPresenceAsync(Guid userId, Retry? retry, CancellationToken cancellationToken)
     {
-        var key = (userId, serverId);
+        var key = (userId, (Guid?)null);
         if (!subscriptions.HasConnections(userId))
         {
             retries.TryRemove(key, out _);
             return [];
         }
 
-        if (serverId is { } server)
-            subscriptions.Pause(userId, server);
+        var servers = await directory.GetServersAsync(userId, cancellationToken);
+        if (servers is null)
+        {
+            ScheduleRetry(key, retry);
+            return [];
+        }
+
+        retries.TryRemove(key, out _);
+        return subscriptions.LoadPresence(userId, servers);
+    }
+
+    private async Task<MembershipNotification?> CheckMembershipAsync(Guid userId, Guid serverId, Retry? retry,
+        CancellationToken cancellationToken)
+    {
+        var key = (userId, serverId);
+        if (!subscriptions.HasConnections(userId))
+        {
+            subscriptions.ClearPause(userId, serverId);
+            retries.TryRemove(key, out _);
+            return null;
+        }
+
+        subscriptions.Pause(userId, serverId);
 
         try
         {
-            var notifications = serverId is { } id
-                ? subscriptions.CompleteMembershipCheck(userId, id, await directory.IsMemberAsync(userId, id, cancellationToken))
-                : subscriptions.LoadPresence(userId, await directory.GetServersAsync(userId, cancellationToken));
+            var isMember = await directory.IsMemberAsync(userId, serverId, cancellationToken);
+            if (isMember is null)
+            {
+                ScheduleRetry(key, retry);
+                return null;
+            }
+
+            var notification = subscriptions.CompleteMembershipCheck(userId, serverId, isMember.Value);
             retries.TryRemove(key, out _);
-            return notifications;
+            return notification;
         }
-        catch (Exception exception)
+        catch
         {
-            // Any failure, including a cancelled caller, must leave a retry behind:
-            // otherwise the pair stays paused for the user's other tabs.
+            // A cancelled caller must leave a retry for the other tabs.
             ScheduleRetry(key, retry);
-            if (AppUserDirectory.IsUnavailable(exception, cancellationToken))
-                return [];
             throw;
         }
     }

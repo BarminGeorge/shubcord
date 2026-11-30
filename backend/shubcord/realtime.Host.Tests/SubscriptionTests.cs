@@ -4,11 +4,11 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
 using NUnit.Framework;
-using realtime.Host.Health;
 using realtime.Host.State;
 
 namespace realtime.Host.Tests;
@@ -36,6 +36,7 @@ public sealed class SubscriptionTests
 
         await Send(first, "SubscribeServer", timeout.Token);
         await ExpectCompletion(first, timeout.Token);
+        var firstRecipient = Recipients(factory).Single();
         await Send(first, "SubscribeServer", timeout.Token);
         await ExpectCompletion(first, timeout.Token);
         await Send(second, "SubscribeServer", timeout.Token);
@@ -49,11 +50,12 @@ public sealed class SubscriptionTests
         await ExpectCompletion(first, timeout.Token);
         var remaining = Recipients(factory);
         Assert.That(remaining, Has.Length.EqualTo(1));
-        Assert.That(both, Does.Contain(remaining.Single()));
+        Assert.That(remaining, Is.EquivalentTo(both.Where(id => id != firstRecipient)));
         Assert.That(checks, Is.EqualTo(3));
     }
 
     [TestCase(HttpStatusCode.OK, false, "server.membership_required")]
+    [TestCase(HttpStatusCode.Unauthorized, false, "service_unavailable")]
     [TestCase(HttpStatusCode.Forbidden, false, "service_unavailable")]
     [TestCase(HttpStatusCode.NotFound, false, "service_unavailable")]
     [TestCase(HttpStatusCode.ServiceUnavailable, false, "service_unavailable")]
@@ -71,6 +73,75 @@ public sealed class SubscriptionTests
         await Send(socket, "SubscribeServer", timeout.Token);
         await ExpectCompletion(socket, timeout.Token, error);
         Assert.That(Recipients(factory), Is.Empty);
+    }
+
+    [Test]
+    public async Task InvalidMembershipCharsetReturnsServiceUnavailable()
+    {
+        await using var host = new RealtimeWebApplicationFactory();
+        await using var factory = WithMembership(host, (_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"isMember":true,"isOwner":false}""", Encoding.UTF8, "application/json")
+            };
+            response.Content.Headers.ContentType!.CharSet = "unknown-encoding";
+            return Task.FromResult(response);
+        });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var socket = await Connect(factory, userId, timeout.Token);
+
+        await Send(socket, "SubscribeServer", timeout.Token);
+        await ExpectCompletion(socket, timeout.Token, "service_unavailable");
+        Assert.That(Recipients(factory), Is.Empty);
+    }
+
+    [Test]
+    public async Task MembershipTimeoutAllowsAnExplicitRetryOnTheSameSocket()
+    {
+        var checks = 0;
+        await using var host = new RealtimeWebApplicationFactory();
+        await using var factory = WithMembership(host, async (_, cancellationToken) =>
+        {
+            if (Interlocked.Increment(ref checks) == 1)
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+
+            return Member(true);
+        });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var socket = await Connect(factory, userId, timeout.Token);
+
+        await Send(socket, "SubscribeServer", timeout.Token);
+        await ExpectCompletion(socket, timeout.Token, "service_unavailable");
+        Assert.That(Recipients(factory), Is.Empty);
+        await Send(socket, "SubscribeServer", timeout.Token);
+        await ExpectCompletion(socket, timeout.Token);
+        Assert.That(Recipients(factory), Has.Length.EqualTo(1));
+    }
+
+    [Test]
+    public async Task InvalidServerIdReturnsValidationErrorWithoutCheckingMembership()
+    {
+        var calls = 0;
+        await using var host = new RealtimeWebApplicationFactory();
+        await using var factory = WithMembership(host, (_, _) =>
+        {
+            Interlocked.Increment(ref calls);
+            return Task.FromResult(Member(true));
+        });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var socket = await Connect(factory, userId, timeout.Token);
+
+        foreach (var method in new[] { "SubscribeServer", "UnsubscribeServer" })
+        {
+            foreach (var id in new[] { "malformed", Guid.Empty.ToString(), null })
+            {
+                await SendFrame(socket, JsonSerializer.Serialize(new { type = 1, invocationId = "1", target = method, arguments = new[] { id } }), timeout.Token);
+                await ExpectCompletion(socket, timeout.Token, "validation_error");
+            }
+        }
+
+        Assert.That(calls, Is.Zero);
     }
 
     [Test]
@@ -112,10 +183,41 @@ public sealed class SubscriptionTests
     }
 
     [Test]
+    public async Task DisconnectCleanupWaitsForAnotherTabOfTheSameUser()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cleanup = new DisconnectObserver();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var host = new RealtimeWebApplicationFactory();
+        await using var factory = WithMembership(host, async (_, cancellationToken) =>
+        {
+            entered.SetResult();
+            await release.Task.WaitAsync(cancellationToken);
+            return Member(true);
+        }, cleanup);
+        using var first = await Connect(factory, userId, timeout.Token);
+        using var second = await Connect(factory, userId, timeout.Token);
+
+        await Send(first, "SubscribeServer", timeout.Token);
+        await entered.Task.WaitAsync(timeout.Token);
+        await second.CloseAsync(WebSocketCloseStatus.NormalClosure, null, timeout.Token);
+        var cleanupCompleted = await cleanup.CompletedImmediately.Task.WaitAsync(timeout.Token);
+        release.SetResult();
+
+        Assert.That(cleanupCompleted, Is.False);
+        await ExpectCompletion(first, timeout.Token);
+        await cleanup.Finished.Task.WaitAsync(timeout.Token);
+        Assert.That(factory.Services.GetRequiredService<ServerSubscriptions>().ConnectionCount, Is.EqualTo(1));
+        Assert.That(Recipients(factory), Has.Length.EqualTo(1));
+    }
+
+    [Test]
     public async Task DisconnectDuringMembershipCheckDiscardsLateSuccess()
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cleanup = new DisconnectObserver();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await using var host = new RealtimeWebApplicationFactory();
         await using var factory = WithMembership(host, async (_, cancellationToken) =>
@@ -124,30 +226,36 @@ public sealed class SubscriptionTests
             entered.SetResult();
             await aborted.Task.WaitAsync(timeout.Token);
             return Member(true);
-        });
+        }, cleanup);
         using var socket = await Connect(factory, userId, timeout.Token);
 
         await Send(socket, "SubscribeServer", timeout.Token);
         await entered.Task.WaitAsync(timeout.Token);
         await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, timeout.Token);
         await aborted.Task.WaitAsync(timeout.Token);
+        await cleanup.Finished.Task.WaitAsync(timeout.Token);
         Assert.That(Recipients(factory), Is.Empty);
+        Assert.That(factory.Services.GetRequiredService<ServerSubscriptions>().ConnectionCount, Is.Zero);
     }
 
     private string[] Recipients(WebApplicationFactory<Program> factory) =>
         factory.Services.GetRequiredService<ServerSubscriptions>().GetRecipients(serverId);
 
     private WebApplicationFactory<Program> WithMembership(RealtimeWebApplicationFactory factory,
-        Func<Guid, CancellationToken, Task<HttpResponseMessage>> check) => factory.WithWebHostBuilder(builder => builder
+        Func<Guid, CancellationToken, Task<HttpResponseMessage>> check, IHubFilter? filter = null) => factory.WithWebHostBuilder(builder => builder
             .ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["InternalApi:AppUrl"] = "http://app.test",
                 ["InternalApi:Key"] = InternalKey
             }))
-            .ConfigureServices(services => services.AddSingleton(new RealtimeHealth(requireDependencies: false))
-                .PostConfigure<HttpClientFactoryOptions>("AppUserDirectory", options =>
-                options.HttpMessageHandlerBuilderActions.Add(builder =>
-                    builder.PrimaryHandler = new MembershipHandler(serverId, check)))));
+            .ConfigureServices(services =>
+            {
+                services.PostConfigure<HttpClientFactoryOptions>("AppUserDirectory", options =>
+                    options.HttpMessageHandlerBuilderActions.Add(builder =>
+                        builder.PrimaryHandler = new MembershipHandler(serverId, check)));
+                if (filter is not null)
+                    services.Configure<HubOptions>(options => options.AddFilter(filter));
+            }));
 
     internal static async Task<WebSocket> Connect(WebApplicationFactory<Program> factory, Guid user,
         CancellationToken cancellationToken)
@@ -199,20 +307,36 @@ public sealed class SubscriptionTests
     private static HttpResponseMessage Member(bool isMember) =>
         new(HttpStatusCode.OK) { Content = JsonContent.Create(new { isMember, isOwner = false }) };
 
+    private sealed class DisconnectObserver : IHubFilter
+    {
+        public TaskCompletionSource<bool> CompletedImmediately { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task OnDisconnectedAsync(HubLifetimeContext context, Exception? exception,
+            Func<HubLifetimeContext, Exception?, Task> next)
+        {
+            var cleanup = next(context, exception);
+            CompletedImmediately.TrySetResult(cleanup.IsCompleted);
+            await cleanup;
+            Finished.TrySetResult();
+        }
+    }
+
     private sealed class MembershipHandler(Guid serverId, Func<Guid, CancellationToken, Task<HttpResponseMessage>> check)
         : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
-            if (path.StartsWith("/internal/v1/users/", StringComparison.Ordinal))
+            Assert.That(request.Method, Is.EqualTo(HttpMethod.Get));
+            Assert.That(request.Headers.GetValues("X-Internal-Api-Key"), Is.EqualTo(new[] { InternalKey }));
+            if (path.StartsWith("/internal/v1/users/", StringComparison.Ordinal) && path.EndsWith("/servers", StringComparison.Ordinal))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = JsonContent.Create(new { serverIds = Array.Empty<Guid>() })
                 });
+
             Assert.That(path, Does.StartWith($"/internal/v1/servers/{serverId}/members/"));
-            Assert.That(request.Method, Is.EqualTo(HttpMethod.Get));
-            Assert.That(request.Headers.GetValues("X-Internal-Api-Key"), Is.EqualTo(new[] { InternalKey }));
             return check(Guid.Parse(path[(path.LastIndexOf('/') + 1)..]), cancellationToken);
         }
     }

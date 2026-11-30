@@ -11,6 +11,7 @@ import { ToastContainer } from './ToastContainer';
 import './chat.css';
 
 interface ChatAppProps {
+  onServerChange?: (serverId: string) => void;
   onSignOut?: () => void;
   userName?: string;
 }
@@ -44,7 +45,7 @@ const CYR: Record<string, string> = {
   ь: 'KeyM',
 };
 
-function ChatApp({ onSignOut, userName }: ChatAppProps): ReactElement {
+function ChatApp({ onServerChange, onSignOut, userName }: ChatAppProps): ReactElement {
   const view = useChatStore((state) => state.view);
   const navOpen = useChatStore((state) => state.navOpen);
   const servers = useChatStore((state) => state.servers);
@@ -69,6 +70,10 @@ function ChatApp({ onSignOut, userName }: ChatAppProps): ReactElement {
   useEffect(() => {
     initChat().catch(() => {});
   }, [initChat]);
+
+  useEffect(() => {
+    onServerChange?.(curServerId);
+  }, [curServerId, onServerChange]);
 
   useEffect(() => {
     if (userName) {
