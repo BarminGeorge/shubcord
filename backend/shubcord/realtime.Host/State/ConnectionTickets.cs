@@ -1,15 +1,14 @@
 using System.Security.Cryptography;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace realtime.Host.State;
 
-internal sealed class ConnectionTickets(TimeProvider clock) : IDisposable
+internal sealed class ConnectionTickets(TimeProvider clock)
 {
-    // One user cannot occupy more than a few slots of the shared cache.
     public const int PerUserLimit = 16;
+    public const int Capacity = 4096;
+    private const int TicketBytes = 32;
 
-    private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 4096 });
-    private readonly MemoryCache issuedByUser = new(new MemoryCacheOptions());
+    private readonly Dictionary<string, ConnectionTicket> outstanding = new(StringComparer.Ordinal);
     private readonly object gate = new();
 
     public TicketIssue Issue(Guid userId, DateTimeOffset authenticationExpiresAt)
@@ -23,23 +22,19 @@ internal sealed class ConnectionTickets(TimeProvider clock) : IDisposable
             if (expiresAt <= now)
                 return new TicketIssue(null, TicketFailure.Expired);
 
-            var issued = Outstanding(userId, now);
-            if (issued.Count >= PerUserLimit)
+            var count = CountAndPrune(userId, now);
+            if (count >= PerUserLimit)
                 return new TicketIssue(null, TicketFailure.Limited);
+
+            if (outstanding.Count >= Capacity)
+                return new TicketIssue(null, TicketFailure.Unavailable);
 
             string ticket;
             do
             {
-                ticket = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-            } while (cache.TryGetValue(ticket, out _));
+                ticket = Convert.ToHexString(RandomNumberGenerator.GetBytes(TicketBytes));
+            } while (!outstanding.TryAdd(ticket, new ConnectionTicket(userId, expiresAt, authenticationExpiresAt)));
 
-            cache.Set(ticket, new ConnectionTicket(userId, expiresAt, authenticationExpiresAt),
-                new MemoryCacheEntryOptions { AbsoluteExpiration = expiresAt, Size = 1 });
-            if (!cache.TryGetValue(ticket, out _))
-                return new TicketIssue(null, TicketFailure.Unavailable);
-
-            issued.Add(new IssuedTicket(ticket, expiresAt));
-            issuedByUser.Set(userId, issued, issued.Max(entry => entry.ExpiresAt));
             return new TicketIssue(new TicketResponse(ticket, expiresAt,
                 (int)Math.Ceiling((expiresAt - now).TotalSeconds), authenticationExpiresAt), TicketFailure.None);
         }
@@ -47,34 +42,30 @@ internal sealed class ConnectionTickets(TimeProvider clock) : IDisposable
 
     public ConnectionTicket? Consume(string ticket)
     {
+        if (ticket.Length != TicketBytes * 2)
+            return null;
+
         lock (gate)
         {
-            if (!cache.TryGetValue<ConnectionTicket>(ticket, out var entry) || entry is null)
-                return null;
-
-            cache.Remove(ticket);
-            if (issuedByUser.TryGetValue<List<IssuedTicket>>(entry.UserId, out var issued) && issued is not null)
-                issued.RemoveAll(item => item.Ticket == ticket);
-            return entry.ExpiresAt > clock.GetUtcNow() ? entry : null;
+            return outstanding.Remove(ticket, out var entry) && entry.ExpiresAt > clock.GetUtcNow()
+                ? entry
+                : null;
         }
     }
 
-    public void Dispose()
+    private int CountAndPrune(Guid userId, DateTimeOffset now)
     {
-        cache.Dispose();
-        issuedByUser.Dispose();
+        var count = 0;
+        // Dictionary permits removal while enumerating on net8.0.
+        foreach (var (ticket, entry) in outstanding)
+        {
+            if (entry.ExpiresAt <= now)
+                outstanding.Remove(ticket);
+            else if (entry.UserId == userId)
+                count++;
+        }
+        return count;
     }
-
-    private List<IssuedTicket> Outstanding(Guid userId, DateTimeOffset now)
-    {
-        if (!issuedByUser.TryGetValue<List<IssuedTicket>>(userId, out var issued) || issued is null)
-            return [];
-
-        issued.RemoveAll(item => item.ExpiresAt <= now || !cache.TryGetValue(item.Ticket, out _));
-        return issued;
-    }
-
-    private sealed record IssuedTicket(string Ticket, DateTimeOffset ExpiresAt);
 }
 
 internal enum TicketFailure

@@ -14,25 +14,33 @@ internal sealed class MembershipChecks(
     private static readonly int[] Delays = [1, 2, 5, 10, 30];
     private readonly ConcurrentDictionary<(Guid UserId, Guid ServerId), Retry> retries = new();
 
-    public async Task DisconnectAsync(Guid userId, string connectionId)
-    {
-        await subscriptions.WithUserLockAsync(userId, () =>
+    public Task ConnectAsync(Guid userId, string connectionId, CancellationToken aborted) =>
+        subscriptions.WithUserLockAsync(userId, () =>
         {
-            subscriptions.Disconnect(userId, connectionId);
-            if (!subscriptions.HasConnections(userId))
-            {
-                foreach (var key in retries.Keys.Where(key => key.UserId == userId))
-                    retries.TryRemove(key, out _);
-            }
-            return Task.FromResult(true);
+            if (subscriptions.Connect(userId, connectionId, aborted))
+                ClearRetries(userId);
+            return Task.CompletedTask;
+        }, aborted);
+
+    public Task DisconnectAsync(Guid userId, string connectionId) =>
+        subscriptions.WithUserLockAsync(userId, () =>
+        {
+            if (subscriptions.Disconnect(userId, connectionId))
+                ClearRetries(userId);
+            return Task.CompletedTask;
         }, CancellationToken.None);
+
+    private void ClearRetries(Guid userId)
+    {
+        foreach (var pair in retries.Where(item => item.Key.UserId == userId))
+            retries.TryRemove(pair.Key, out _);
     }
 
     public async Task RecheckAsync(Guid userId, Guid serverId, CancellationToken cancellationToken)
     {
-        var notifications = await subscriptions.WithUserLockAsync(userId,
+        var notification = await subscriptions.WithUserLockAsync(userId,
             () => CheckAsync(userId, serverId, null, cancellationToken), cancellationToken);
-        await sender.SendAsync(notifications, cancellationToken);
+        await sender.SendAsync(notification, cancellationToken);
     }
 
     public async Task RetryAsync(CancellationToken cancellationToken)
@@ -41,40 +49,44 @@ internal sealed class MembershipChecks(
         await Parallel.ForEachAsync(retries.Where(item => item.Value.Due <= now), cancellationToken, async (item, token) =>
         {
             var (userId, serverId) = item.Key;
-            var notifications = await subscriptions.WithUserLockAsync(userId, () =>
+            var notification = await subscriptions.WithUserLockAsync(userId, () =>
                 retries.TryGetValue(item.Key, out var current) && ReferenceEquals(current, item.Value)
                     ? CheckAsync(userId, serverId, current, token)
-                    : Task.FromResult<Notification[]>([]), token);
-            await sender.SendAsync(notifications, token);
+                    : Task.FromResult<MembershipNotification?>(null), token);
+            await sender.SendAsync(notification, token);
         });
     }
 
-    private async Task<Notification[]> CheckAsync(Guid userId, Guid serverId, Retry? retry,
+    private async Task<MembershipNotification?> CheckAsync(Guid userId, Guid serverId, Retry? retry,
         CancellationToken cancellationToken)
     {
         var key = (userId, serverId);
-        if (!subscriptions.HasConnections(userId))
+        if (retry is null ? !subscriptions.HasConnections(userId) : !subscriptions.HasDesiredSubscription(userId, serverId))
         {
+            subscriptions.ClearPause(userId, serverId);
             retries.TryRemove(key, out _);
-            return [];
+            return null;
         }
 
         subscriptions.Pause(userId, serverId);
 
         try
         {
-            var notifications = subscriptions.CompleteMembershipCheck(userId, serverId,
-                await directory.IsMemberAsync(userId, serverId, cancellationToken));
+            var isMember = await directory.IsMemberAsync(userId, serverId, cancellationToken);
+            if (isMember is null)
+            {
+                ScheduleRetry(key, retry);
+                return null;
+            }
+
+            var notification = subscriptions.CompleteMembershipCheck(userId, serverId, isMember.Value);
             retries.TryRemove(key, out _);
-            return notifications;
+            return notification;
         }
-        catch (Exception exception)
+        catch
         {
-            // Any failure, including a cancelled caller, must leave a retry behind:
-            // otherwise the pair stays paused for the user's other tabs.
+            // A cancelled caller must leave a retry for the other tabs.
             ScheduleRetry(key, retry);
-            if (AppUserDirectory.IsUnavailable(exception, cancellationToken))
-                return [];
             throw;
         }
     }

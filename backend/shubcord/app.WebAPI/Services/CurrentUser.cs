@@ -16,6 +16,4 @@ public sealed class CurrentUser(IHttpContextAccessor httpContextAccessor) : ICur
         string.Empty;
 
     public bool IsAuthenticated => User?.Identity?.IsAuthenticated ?? false;
-
-    public string? DisplayName => User?.FindFirstValue("name") ?? User?.FindFirstValue("preferred_username");
 }

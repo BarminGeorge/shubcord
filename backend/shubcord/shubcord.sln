@@ -32,6 +32,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "realtime.Host", "realtime.H
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "realtime.Host.Tests", "realtime.Host.Tests\realtime.Host.Tests.csproj", "{7CE06D08-7484-4778-99AB-96EAEFE139AC}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "shubcord.Logging", "shubcord.Logging\shubcord.Logging.csproj", "{C0ED7C84-594D-41BF-8998-43E6AEA1F437}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -234,6 +236,18 @@ Global
 		{7CE06D08-7484-4778-99AB-96EAEFE139AC}.Release|x64.Build.0 = Release|Any CPU
 		{7CE06D08-7484-4778-99AB-96EAEFE139AC}.Release|x86.ActiveCfg = Release|Any CPU
 		{7CE06D08-7484-4778-99AB-96EAEFE139AC}.Release|x86.Build.0 = Release|Any CPU
+		{C0ED7C84-594D-41BF-8998-43E6AEA1F437}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C0ED7C84-594D-41BF-8998-43E6AEA1F437}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C0ED7C84-594D-41BF-8998-43E6AEA1F437}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{C0ED7C84-594D-41BF-8998-43E6AEA1F437}.Debug|x64.Build.0 = Debug|Any CPU
+		{C0ED7C84-594D-41BF-8998-43E6AEA1F437}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{C0ED7C84-594D-41BF-8998-43E6AEA1F437}.Debug|x86.Build.0 = Debug|Any CPU
+		{C0ED7C84-594D-41BF-8998-43E6AEA1F437}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C0ED7C84-594D-41BF-8998-43E6AEA1F437}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C0ED7C84-594D-41BF-8998-43E6AEA1F437}.Release|x64.ActiveCfg = Release|Any CPU
+		{C0ED7C84-594D-41BF-8998-43E6AEA1F437}.Release|x64.Build.0 = Release|Any CPU
+		{C0ED7C84-594D-41BF-8998-43E6AEA1F437}.Release|x86.ActiveCfg = Release|Any CPU
+		{C0ED7C84-594D-41BF-8998-43E6AEA1F437}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
