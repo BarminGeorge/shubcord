@@ -52,6 +52,37 @@ function getAuthHeaders(): HeadersInit {
   return headers;
 }
 
+export async function apiGetCurrentUserId(signal: AbortSignal): Promise<string | undefined> {
+  const response = await fetch(`${getBaseUrl()}/api/v1/me`, { headers: getAuthHeaders(), signal });
+  if (response.ok) {
+    const profile: unknown = await response.json();
+    if (
+      profile &&
+      typeof profile === 'object' &&
+      'id' in profile &&
+      typeof profile.id === 'string'
+    ) {
+      return profile.id;
+    }
+  }
+}
+
+export async function apiGetServerMemberNames(
+  serverId: string,
+  signal: AbortSignal
+): Promise<Record<string, string>> {
+  const response = await fetch(`${getBaseUrl()}/api/v1/servers/${serverId}/members`, {
+    headers: getAuthHeaders(),
+    signal,
+  });
+  if (!response.ok) {
+    throw new Error('Failed to fetch server members.');
+  }
+
+  const members: Array<{ userId: string; displayName: string }> = await response.json();
+  return Object.fromEntries(members.map(({ userId, displayName }) => [userId, displayName]));
+}
+
 export async function apiCreateServer(name: string): Promise<ApiServerResponse> {
   const base = getBaseUrl();
   const res = await fetch(`${base}/api/servers`, {
@@ -67,10 +98,11 @@ export async function apiCreateServer(name: string): Promise<ApiServerResponse> 
   return res.json() as Promise<ApiServerResponse>;
 }
 
-export async function apiGetServers(): Promise<ApiServerResponse[]> {
+export async function apiGetServers(signal?: AbortSignal): Promise<ApiServerResponse[]> {
   const base = getBaseUrl();
   const res = await fetch(`${base}/api/servers`, {
     method: 'GET',
+    signal,
     headers: getAuthHeaders(),
   });
 
@@ -102,7 +134,8 @@ export async function apiSendMessage(
 
 export async function apiGetMessages(
   serverId: string,
-  channelId?: string
+  channelId?: string,
+  signal?: AbortSignal
 ): Promise<ApiMessageResponse[]> {
   const base = getBaseUrl();
   const url = channelId
@@ -111,6 +144,7 @@ export async function apiGetMessages(
 
   const res = await fetch(url, {
     method: 'GET',
+    signal,
     headers: getAuthHeaders(),
   });
 

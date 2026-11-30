@@ -1,11 +1,15 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Commands;
 using app.Application.Abstractions.Queries;
+using app.WebAPI.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace app.WebAPI.Controllers;
 
 [ApiController]
+[Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme + "," + LocalChatAuthenticationHandler.SchemeName)]
 [Route("api")]
 public class ChatController(
     IServerCommands serverCommands,

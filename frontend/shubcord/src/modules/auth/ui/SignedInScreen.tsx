@@ -1,6 +1,6 @@
-import { type ReactElement, useEffect, useRef } from 'react';
+import { type ReactElement, useCallback, useEffect, useRef } from 'react';
 
-import { ChatApp } from '~modules/chat';
+import { ChatApp, apiGetCurrentUserId, useChatStore } from '~modules/chat';
 
 import { startRealtimeConnection } from '../lib/realtime-connection';
 import { useAuthStore } from '../model/auth-store';
@@ -10,21 +10,61 @@ function SignedInScreen(): ReactElement {
   const session = useAuthStore((state) => state.session);
   const clearSession = useAuthStore((state) => state.clearSession);
   const disconnected = useRef(Promise.resolve());
+  const realtime = useRef<ReturnType<typeof startRealtimeConnection> | undefined>(undefined);
+  const selectedChannel = useRef({ serverId: '', channelId: '' });
+
+  const handleChannelChange = useCallback((serverId: string, channelId: string): void => {
+    selectedChannel.current = { serverId, channelId };
+    realtime.current?.selectChannel(serverId, channelId);
+  }, []);
+
+  const handleTyping = useCallback((): void => {
+    realtime.current?.signalTyping();
+  }, []);
 
   useEffect(() => {
     let active = true;
-    let stop: (() => Promise<void>) | undefined;
+    const profile = new AbortController();
     if (session) {
       void disconnected.current.then(() => {
         if (active) {
-          stop = startRealtimeConnection(session);
+          const { revokeServer, resyncServer, setTypers } = useChatStore.getState();
+          const connection = startRealtimeConnection(session, {
+            accessRevoked: revokeServer,
+            resyncRequired: resyncServer,
+            presenceChanged: (serverId, onlineUserIds) => {
+              const { curServerId, presence } = useChatStore.getState();
+              if (serverId === curServerId) {
+                if (onlineUserIds) {
+                  useChatStore.setState({ presence: { serverId, onlineUserIds, stale: false } });
+                } else if (presence?.serverId === serverId) {
+                  useChatStore.setState({ presence: { ...presence, stale: true } });
+                }
+              }
+            },
+            clearPresence: () => useChatStore.setState({ presence: null }),
+            typersChanged: setTypers,
+          });
+          realtime.current = connection;
+          const { serverId, channelId } = selectedChannel.current;
+          connection.selectChannel(serverId, channelId);
+          void apiGetCurrentUserId(profile.signal).then(
+            (id) => {
+              if (active && id) {
+                connection.setOwnUserId(id);
+              }
+            },
+            () => undefined
+          );
         }
       });
     }
     return () => {
       active = false;
-      if (stop) {
-        disconnected.current = stop();
+      profile.abort();
+      if (realtime.current) {
+        disconnected.current = realtime.current.stop();
+        realtime.current = undefined;
       }
     };
   }, [session]);
@@ -33,7 +73,14 @@ function SignedInScreen(): ReactElement {
     clearSession();
   }
 
-  return <ChatApp onSignOut={handleSignOut} userName={user?.name ?? undefined} />;
+  return (
+    <ChatApp
+      onChannelChange={handleChannelChange}
+      onTyping={handleTyping}
+      onSignOut={handleSignOut}
+      userName={user?.name ?? undefined}
+    />
+  );
 }
 
 export { SignedInScreen };

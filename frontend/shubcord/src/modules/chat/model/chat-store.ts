@@ -1,6 +1,12 @@
 import { create } from 'zustand';
 
-import { apiCreateServer, apiGetMessages, apiGetServers, apiSendMessage } from '../lib/chat-api';
+import {
+  type ApiMessageResponse,
+  apiCreateServer,
+  apiGetMessages,
+  apiGetServers,
+  apiSendMessage,
+} from '../lib/chat-api';
 import { formatTimeNow } from '../lib/chat-utils';
 import type {
   ChatMessage,
@@ -30,6 +36,7 @@ interface ChatStoreState {
   creatingServer: boolean;
   newLogId: string | null;
   typers: string[];
+  presence: { serverId: string; onlineUserIds: string[]; stale: boolean } | null;
   toasts: ToastItem[];
 
   setView: (view: ChatViewMode) => void;
@@ -58,6 +65,8 @@ interface ChatStoreState {
   setUserName: (name: string) => void;
   addLog: (ty: LogType, who: string, x: string) => void;
   initChat: () => Promise<void>;
+  revokeServer: (serverId: string) => void;
+  resyncServer: (serverId: string, signal: AbortSignal) => Promise<void>;
 }
 
 let toastSeq = 1;
@@ -65,6 +74,16 @@ let serverSeq = 100;
 let channelSeq = 100;
 let messageSeq = 100;
 let logItemSeq = 100;
+
+function toChatMessage(message: ApiMessageResponse): ChatMessage {
+  return {
+    id: message.id,
+    u: 'me',
+    t: new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    x: message.body,
+    st: 'sent',
+  };
+}
 
 export const useChatStore = create<ChatStoreState>((set, get) => ({
   view: 'chat',
@@ -84,6 +103,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
   creatingServer: false,
   newLogId: null,
   typers: [],
+  presence: null,
   toasts: [],
 
   setView: (view: ChatViewMode): void => {
@@ -651,6 +671,100 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
     }, 2600);
   },
 
+  revokeServer: (serverId): void => {
+    const { servers, curServerId, dialog, messages, logs } = get();
+    const remaining = servers.filter((server) => server.id !== serverId);
+    if (remaining.length === servers.length) {
+      return;
+    }
+
+    const remainingLogs = { ...logs };
+    delete remainingLogs[serverId];
+    const remainingMessages = Object.fromEntries(
+      Object.entries(messages).filter(([key]) => !key.startsWith(`${serverId}/`))
+    );
+    if (curServerId !== serverId) {
+      set({
+        servers: remaining,
+        dialog: dialog?.sid === serverId ? null : dialog,
+        messages: remainingMessages,
+        logs: remainingLogs,
+      });
+      return;
+    }
+
+    const first = remaining[0];
+    set({
+      servers: first ? [{ ...first, open: true }, ...remaining.slice(1)] : [],
+      curServerId: first?.id ?? '',
+      curChannelId: first?.channels[0]?.id ?? '',
+      view: 'chat',
+      dialog: null,
+      selectedMsgId: null,
+      editingMsgId: null,
+      typers: [],
+      messages: remainingMessages,
+      logs: remainingLogs,
+    });
+  },
+
+  resyncServer: async (serverId, signal): Promise<void> => {
+    const { curChannelId } = get();
+    try {
+      const fresh = (await apiGetServers(signal)).find((server) => server.id === serverId);
+      const current = get();
+      if (
+        signal.aborted ||
+        current.curServerId !== serverId ||
+        current.curChannelId !== curChannelId
+      ) {
+        return;
+      }
+      if (!fresh) {
+        current.revokeServer(serverId);
+        return;
+      }
+
+      const server = current.servers.find(({ id }) => id === serverId);
+      if (!server) {
+        return;
+      }
+      const channels =
+        fresh.channels?.map((channel) => ({
+          ...channel,
+          unread: server.channels.find(({ id }) => id === channel.id)?.unread,
+        })) ?? server.channels;
+      const channelId = channels.some(({ id }) => id === curChannelId)
+        ? curChannelId
+        : (channels[0]?.id ?? '');
+      set({
+        servers: current.servers.map((item) =>
+          item.id === serverId ? { ...item, name: fresh.name, channels } : item
+        ),
+        curChannelId: channelId,
+      });
+
+      if (channelId && current.view === 'chat') {
+        const updated = await apiGetMessages(serverId, channelId, signal);
+        const afterRead = get();
+        if (
+          !signal.aborted &&
+          afterRead.curServerId === serverId &&
+          afterRead.curChannelId === channelId &&
+          afterRead.view === 'chat'
+        ) {
+          const key = `${serverId}/${channelId}`;
+          const pending = (afterRead.messages[key] ?? []).filter(({ st }) => st && st !== 'sent');
+          set({
+            messages: { ...afterRead.messages, [key]: [...updated.map(toChatMessage), ...pending] },
+          });
+        }
+      }
+    } catch {
+      // Keep the displayed data when app is unavailable.
+    }
+  },
+
   initChat: async (): Promise<void> => {
     try {
       const apiServers = await apiGetServers();
@@ -694,18 +808,10 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
               .then((apiMsgs) => {
                 if (apiMsgs.length > 0) {
                   const key = `${firstServer.id}/${firstChannel}`;
-                  const mappedMsgs: ChatMessage[] = apiMsgs.map((m) => ({
-                    id: m.id,
-                    u: 'me',
-                    t: new Date(m.createdAt).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    }),
-                    x: m.body,
-                    st: 'sent',
-                  }));
                   const st = get();
-                  set({ messages: { ...st.messages, [key]: mappedMsgs } });
+                  if (st.curServerId === firstServer.id && st.curChannelId === firstChannel) {
+                    set({ messages: { ...st.messages, [key]: apiMsgs.map(toChatMessage) } });
+                  }
                 }
               })
               .catch(() => {});

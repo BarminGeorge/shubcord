@@ -15,21 +15,16 @@ internal static class TicketEndpoint
         if (authentication.Properties?.ExpiresUtc is not { } expiresAt || expiresAt <= clock.GetUtcNow())
             return Results.Unauthorized();
 
-        Guid? userId;
-        try
-        {
-            userId = await directory.ResolveAsync(context.User.FindFirst(claim => claim.Type == "iss")!.Value,
-                context.User.FindFirst(claim => claim.Type == "sub")!.Value, cancellationToken);
-        }
-        catch (Exception exception) when (AppUserDirectory.IsUnavailable(exception, cancellationToken))
-        {
+        var user = await directory.ResolveAsync(context.User.FindFirst(claim => claim.Type == "iss")!.Value,
+            context.User.FindFirst(claim => claim.Type == "sub")!.Value, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (user.Status == UserResolutionStatus.Unavailable)
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-        }
 
-        if (userId is null || expiresAt <= clock.GetUtcNow())
+        if (user.Status == UserResolutionStatus.NotFound)
             return Results.Unauthorized();
 
-        var issue = tickets.Issue(userId.Value, expiresAt);
+        var issue = tickets.Issue(user.UserId, expiresAt);
         return issue.Failure switch
         {
             TicketFailure.None => Results.Ok(issue.Ticket),

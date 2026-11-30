@@ -23,10 +23,12 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<ConnectionTickets>();
         services.AddSingleton<ServerSubscriptions>();
+        services.AddTransient<SubscriptionCommands>();
+        services.AddTransient<TypingCommands>();
         services.AddSingleton<MembershipChecks>();
         services.AddSingleton<RealtimeSender>();
         services.AddSingleton<RealtimeHealth>();
-        services.AddHostedService<RealtimeBackgroundService>();
+        services.AddHostedService<MembershipRetryWorker>();
         services.AddHttpClient<AppUserDirectory>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(2);

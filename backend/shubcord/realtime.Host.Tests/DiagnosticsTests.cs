@@ -26,6 +26,7 @@ public sealed class DiagnosticsTests
             using var client = factory.CreateClient();
             using var request = new HttpRequestMessage(HttpMethod.Get, "/health");
             request.Headers.Add("traceparent", $"00-{traceId}-1234567890abcdef-01");
+            request.Headers.Add("X-Correlation-ID", "test-request");
 
             using var response = await client.SendAsync(request);
 
@@ -39,6 +40,9 @@ public sealed class DiagnosticsTests
                 "The host's console formatter must emit rendered text for Vector's message field.");
             Assert.That(message.GetString(), Does.Match("^HTTP \"GET\" \"/health\" responded 200 in [0-9.,]+ ms$"));
             Assert.That(requestLog.GetProperty("@tr").GetString(), Is.EqualTo(traceId));
+            Assert.That(requestLog.TryGetProperty("traceId", out var trace) ? trace.GetString() : null,
+                Is.EqualTo(traceId));
+            Assert.That(requestLog.GetProperty("correlationId").GetString(), Is.EqualTo("test-request"));
         }
         finally
         {
