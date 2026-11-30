@@ -7,12 +7,10 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
 {
     public async Task<UserResolution> ResolveAsync(string issuer, string subject, CancellationToken cancellationToken)
     {
-        var key = configuration["InternalApi:Key"];
-        if (client.BaseAddress is null || string.IsNullOrWhiteSpace(key))
+        using var request = CreateRequest(HttpMethod.Post, "/internal/v1/users/resolve");
+        if (request is null)
             return new(UserResolutionStatus.Unavailable);
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/internal/v1/users/resolve");
-        request.Headers.Add("X-Internal-Api-Key", key);
         request.Content = JsonContent.Create(new { iss = issuer, sub = subject });
 
         try
@@ -21,8 +19,12 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
             if (response.StatusCode == HttpStatusCode.NotFound)
                 return new(UserResolutionStatus.NotFound);
 
-            return response.IsSuccessStatusCode
-                ? await ReadUserAsync(response.Content, cancellationToken)
+            if (!response.IsSuccessStatusCode)
+                return new(UserResolutionStatus.Unavailable);
+
+            var user = await ReadPayloadAsync<ResolvedUser>(response.Content, cancellationToken);
+            return user is not null && user.UserId != Guid.Empty
+                ? new(UserResolutionStatus.Found, user.UserId)
                 : new(UserResolutionStatus.Unavailable);
         }
         catch (HttpRequestException)
@@ -35,36 +37,52 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
         }
     }
 
-    public async Task<bool> IsMemberAsync(Guid userId, Guid serverId, CancellationToken cancellationToken)
+    // Null means the membership could not be confirmed or denied.
+    public async Task<bool?> IsMemberAsync(Guid userId, Guid serverId, CancellationToken cancellationToken)
+    {
+        using var request = CreateRequest(HttpMethod.Get, $"/internal/v1/servers/{serverId}/members/{userId}");
+        if (request is null)
+            return null;
+
+        try
+        {
+            using var response = await client.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return null;
+
+            var membership = await ReadPayloadAsync<Membership>(response.Content, cancellationToken);
+            return membership?.IsMember;
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    private HttpRequestMessage? CreateRequest(HttpMethod method, string path)
     {
         var key = configuration["InternalApi:Key"];
         if (client.BaseAddress is null || string.IsNullOrWhiteSpace(key))
-            throw new HttpRequestException("Internal app API is unconfigured.");
+            return null;
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"/internal/v1/servers/{serverId}/members/{userId}");
+        var request = new HttpRequestMessage(method, path);
         request.Headers.Add("X-Internal-Api-Key", key);
-        using var response = await client.SendAsync(request, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        var result = await response.Content.ReadFromJsonAsync<Membership>(cancellationToken);
-        return result?.IsMember ?? throw new JsonException("Internal app API returned an invalid membership.");
+        return request;
     }
 
-    public static bool IsUnavailable(Exception exception, CancellationToken cancellationToken) =>
-        exception is HttpRequestException or JsonException ||
-        exception is OperationCanceledException && !cancellationToken.IsCancellationRequested;
-
-    private static async Task<UserResolution> ReadUserAsync(HttpContent content, CancellationToken cancellationToken)
+    private static async Task<T?> ReadPayloadAsync<T>(HttpContent content, CancellationToken cancellationToken) where T : class
     {
         try
         {
-            var result = await content.ReadFromJsonAsync<ResolvedUser>(cancellationToken);
-            return result is not null && result.UserId != Guid.Empty
-                ? new(UserResolutionStatus.Found, result.UserId)
-                : new(UserResolutionStatus.Unavailable);
+            return await content.ReadFromJsonAsync<T>(cancellationToken);
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
-            return new(UserResolutionStatus.Unavailable);
+            return null;
         }
     }
 
