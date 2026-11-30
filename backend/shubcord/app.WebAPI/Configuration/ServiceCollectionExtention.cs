@@ -51,6 +51,7 @@ public static class ServiceCollectionExtensions
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuer = true,
+                    ValidIssuer = authority,
                     ValidateAudience = !string.IsNullOrEmpty(authSection["Audience"]),
                     ValidateIssuerSigningKey = true,
                     ValidateLifetime = true,
