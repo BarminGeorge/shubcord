@@ -6,7 +6,5 @@ public interface ICurrentUser
 
     string Subject { get; }
 
-    string? DisplayName { get; }
-
     bool IsAuthenticated { get; }
 }
