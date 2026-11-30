@@ -1,6 +1,6 @@
 import { type ReactElement, useCallback, useEffect, useRef } from 'react';
 
-import { ChatApp } from '~modules/chat';
+import { ChatApp, useChatStore } from '~modules/chat';
 
 import { startRealtimeConnection } from '../lib/realtime-connection';
 import { useAuthStore } from '../model/auth-store';
@@ -23,7 +23,11 @@ function SignedInScreen(): ReactElement {
     if (session) {
       void disconnected.current.then(() => {
         if (active) {
-          const connection = startRealtimeConnection(session);
+          const { revokeServer, resyncServer } = useChatStore.getState();
+          const connection = startRealtimeConnection(session, {
+            accessRevoked: revokeServer,
+            resyncRequired: resyncServer,
+          });
           realtime.current = connection;
           connection.selectServer(selectedServer.current);
         }

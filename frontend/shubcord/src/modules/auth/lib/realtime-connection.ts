@@ -5,6 +5,9 @@ import type { AuthSession } from './auth-storage';
 interface ActiveConnection {
   subscribedServer?: string;
   syncing: boolean;
+  lifetime: AbortController;
+  resyncing: boolean;
+  pendingResync?: string;
 }
 
 interface RealtimeConnection {
@@ -12,7 +15,27 @@ interface RealtimeConnection {
   stop: () => Promise<void>;
 }
 
-export function startRealtimeConnection(session: AuthSession): RealtimeConnection {
+interface MembershipEvents {
+  accessRevoked: (serverId: string) => void;
+  resyncRequired: (serverId: string, signal: AbortSignal) => Promise<void>;
+}
+
+function getServerId(payload: unknown): string | undefined {
+  if (
+    payload &&
+    typeof payload === 'object' &&
+    'serverId' in payload &&
+    typeof payload.serverId === 'string' &&
+    payload.serverId
+  ) {
+    return payload.serverId;
+  }
+}
+
+export function startRealtimeConnection(
+  session: AuthSession,
+  membership: MembershipEvents
+): RealtimeConnection {
   const lifetime = new AbortController();
   const retryDelays = [1_000, 2_000, 5_000, 10_000];
   const maxRetryDelay = 30_000;
@@ -80,6 +103,24 @@ export function startRealtimeConnection(session: AuthSession): RealtimeConnectio
     }
   }
 
+  async function resync(socket: ActiveConnection): Promise<void> {
+    if (socket.resyncing) {
+      return;
+    }
+    socket.resyncing = true;
+    try {
+      while (active === socket && socket.pendingResync) {
+        const serverId = socket.pendingResync;
+        socket.pendingResync = undefined;
+        if (serverId === selectedServer) {
+          await membership.resyncRequired(serverId, socket.lifetime.signal);
+        }
+      }
+    } finally {
+      socket.resyncing = false;
+    }
+  }
+
   function scheduleRetry(): void {
     if (lifetime.signal.aborted || retryTimer !== undefined) {
       return;
@@ -102,13 +143,27 @@ export function startRealtimeConnection(session: AuthSession): RealtimeConnectio
           return;
         }
         retryIndex = 0;
-        active = { syncing: false };
+        active = { syncing: false, resyncing: false, lifetime: new AbortController() };
         void syncSubscription(active);
       }, scheduleRetry);
     }
   }
 
+  connection.on('ServerAccessRevoked', (payload: unknown) => {
+    const serverId = getServerId(payload);
+    if (serverId && !lifetime.signal.aborted) {
+      membership.accessRevoked(serverId);
+    }
+  });
+  connection.on('ServerResyncRequired', (payload: unknown) => {
+    const serverId = getServerId(payload);
+    if (active && serverId && serverId === selectedServer) {
+      active.pendingResync = serverId;
+      return resync(active);
+    }
+  });
   connection.onclose(() => {
+    active?.lifetime.abort();
     active = undefined;
     scheduleRetry();
   });
@@ -122,6 +177,7 @@ export function startRealtimeConnection(session: AuthSession): RealtimeConnectio
       }
     },
     async stop(): Promise<void> {
+      active?.lifetime.abort();
       active = undefined;
       lifetime.abort();
       clearTimeout(retryTimer);

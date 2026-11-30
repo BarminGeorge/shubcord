@@ -67,10 +67,11 @@ export async function apiCreateServer(name: string): Promise<ApiServerResponse> 
   return res.json() as Promise<ApiServerResponse>;
 }
 
-export async function apiGetServers(): Promise<ApiServerResponse[]> {
+export async function apiGetServers(signal?: AbortSignal): Promise<ApiServerResponse[]> {
   const base = getBaseUrl();
   const res = await fetch(`${base}/api/servers`, {
     method: 'GET',
+    signal,
     headers: getAuthHeaders(),
   });
 
@@ -102,7 +103,8 @@ export async function apiSendMessage(
 
 export async function apiGetMessages(
   serverId: string,
-  channelId?: string
+  channelId?: string,
+  signal?: AbortSignal
 ): Promise<ApiMessageResponse[]> {
   const base = getBaseUrl();
   const url = channelId
@@ -111,6 +113,7 @@ export async function apiGetMessages(
 
   const res = await fetch(url, {
     method: 'GET',
+    signal,
     headers: getAuthHeaders(),
   });
 

@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace realtime.Host.Integrations;
 
-internal sealed class AppUserDirectory(HttpClient client, IConfiguration configuration)
+internal sealed class AppUserDirectory(HttpClient client, IConfiguration configuration, ILogger<AppUserDirectory> logger)
 {
     public async Task<UserResolution> ResolveAsync(string issuer, string subject, CancellationToken cancellationToken)
     {
@@ -47,6 +47,9 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
         try
         {
             using var response = await client.SendAsync(request, cancellationToken);
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                logger.LogWarning("App rejected the realtime membership check with status {StatusCode}.", (int)response.StatusCode);
+
             if (!response.IsSuccessStatusCode)
                 return null;
 

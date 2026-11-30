@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useChatStore } from '~modules/chat';
+
 import { refreshSession } from '../lib/oidc';
 import { performRefresh, useAuthStore } from '../model/auth-store';
 import { SignedInScreen } from './SignedInScreen';
@@ -14,6 +16,7 @@ interface ConnectionOptions {
 interface TestConnection {
   start: () => Promise<void>;
   stop: () => Promise<void>;
+  on: (event: string, callback: (payload: unknown) => void) => void;
   onclose: (callback: () => void) => void;
   invoke: (method: string, serverId: string) => Promise<void>;
 }
@@ -24,10 +27,13 @@ const secondServer = 'ed55bce3-c27d-4e31-8ac3-c6c0b1165d49';
 const signalr = vi.hoisted(() => {
   let options: ConnectionOptions;
   let onClose: () => void;
+  const events = new Map<string, (payload: unknown) => void>();
   const tickets: string[] = [];
   const calls: string[] = [];
   return {
     calls,
+    emit: (event: string, payload: unknown) => events.get(event)?.(payload),
+    on: (event: string, handler: (payload: unknown) => void) => events.set(event, handler),
     tickets,
     getOptions: () => options,
     close: () => onClose(),
@@ -59,29 +65,51 @@ vi.mock('@microsoft/signalr', () => ({
     build = (): TestConnection => ({
       start: signalr.start,
       stop: signalr.stop,
+      on: signalr.on,
       onclose: signalr.onclose,
       invoke: signalr.invoke,
     });
   },
 }));
 vi.mock('../lib/oidc', () => ({ refreshSession: vi.fn() }));
-vi.mock('~modules/chat', () => ({
-  ChatApp: ({ onServerChange }: { onServerChange?: (id: string) => void }) => (
-    <>
-      <button onClick={() => onServerChange?.(firstServer)}>Первый сервер</button>
-      <button onClick={() => onServerChange?.(secondServer)}>Второй сервер</button>
-    </>
-  ),
-}));
-
 const fetchTicket = vi.fn<typeof fetch>();
+const fetchRest = vi.fn<typeof fetch>();
 
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
+  useChatStore.setState({
+    ...useChatStore.getInitialState(),
+    servers: [
+      {
+        id: firstServer,
+        name: 'Первый сервер',
+        img: null,
+        code: '',
+        owner: '',
+        members: [],
+        open: false,
+        channels: [],
+      },
+      {
+        id: secondServer,
+        name: 'Второй сервер',
+        img: null,
+        code: '',
+        owner: '',
+        members: [],
+        open: false,
+        channels: [],
+      },
+    ],
+  });
   signalr.calls.length = 0;
   signalr.tickets.length = 0;
-  vi.stubGlobal('fetch', fetchTicket);
+  fetchRest.mockReset();
+  fetchRest.mockImplementation(async () => Response.json([]));
+  vi.stubGlobal('fetch', (url: RequestInfo | URL, init?: RequestInit) =>
+    (url === '/hub/ticket' ? fetchTicket : fetchRest)(url, init)
+  );
   fetchTicket.mockImplementation(async (_, init) => {
     signalr.calls.push(new Headers(init?.headers).get('Authorization') ?? '');
     return Response.json({ ticket: `ticket-${fetchTicket.mock.calls.length}` });
@@ -96,16 +124,116 @@ afterEach(() => {
 });
 
 describe('chat realtime connection', () => {
+  it('removes access when the connected tab receives a revocation', async () => {
+    useChatStore.setState({
+      servers: [
+        {
+          id: firstServer,
+          name: 'First',
+          img: null,
+          code: '',
+          owner: '',
+          members: [],
+          open: true,
+          channels: [],
+        },
+        {
+          id: secondServer,
+          name: 'Second',
+          img: null,
+          code: '',
+          owner: '',
+          members: [],
+          open: false,
+          channels: [],
+        },
+      ],
+      curServerId: secondServer,
+    });
+    useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
+    render(<SignedInScreen />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    act(() =>
+      signalr.emit('ServerAccessRevoked', {
+        serverId: firstServer,
+        code: 'server.membership_required',
+      })
+    );
+
+    expect(useChatStore.getState().servers.map(({ id }) => id)).toEqual([secondServer]);
+    expect(useChatStore.getState().curServerId).toBe(secondServer);
+
+    act(() =>
+      signalr.emit('ServerAccessRevoked', {
+        serverId: secondServer,
+        code: 'server.membership_required',
+      })
+    );
+    expect(useChatStore.getState().servers).toEqual([]);
+    expect(useChatStore.getState().curServerId).toBe('');
+  });
+
+  it('rereads the selected server and its open channel after resync', async () => {
+    const channelId = '86d416a8-9b04-49c8-a2df-0c389e456b0a';
+    const key = `${firstServer}/${channelId}`;
+    const channels = [{ id: channelId, name: 'general' }];
+    useChatStore.setState({
+      servers: [
+        {
+          id: firstServer,
+          name: 'Before',
+          img: null,
+          code: '',
+          owner: '',
+          members: [],
+          open: true,
+          channels,
+        },
+      ],
+      curServerId: firstServer,
+      curChannelId: channelId,
+      messages: { [key]: [{ id: 'old', u: 'me', t: '', x: 'Stale text' }] },
+    });
+    useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
+    render(<SignedInScreen />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    fetchRest.mockClear();
+    fetchRest.mockResolvedValueOnce(Response.json([{ id: firstServer, name: 'After', channels }]));
+    fetchRest.mockResolvedValueOnce(
+      Response.json({
+        items: [{ id: 'new', body: 'Fresh text', createdAt: '2026-11-29T12:00:00Z' }],
+      })
+    );
+
+    await act(async () => {
+      signalr.emit('ServerResyncRequired', { serverId: secondServer });
+      signalr.emit('ServerResyncRequired', { serverId: firstServer });
+    });
+
+    expect(fetchRest.mock.calls.map(([url]) => url)).toEqual([
+      '/api/servers',
+      `/api/servers/${firstServer}/messages?channelId=${channelId}`,
+    ]);
+    expect(screen.getByRole('button', { name: /After/ })).toBeTruthy();
+    expect(screen.getByText('Fresh text')).toBeTruthy();
+    expect(useChatStore.getState().messages[key]).toMatchObject([{ id: 'new', x: 'Fresh text' }]);
+  });
+
   it('switches the tab subscription and restores the selected server after reconnect', async () => {
     useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
     render(<SignedInScreen />);
 
     await act(async () => {
-      fireEvent.click(screen.getByText('Первый сервер'));
+      fireEvent.click(screen.getByRole('button', { name: /Первый сервер/ }));
       await vi.advanceTimersByTimeAsync(0);
     });
     await act(async () => {
-      fireEvent.click(screen.getByText('Второй сервер'));
+      fireEvent.click(screen.getByRole('button', { name: /Второй сервер/ }));
     });
     signalr.close();
     await act(async () => {
@@ -132,11 +260,11 @@ describe('chat realtime connection', () => {
     render(<SignedInScreen />);
 
     await act(async () => {
-      fireEvent.click(screen.getByText('Первый сервер'));
+      fireEvent.click(screen.getByRole('button', { name: /Первый сервер/ }));
       await vi.advanceTimersByTimeAsync(0);
     });
     await act(async () => {
-      fireEvent.click(screen.getByText('Второй сервер'));
+      fireEvent.click(screen.getByRole('button', { name: /Второй сервер/ }));
     });
     expect(signalr.invoke.mock.calls).toEqual([['SubscribeServer', firstServer]]);
 

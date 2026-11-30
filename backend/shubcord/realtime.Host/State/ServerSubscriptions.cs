@@ -42,28 +42,51 @@ internal sealed class ServerSubscriptions
         }
     }
 
-    public void Connect(Guid userId, string connectionId, CancellationToken aborted)
+    public Task WithUserLockAsync(Guid userId, Func<Task> action, CancellationToken cancellationToken) =>
+        WithUserLockAsync(userId, async () =>
+        {
+            await action();
+            return true;
+        }, cancellationToken);
+
+    public bool Connect(Guid userId, string connectionId, CancellationToken aborted)
     {
         lock (gate)
+        {
+            var firstConnection = !HasLiveConnections(userId);
+            if (firstConnection)
+                paused.RemoveWhere(pair => pair.UserId == userId);
             connections.Add(connectionId, new Connection(userId, aborted));
+            return firstConnection;
+        }
     }
 
-    public void Disconnect(Guid userId, string connectionId)
+    public bool Disconnect(Guid userId, string connectionId)
     {
         lock (gate)
         {
             if (connections.TryGetValue(connectionId, out var connection) && connection.UserId == userId)
                 connections.Remove(connectionId);
 
-            if (!connections.Values.Any(connection => connection.UserId == userId))
-                paused.RemoveWhere(pair => pair.UserId == userId);
+            if (HasLiveConnections(userId))
+                return false;
+
+            paused.RemoveWhere(pair => pair.UserId == userId);
+            return true;
         }
     }
 
     public bool HasConnections(Guid userId)
     {
         lock (gate)
-            return connections.Values.Any(connection => connection.UserId == userId && !connection.Aborted.IsCancellationRequested);
+            return HasLiveConnections(userId);
+    }
+
+    public bool HasDesiredSubscription(Guid userId, Guid serverId)
+    {
+        lock (gate)
+            return connections.Values.Any(connection => IsUserConnection(connection, userId) &&
+                connection.Servers.Contains(serverId));
     }
 
     public bool IsPaused(Guid userId, Guid serverId)
@@ -95,33 +118,33 @@ internal sealed class ServerSubscriptions
         }
     }
 
-    public Notification[] CompleteMembershipCheck(Guid userId, Guid serverId, bool isMember)
+    public void ClearPause(Guid userId, Guid serverId)
+    {
+        lock (gate)
+            paused.Remove((userId, serverId));
+    }
+
+    public MembershipNotification CompleteMembershipCheck(Guid userId, Guid serverId, bool isMember)
     {
         lock (gate)
         {
-            var wasPaused = paused.Remove((userId, serverId));
-            var targets = UserConnections(userId);
-            var notifications = new List<Notification>();
-            if (isMember && wasPaused)
+            paused.Remove((userId, serverId));
+            var liveConnections = connections.Where(entry => IsUserConnection(entry.Value, userId));
+            if (isMember)
             {
-                notifications.Add(new Notification("ServerResyncRequired", new { serverId },
-                    targets.Where(id => IsSubscribed(id, serverId)).ToArray()));
+                var subscribers = liveConnections.Where(entry => entry.Value.Servers.Contains(serverId))
+                    .Select(entry => entry.Key).ToArray();
+                return new(serverId, isMember, subscribers);
             }
-            if (!isMember)
-            {
-                foreach (var connectionId in targets)
-                    connections[connectionId].Servers.Remove(serverId);
-                notifications.Add(new Notification("ServerAccessRevoked",
-                    new { serverId, code = "server.membership_required" }, targets));
-            }
-            return notifications.ToArray();
-        }
-    }
 
-    public Notification MembershipChanged(Guid userId, Guid serverId)
-    {
-        lock (gate)
-            return new Notification("ServerMembershipChanged", new { serverId }, UserConnections(userId));
+            var recipients = new List<string>();
+            foreach (var (id, connection) in liveConnections)
+            {
+                connection.Servers.Remove(serverId);
+                recipients.Add(id);
+            }
+            return new(serverId, isMember, recipients.ToArray());
+        }
     }
 
     public string[] GetRecipients(Guid serverId)
@@ -138,13 +161,11 @@ internal sealed class ServerSubscriptions
         get { lock (gate) return connections.Count; }
     }
 
-    private bool IsSubscribed(string connectionId, Guid serverId) =>
-        connections.TryGetValue(connectionId, out var connection) && !connection.Aborted.IsCancellationRequested &&
-        connection.Servers.Contains(serverId);
+    private bool HasLiveConnections(Guid userId) =>
+        connections.Values.Any(connection => IsUserConnection(connection, userId));
 
-    private string[] UserConnections(Guid userId) => connections
-        .Where(entry => entry.Value.UserId == userId && !entry.Value.Aborted.IsCancellationRequested)
-        .Select(entry => entry.Key).ToArray();
+    private static bool IsUserConnection(Connection connection, Guid userId) =>
+        connection.UserId == userId && !connection.Aborted.IsCancellationRequested;
 
     private sealed class UserLock
     {
@@ -158,4 +179,4 @@ internal sealed class ServerSubscriptions
     }
 }
 
-internal sealed record Notification(string Name, object Payload, string[] Recipients);
+internal sealed record MembershipNotification(Guid ServerId, bool IsMember, string[] Recipients);

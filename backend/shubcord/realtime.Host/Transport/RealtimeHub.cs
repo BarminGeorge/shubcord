@@ -1,18 +1,14 @@
 using Microsoft.AspNetCore.SignalR;
 using realtime.Host.Application;
-using realtime.Host.State;
 
 namespace realtime.Host.Transport;
 
-internal sealed class RealtimeHub(ServerSubscriptions subscriptions, SubscriptionCommands commands, MembershipChecks checks) : Hub
+internal sealed class RealtimeHub(SubscriptionCommands commands, MembershipChecks checks) : Hub
 {
     private Guid UserId => Guid.Parse(Context.UserIdentifier!);
 
-    public override Task OnConnectedAsync()
-    {
-        subscriptions.Connect(UserId, Context.ConnectionId, Context.ConnectionAborted);
-        return Task.CompletedTask;
-    }
+    public override Task OnConnectedAsync() =>
+        checks.ConnectAsync(UserId, Context.ConnectionId, Context.ConnectionAborted);
 
     public override Task OnDisconnectedAsync(Exception? exception) =>
         checks.DisconnectAsync(UserId, Context.ConnectionId);
