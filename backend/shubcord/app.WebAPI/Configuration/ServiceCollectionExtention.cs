@@ -34,9 +34,24 @@ public static class ServiceCollectionExtensions
             options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
         });
 
-        if (!string.IsNullOrEmpty(authority))
+        authBuilder.AddJwtBearer(options =>
         {
-            authBuilder.AddJwtBearer(options =>
+            options.MapInboundClaims = false;
+            options.Events = new JwtBearerEvents
+            {
+                OnTokenValidated = context =>
+                {
+                    if (string.IsNullOrWhiteSpace(context.Principal?.FindFirst("jti")?.Value) ||
+                        string.IsNullOrWhiteSpace(context.Principal?.FindFirst("sub")?.Value))
+                    {
+                        context.Fail("An access token with a subject is required.");
+                    }
+
+                    return Task.CompletedTask;
+                }
+            };
+
+            if (!string.IsNullOrWhiteSpace(authority))
             {
                 options.Authority = authority;
                 options.Audience = authSection["Audience"];
@@ -47,7 +62,6 @@ public static class ServiceCollectionExtensions
                 }
 
                 options.RequireHttpsMetadata = false;
-                options.MapInboundClaims = false;
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuer = true,
@@ -56,15 +70,13 @@ public static class ServiceCollectionExtensions
                     ValidateLifetime = true,
                     ClockSkew = TimeSpan.FromMinutes(2)
                 };
-            });
-        }
-        else
-        {
-            authBuilder.AddJwtBearer();
-        }
+            }
+        });
 
         authBuilder.AddScheme<AuthenticationSchemeOptions, InternalApiAuthenticationHandler>(
             InternalApiAuthenticationHandler.SchemeName, _ => { });
+        authBuilder.AddScheme<AuthenticationSchemeOptions, LocalChatAuthenticationHandler>(
+            LocalChatAuthenticationHandler.SchemeName, _ => { });
 
         services.AddAuthorization();
 

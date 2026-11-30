@@ -11,7 +11,8 @@ function RightSidebar(): ReactElement | null {
   const users = useChatStore((state) => state.users);
   const typers = useChatStore((state) => state.typers);
   const offline = useChatStore((state) => state.offline);
-  const onlineIds = useChatStore((state) => state.onlineIds);
+  const presence = useChatStore((state) => state.presence);
+  const meId = useChatStore((state) => state.meId);
   const openJournal = useChatStore((state) => state.openJournal);
 
   const server = servers.find((s) => s.id === curServerId);
@@ -30,6 +31,14 @@ function RightSidebar(): ReactElement | null {
           <b>участники</b>
           <span className="r">{server.members.length}</span>
         </div>
+        {presence?.serverId === server.id && (
+          <div className="bx-t">
+            <span>
+              онлайн: {presence.onlineUserIds.length}
+              {presence.stale ? ' (устарело)' : ''}
+            </span>
+          </div>
+        )}
         <div className="ul scroll">
           {server.members.map((id) => {
             const user = users[id];
@@ -51,7 +60,9 @@ function RightSidebar(): ReactElement | null {
                   {isTyping && <small className="t">печатает…</small>}
                   {!isTyping && (
                     <small>
-                      {onlineIds.includes(id) ? 'онлайн' : 'офлайн'}
+                      {(presence?.onlineUserIds.includes(id === 'me' ? meId : id) ?? false)
+                        ? 'онлайн'
+                        : 'офлайн'}
                       {isOwner ? ' · владелец' : isMe ? ' · это вы' : ''}
                     </small>
                   )}

@@ -32,7 +32,7 @@ interface ChatStoreState {
   users: Record<string, UserProfile>;
   meId: string;
   offline: boolean;
-  onlineIds: string[];
+  presence: { serverId: string; onlineUserIds: string[]; stale: boolean } | null;
   navOpen: boolean;
   selectedMsgId: string | null;
   editingMsgId: string | null;
@@ -43,7 +43,6 @@ interface ChatStoreState {
   toasts: ToastItem[];
   refreshVersion: number;
   preferredServerId: string;
-  signalTyping: () => void;
 
   setView: (view: ChatViewMode) => void;
   openServer: (serverId: string) => void;
@@ -54,7 +53,7 @@ interface ChatStoreState {
   startEdit: (id: string) => void;
   cancelEdit: () => void;
   saveEdit: (text: string) => Promise<void>;
-  sendMessage: (text: string) => Promise<boolean>;
+  sendMessage: (text: string, idempotencyKey?: string) => Promise<boolean>;
   deleteMessage: (id: string) => Promise<void>;
   openDialog: (type: DialogType, extra?: Partial<DialogState>) => void;
   closeDialog: () => void;
@@ -80,7 +79,7 @@ const initialState = {
   users: { me: { name: 'вы', img: null } },
   meId: '',
   offline: true,
-  onlineIds: [],
+  presence: null,
   navOpen: false,
   selectedMsgId: null,
   editingMsgId: null,
@@ -91,7 +90,6 @@ const initialState = {
   toasts: [],
   refreshVersion: 0,
   preferredServerId: '',
-  signalTyping: (): void => {},
 };
 
 export function resetChat(): void {
@@ -243,14 +241,14 @@ export const useChatStore = create<ChatStoreState>((set, get) => {
       }
     },
 
-    sendMessage: async (text): Promise<boolean> => {
+    sendMessage: async (text, idempotencyKey): Promise<boolean> => {
       const { offline, curServerId, curChannelId } = get();
       const body = text.trimEnd();
       if (offline || !curServerId || !curChannelId || !body.trim()) {
         return false;
       }
       return write(
-        () => apiSendMessage(curServerId, curChannelId, body),
+        () => apiSendMessage(curServerId, curChannelId, body, idempotencyKey),
         'Не удалось отправить сообщение.'
       );
     },

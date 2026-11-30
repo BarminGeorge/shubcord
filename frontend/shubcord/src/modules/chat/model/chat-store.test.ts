@@ -60,8 +60,8 @@ describe('chat-store', () => {
 
     useChatStore.setState({ offline: false });
     const before = useChatStore.getState().refreshVersion;
-    expect(await sendMessage('Черновик')).toBe(true);
-    expect(apiSendMessage).toHaveBeenCalledWith(serverId, channelId, 'Черновик');
+    expect(await sendMessage('Черновик', userId)).toBe(true);
+    expect(apiSendMessage).toHaveBeenCalledWith(serverId, channelId, 'Черновик', userId);
     expect(useChatStore.getState().refreshVersion).toBe(before + 1);
   });
 

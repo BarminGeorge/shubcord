@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text.Json;
@@ -18,6 +19,8 @@ namespace realtime.Host.Tests;
 [NonParallelizable]
 public sealed class BrokerDeliveryTests
 {
+    private static readonly ConditionalWeakTable<WebSocket, Queue<JsonElement>> PendingFrames = new();
+
     [Test]
     public async Task BrokerEventsReachSubscribedSocketsAndMembershipRecoversAfterAppFailure()
     {
@@ -59,6 +62,7 @@ public sealed class BrokerDeliveryTests
 
         using var aliceFirst = await SubscriptionTests.Connect(factory, alice, token);
         using var aliceSecond = await SubscriptionTests.Connect(factory, alice, token);
+        using var aliceWithoutSubscription = await SubscriptionTests.Connect(factory, alice, token);
         using var bobSocket = await SubscriptionTests.Connect(factory, bob, token);
 
         var args = new[] { server };
@@ -79,7 +83,8 @@ public sealed class BrokerDeliveryTests
         {
             new ChannelCreated(Guid.NewGuid(), 1, now, alice, channel, server, "general", now),
             new MessageCreated(Guid.NewGuid(), 1, now, alice, message, server, channel, alice, "hello", now, null, null, 1),
-            new MessageEdited(Guid.NewGuid(), 1, now, alice, message, server, channel, "edited", now, now, 2),
+            new MessageEdited(Guid.NewGuid(), 1, now, alice, message, server, channel, "edited", now, now, 2)
+            { AuthorDisplayName = "Alice", ChannelName = "general" },
             new MessageDeleted(Guid.NewGuid(), 1, now, alice, message, server, channel, now, now, now, 3),
             new MemberJoined(Guid.NewGuid(), 1, now, alice, server, null, now),
             new MemberLeft(Guid.NewGuid(), 1, now, alice, server)
@@ -91,13 +96,27 @@ public sealed class BrokerDeliveryTests
             if (integrationEvent is MemberLeft)
                 app.AliceMember = false;
             await Send(bus, integrationEvent, token);
-            await ReadUntil(bobSocket, frame =>
+            var delivery = await ReadUntil(bobSocket, frame =>
             {
                 Assert.That(HasTarget(frame, "TypingStarted"), Is.False, "A second tab must not bypass the typing limit.");
                 return HasTarget(frame, integrationEvent.GetType().Name);
             }, token);
+            var payload = delivery.GetProperty("arguments")[0];
+            Assert.That(payload.GetProperty("eventId").GetGuid(), Is.EqualTo(integrationEvent.EventId));
+            if (integrationEvent is MessageEdited)
+            {
+                Assert.That(payload.TryGetProperty("authorDisplayName", out var author), Is.True);
+                Assert.That(author.GetString(), Is.EqualTo("Alice"));
+                Assert.That(payload.GetProperty("channelName").GetString(), Is.EqualTo("general"));
+            }
         }
         Assert.That(app.TransientFailures, Is.Zero);
+        await ReadUntil(aliceWithoutSubscription, frame =>
+        {
+            Assert.That(events.Any(message => HasTarget(frame, message.GetType().Name)), Is.False,
+                "An unsubscribed tab must only receive the addressed notification.");
+            return HasTarget(frame, "ServerMembershipChanged");
+        }, token);
 
         await ReadUntil(aliceSecond, frame => HasTarget(frame, "ServerAccessRevoked"), token);
         await ReadUntil(aliceSecond, frame => HasTarget(frame, "ServerMembershipChanged"), token);
@@ -113,7 +132,13 @@ public sealed class BrokerDeliveryTests
         await Send(bus, new MemberLeft(Guid.NewGuid(), 1, now, alice, server), token);
         await ReadUntil(aliceFirst, frame => HasTarget(frame, "ServerMembershipChanged") &&
             factory.Services.GetRequiredService<ServerSubscriptions>().GetRecipients(server).Length == 1, token);
-        var paused = await Invoke(aliceSecond, "GetPresence", args, token);
+        var duringPause = new ChannelCreated(Guid.NewGuid(), 1, now, bob, channel, server, "paused-check", now);
+        await Send(bus, duringPause, token);
+        await ReadUntil(bobSocket, frame => HasTarget(frame, "ChannelCreated") &&
+            frame.GetProperty("arguments")[0].GetProperty("eventId").GetGuid() == duringPause.EventId, token);
+        var paused = await Invoke(aliceSecond, "GetPresence", args, token, frame =>
+            Assert.That(HasTarget(frame, "ChannelCreated") &&
+                frame.GetProperty("arguments")[0].GetProperty("eventId").GetGuid() == duringPause.EventId, Is.False));
         Assert.That(paused.GetProperty("error").GetString(), Does.EndWith("service_unavailable"));
         await Invoke(aliceSecond, "UnsubscribeServer", args, token);
         app.FailAliceCheck = false;
@@ -144,30 +169,37 @@ public sealed class BrokerDeliveryTests
         await endpoint.Send(message, message.GetType(), token);
     }
 
-    private static async Task<JsonElement> Invoke(WebSocket socket, string method, Guid[] arguments, CancellationToken token)
+    private static async Task<JsonElement> Invoke(WebSocket socket, string method, Guid[] arguments, CancellationToken token,
+        Action<JsonElement>? inspect = null)
     {
         var invocationId = Guid.NewGuid().ToString("N");
         await SubscriptionTests.SendFrame(socket, JsonSerializer.Serialize(new { type = 1, invocationId, target = method, arguments }), token);
-        return await ReadUntil(socket, frame => frame.TryGetProperty("invocationId", out var value) &&
-            value.GetString() == invocationId, token);
+        return await ReadUntil(socket, frame =>
+        {
+            inspect?.Invoke(frame);
+            return frame.TryGetProperty("invocationId", out var value) && value.GetString() == invocationId;
+        }, token);
     }
 
     private static bool HasTarget(JsonElement frame, string target) =>
         frame.TryGetProperty("target", out var value) && value.GetString() == target;
 
-    private static bool Availability(JsonElement frame, bool available) => HasTarget(frame, "ServiceStateChanged") &&
-        frame.GetProperty("arguments")[0].GetProperty("isAvailable").GetBoolean() == available;
-
     private static async Task<JsonElement> ReadUntil(WebSocket socket, Func<JsonElement, bool> predicate, CancellationToken token)
     {
+        var pending = PendingFrames.GetOrCreateValue(socket);
         while (true)
         {
+            while (pending.TryDequeue(out var next))
+            {
+                if (predicate(next))
+                    return next;
+            }
+
             var text = await SubscriptionTests.ReceiveFrame(socket, token);
             foreach (var frame in text.Split('\u001e', StringSplitOptions.RemoveEmptyEntries))
             {
                 using var document = JsonDocument.Parse(frame);
-                if (predicate(document.RootElement))
-                    return document.RootElement.Clone();
+                pending.Enqueue(document.RootElement.Clone());
             }
         }
     }
@@ -176,7 +208,6 @@ public sealed class BrokerDeliveryTests
     {
         public volatile bool AliceMember = true;
         public volatile bool FailAliceCheck;
-        public volatile bool FailReadiness;
         public int TransientFailures;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -187,9 +218,6 @@ public sealed class BrokerDeliveryTests
                 throw new InvalidOperationException("Synthetic transient failure.");
             var reply = path switch
             {
-                "/internal/v1/ready" => new HttpResponseMessage(FailReadiness
-                    ? HttpStatusCode.ServiceUnavailable
-                    : HttpStatusCode.NoContent),
                 var value when value == $"/internal/v1/users/{alice}/servers" =>
                     Json(new { serverIds = AliceMember ? new[] { server } : Array.Empty<Guid>() }),
                 var value when value == $"/internal/v1/users/{bob}/servers" => Json(new { serverIds = new[] { server } }),

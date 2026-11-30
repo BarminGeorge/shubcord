@@ -1,11 +1,16 @@
 using app.Application.Contracts.Events;
 using MassTransit;
-using realtime.Host.Transport;
+using System.Diagnostics.Metrics;
 
 namespace realtime.Host.Integrations;
 
 internal static class RealtimeMessaging
 {
+    internal const string MeterName = "Shubcord.Realtime.Broker";
+    private static readonly Meter Meter = new(MeterName);
+    private static readonly Counter<long> SkippedMessages = Meter.CreateCounter<long>("realtime.broker.skipped");
+    private static readonly Counter<long> ConsumeErrors = Meter.CreateCounter<long>("realtime.broker.errors");
+
     public static void AddRealtimeMessaging(this IServiceCollection services, IConfiguration configuration)
     {
         if (configuration["RabbitMq:Host"] is not { Length: > 0 } host)
@@ -47,7 +52,7 @@ internal static class RealtimeMessaging
         public Task PostReceive(ReceiveContext context)
         {
             if (!context.IsDelivered && !context.IsFaulted)
-                RealtimeSender.SkippedMessages.Add(1);
+                SkippedMessages.Add(1);
             return Task.CompletedTask;
         }
         public Task PostConsume<T>(ConsumeContext<T> context, TimeSpan duration, string consumerType) where T : class =>
@@ -56,7 +61,7 @@ internal static class RealtimeMessaging
             where T : class => Task.CompletedTask;
         public Task ReceiveFault(ReceiveContext context, Exception exception)
         {
-            RealtimeSender.ConsumeErrors.Add(1);
+            ConsumeErrors.Add(1);
             return Task.CompletedTask;
         }
     }

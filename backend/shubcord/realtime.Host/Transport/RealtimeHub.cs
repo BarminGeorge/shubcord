@@ -1,104 +1,59 @@
 using Microsoft.AspNetCore.SignalR;
 using realtime.Host.Application;
-using realtime.Host.Health;
-using realtime.Host.Integrations;
 using realtime.Host.State;
 
 namespace realtime.Host.Transport;
 
-internal sealed class RealtimeHub(
-    ServerSubscriptions subscriptions,
-    AppUserDirectory directory,
-    MembershipChecks checks,
-    RealtimeSender sender,
-    RealtimeHealth health,
-    TimeProvider clock) : Hub
+internal sealed class RealtimeHub(SubscriptionCommands commands, MembershipChecks checks, TypingCommands typing) : Hub
 {
     private Guid UserId => Guid.Parse(Context.UserIdentifier!);
 
-    public override Task OnConnectedAsync() => checks.ConnectAsync(UserId, Context.ConnectionId, Context.ConnectionAborted);
+    public override Task OnConnectedAsync() =>
+        checks.ConnectAsync(UserId, Context.ConnectionId, Context.ConnectionAborted);
 
-    public override Task OnDisconnectedAsync(Exception? exception) => checks.DisconnectAsync(UserId, Context.ConnectionId);
+    public override Task OnDisconnectedAsync(Exception? exception) =>
+        checks.DisconnectAsync(UserId, Context.ConnectionId);
 
-    public Task<PresenceSnapshot> SubscribeServer(Guid serverId)
+    public async Task<PresenceSnapshot> SubscribeServer(string? serverId)
     {
-        ValidateServer(serverId);
-        EnsureReady();
-        return subscriptions.WithUserLockAsync(UserId, async () =>
+        var id = ParseId(serverId);
+        var result = await commands.SubscribeAsync(UserId, Context.ConnectionId, id, Context.ConnectionAborted);
+        return RequireSnapshot(result);
+    }
+
+    public Task UnsubscribeServer(string? serverId) =>
+        commands.UnsubscribeAsync(UserId, Context.ConnectionId, ParseId(serverId), Context.ConnectionAborted);
+
+    public PresenceSnapshot GetPresence(string? serverId) =>
+        RequireSnapshot(commands.GetPresence(UserId, Context.ConnectionId, ParseId(serverId)));
+
+    public async Task StartTyping(string? serverId, string? channelId)
+    {
+        var result = await typing.StartAsync(UserId, Context.ConnectionId, ParseId(serverId), ParseId(channelId),
+            Context.ConnectionAborted);
+
+        var error = result switch
         {
-            subscriptions.CheckSubscription(UserId, Context.ConnectionId, serverId, false);
-            if (!await CheckAppAsync(token => directory.IsMemberAsync(UserId, serverId, token)))
-            {
-                subscriptions.Unsubscribe(Context.ConnectionId, serverId);
-                throw new HubException("server.membership_required");
-            }
-
-            Context.ConnectionAborted.ThrowIfCancellationRequested();
-            EnsureReady();
-            return subscriptions.Subscribe(Context.ConnectionId, serverId);
-        }, Context.ConnectionAborted);
+            TypingResult.SubscriptionRequired => "subscription.required",
+            TypingResult.MembershipRequired => "server.membership_required",
+            TypingResult.ChannelNotFound => "resource.not_found",
+            TypingResult.Unavailable => "service_unavailable",
+            _ => null
+        };
+        if (error is not null)
+            throw new HubException(error);
     }
 
-    public Task UnsubscribeServer(Guid serverId)
+    private static PresenceSnapshot RequireSnapshot(PresenceResult result) => result.Status switch
     {
-        ValidateServer(serverId);
-        return subscriptions.WithUserLockAsync(UserId,
-            () => Task.FromResult(subscriptions.Unsubscribe(Context.ConnectionId, serverId)), Context.ConnectionAborted);
-    }
+        SubscriptionResult.MembershipRequired => throw new HubException("server.membership_required"),
+        SubscriptionResult.SubscriptionRequired => throw new HubException("subscription.required"),
+        SubscriptionResult.Unavailable => throw new HubException("service_unavailable"),
+        _ => result.Snapshot!
+    };
 
-    public PresenceSnapshot GetPresence(Guid serverId)
-    {
-        ValidateServer(serverId);
-        EnsureReady();
-        return subscriptions.GetPresence(UserId, Context.ConnectionId, serverId);
-    }
-
-    public async Task StartTyping(Guid serverId, Guid channelId)
-    {
-        ValidateServer(serverId);
-        if (channelId == Guid.Empty)
-            throw new HubException("validation_error");
-        EnsureReady();
-
-        var subscription = subscriptions.TypingSubscription(UserId, Context.ConnectionId, serverId);
-        if (!await CheckAppAsync(token => directory.IsMemberAsync(UserId, serverId, token)))
-        {
-            await checks.RecheckAsync(UserId, serverId, Context.ConnectionAborted);
-            throw new HubException("server.membership_required");
-        }
-        if (!await CheckAppAsync(token => directory.ChannelExistsAsync(serverId, channelId, token)))
-            throw new HubException("resource.not_found");
-
-        Context.ConnectionAborted.ThrowIfCancellationRequested();
-        EnsureReady();
-        var notification = subscriptions.StartTyping(UserId, Context.ConnectionId, serverId, channelId,
-            subscription, clock.GetUtcNow());
-        if (notification is not null)
-            await sender.SendAsync(notification, Context.ConnectionAborted);
-    }
-
-    private void EnsureReady()
-    {
-        if (!health.AllowHubMethods)
-            throw new HubException("service_unavailable");
-    }
-
-    private static void ValidateServer(Guid serverId)
-    {
-        if (serverId == Guid.Empty)
-            throw new HubException("validation_error");
-    }
-
-    private async Task<bool> CheckAppAsync(Func<CancellationToken, Task<bool>> action)
-    {
-        var token = Context.ConnectionAborted;
-        try
-        {
-            return await action(token);
-        }
-        catch (Exception exception) when (AppUserDirectory.IsUnavailable(exception, token))
-        {
-            throw new HubException("service_unavailable");
-        }
-    }
+    private static Guid ParseId(string? value) =>
+        Guid.TryParseExact(value, "D", out var id) && id != Guid.Empty
+            ? id
+            : throw new HubException("validation_error");
 }

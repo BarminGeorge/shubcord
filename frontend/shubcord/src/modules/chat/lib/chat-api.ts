@@ -125,9 +125,11 @@ export async function apiLeaveServer(serverId: string): Promise<void> {
 export async function apiSendMessage(
   serverId: string,
   channelId: string,
-  body: string
+  body: string,
+  idempotencyKey: string = crypto.randomUUID()
 ): Promise<void> {
   await request(messagesPath(serverId, channelId), {
+    headers: { 'Idempotency-Key': idempotencyKey },
     method: 'POST',
     body: JSON.stringify({ body }),
   });
