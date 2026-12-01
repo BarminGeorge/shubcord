@@ -28,6 +28,7 @@ internal sealed class MembershipChecks(
                 if (!subscriptions.Connect(userId, connectionId, cancellationToken))
                     return [];
 
+                ClearRetries(userId);
                 return await CheckAsync(userId, null, null, lifetime.ApplicationStopping);
             }, cancellationToken);
 
@@ -47,14 +48,17 @@ internal sealed class MembershipChecks(
         {
             var messages = subscriptions.Disconnect(userId, connectionId);
             if (!subscriptions.HasConnections(userId))
-            {
-                foreach (var key in retries.Keys.Where(key => key.UserId == userId))
-                    retries.TryRemove(key, out _);
-            }
+                ClearRetries(userId);
             return Task.FromResult(messages);
         }, CancellationToken.None);
 
         await sender.SendAsync(notifications, CancellationToken.None);
+    }
+
+    private void ClearRetries(Guid userId)
+    {
+        foreach (var key in retries.Keys.Where(key => key.UserId == userId))
+            retries.TryRemove(key, out _);
     }
 
     public async Task MembershipChangedAsync(Guid userId, Guid serverId, string name, object payload,
@@ -78,11 +82,20 @@ internal sealed class MembershipChecks(
         await Parallel.ForEachAsync(retries.Where(item => item.Value.Due <= now), cancellationToken, async (item, token) =>
         {
             var (userId, serverId) = item.Key;
-            var notifications = await subscriptions.WithUserLockAsync(userId, () =>
-                retries.TryGetValue(item.Key, out var current) && ReferenceEquals(current, item.Value)
-                    ? CheckAsync(userId, serverId, current, token)
-                    : Task.FromResult<Notification[]>([]), token);
-            await sender.SendAsync(notifications, token);
+            try
+            {
+                var notifications = await subscriptions.WithUserLockAsync(userId, () =>
+                    retries.TryGetValue(item.Key, out var current) && ReferenceEquals(current, item.Value)
+                        ? CheckAsync(userId, serverId, current, token)
+                        : Task.FromResult<Notification[]>([]), token);
+                await sender.SendAsync(notifications, token);
+            }
+            catch (Exception exception) when (!token.IsCancellationRequested)
+            {
+                logger.LogWarning(exception,
+                    "Realtime membership retry failed for user {UserId} and server {ServerId}.",
+                    userId, serverId);
+            }
         });
     }
 
@@ -120,9 +133,10 @@ internal sealed class MembershipChecks(
                 return [];
             }
 
-            logger.LogWarning(exception,
-                "Realtime membership check failed for user {UserId} and server {ServerId}.",
-                userId, serverId);
+            if (retry is null)
+                logger.LogWarning(exception,
+                    "Realtime membership check failed for user {UserId} and server {ServerId}.",
+                    userId, serverId);
             throw;
         }
     }

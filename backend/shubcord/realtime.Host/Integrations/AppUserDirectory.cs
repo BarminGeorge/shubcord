@@ -1,16 +1,21 @@
 using System.Net;
 using System.Text.Json;
+using realtime.Host.Health;
 
 namespace realtime.Host.Integrations;
 
-internal sealed class AppUserDirectory(HttpClient client, IConfiguration configuration)
+internal sealed class AppUserDirectory(
+    IHttpClientFactory clients,
+    IConfiguration configuration,
+    RealtimeHealth health,
+    ILogger<AppUserDirectory> logger)
 {
     public async Task<Guid?> ResolveAsync(string issuer, string subject, CancellationToken cancellationToken)
     {
         using var request = CreateRequest(HttpMethod.Post, "/internal/v1/users/resolve");
         request.Content = JsonContent.Create(new { iss = issuer, sub = subject });
 
-        using var response = await client.SendAsync(request, cancellationToken);
+        using var response = await SendAsync(request, cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
             return null;
 
@@ -25,7 +30,7 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
     public async Task<bool> IsMemberAsync(Guid userId, Guid serverId, CancellationToken cancellationToken)
     {
         using var request = CreateRequest(HttpMethod.Get, $"/internal/v1/servers/{serverId}/members/{userId}");
-        using var response = await client.SendAsync(request, cancellationToken);
+        using var response = await SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
         var result = await ReadPayloadAsync<Membership>(response.Content, cancellationToken);
         return result?.IsMember ?? throw new JsonException("Internal app API returned an invalid membership.");
@@ -34,7 +39,7 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
     public async Task<Guid[]> GetServersAsync(Guid userId, CancellationToken cancellationToken)
     {
         using var request = CreateRequest(HttpMethod.Get, $"/internal/v1/users/{userId}/servers");
-        using var response = await client.SendAsync(request, cancellationToken);
+        using var response = await SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
         var result = await ReadPayloadAsync<UserServers>(response.Content, cancellationToken);
         return result?.ServerIds ?? throw new JsonException("Internal app API returned an invalid server list.");
@@ -43,7 +48,7 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
     public async Task<bool> ChannelExistsAsync(Guid serverId, Guid channelId, CancellationToken cancellationToken)
     {
         using var request = CreateRequest(HttpMethod.Get, $"/internal/v1/servers/{serverId}/channels/{channelId}");
-        using var response = await client.SendAsync(request, cancellationToken);
+        using var response = await SendAsync(request, cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
             return false;
         response.EnsureSuccessStatusCode();
@@ -53,9 +58,11 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
 
     public async Task CheckAsync(CancellationToken cancellationToken)
     {
+        var observedFailure = health.AppAuthorizationFailure;
         using var request = CreateRequest(HttpMethod.Get, "/internal/v1/ready");
-        using var response = await client.SendAsync(request, cancellationToken);
+        using var response = await SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
+        health.ClearAppAuthorizationFailure(observedFailure);
     }
 
     public static bool IsUnavailable(Exception exception, CancellationToken cancellationToken) =>
@@ -82,12 +89,28 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
     private HttpRequestMessage CreateRequest(HttpMethod method, string path)
     {
         var key = configuration["InternalApi:Key"];
-        if (client.BaseAddress is null || string.IsNullOrWhiteSpace(key))
+        if (string.IsNullOrWhiteSpace(key))
             throw new HttpRequestException("Internal app API is unconfigured.");
 
         var request = new HttpRequestMessage(method, path);
         request.Headers.Add("X-Internal-Api-Key", key);
         return request;
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        using var client = clients.CreateClient(nameof(AppUserDirectory));
+        if (client.BaseAddress is null)
+            throw new HttpRequestException("Internal app API is unconfigured.");
+
+        var response = await client.SendAsync(request, cancellationToken);
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden &&
+            health.MarkAppAuthorizationFailure())
+        {
+            logger.LogWarning("Internal app API rejected realtime authorization (HTTP {StatusCode}). Check the internal API key and configuration.",
+                (int)response.StatusCode);
+        }
+        return response;
     }
 
     private sealed record ResolvedUser(Guid UserId);
