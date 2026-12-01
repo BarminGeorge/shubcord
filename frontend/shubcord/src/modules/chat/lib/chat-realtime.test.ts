@@ -2,7 +2,13 @@ import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetChat, useChatStore } from '../model/chat-store';
-import { apiGetJournal, apiGetMessages, apiGetServers } from './chat-api';
+import {
+  apiGetJournal,
+  apiGetMembers,
+  apiGetMessages,
+  apiGetServers,
+  apiSendMessage,
+} from './chat-api';
 import { createChatRefresh } from './chat-realtime';
 
 vi.mock('./chat-api', () => ({
@@ -24,6 +30,7 @@ vi.mock('./chat-api', () => ({
   apiGetMembers: vi.fn(async () => []),
   apiGetMessages: vi.fn(async () => []),
   apiGetJournal: vi.fn(async () => []),
+  apiSendMessage: vi.fn(async () => undefined),
 }));
 
 function connect(): ReturnType<typeof createChatRefresh> {
@@ -67,6 +74,46 @@ describe('chat realtime binding', () => {
     expect(apiGetServers).not.toHaveBeenCalled();
     expect(apiGetJournal).not.toHaveBeenCalled();
     expect(useChatStore.getState().offline).toBe(false);
+  });
+
+  it('allows sending when the journal fails and members are still loading', async () => {
+    const getMembers = vi.mocked(apiGetMembers);
+    let finishMembers = (): void => undefined;
+    getMembers.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishMembers = () => resolve([]);
+        })
+    );
+    vi.mocked(apiGetJournal).mockRejectedValueOnce(new Error('journal unavailable'));
+
+    const refresh = connect();
+    dispose = refresh.dispose;
+    try {
+      await vi.waitFor(() => expect(apiGetMembers).toHaveBeenCalled());
+      refresh.presenceChanged(true);
+      await settle();
+      expect(await useChatStore.getState().sendMessage('hello')).toBe(true);
+    } finally {
+      finishMembers();
+    }
+  });
+
+  it('reads only messages after sending', async () => {
+    const refresh = connect();
+    dispose = refresh.dispose;
+    await vi.waitFor(() => expect(useChatStore.getState().curServerId).toBe('server'));
+    refresh.presenceChanged(true);
+    await settle();
+    expect(apiGetServers).toHaveBeenCalledTimes(1);
+    vi.clearAllMocks();
+
+    expect(await useChatStore.getState().sendMessage('hello')).toBe(true);
+    await vi.waitFor(() => expect(apiGetMessages).toHaveBeenCalledTimes(1));
+    expect(apiSendMessage).toHaveBeenCalledWith('server', 'first', 'hello', undefined);
+    expect(apiGetServers).not.toHaveBeenCalled();
+    expect(apiGetMembers).not.toHaveBeenCalled();
+    expect(apiGetJournal).not.toHaveBeenCalled();
   });
 
   it('reloads the journal for edits and deletions but not for a new message', async () => {

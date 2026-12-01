@@ -59,10 +59,11 @@ describe('chat-store', () => {
     expect(apiSendMessage).not.toHaveBeenCalled();
 
     useChatStore.setState({ offline: false });
-    const before = useChatStore.getState().refreshVersion;
+    const before = useChatStore.getState().refreshRequest;
     expect(await sendMessage('Черновик', userId)).toBe(true);
     expect(apiSendMessage).toHaveBeenCalledWith(serverId, channelId, 'Черновик', userId);
-    expect(useChatStore.getState().refreshVersion).toBe(before + 1);
+    expect(useChatStore.getState().refreshRequest).toEqual(['messages']);
+    expect(useChatStore.getState().refreshRequest).not.toBe(before);
   });
 
   it('sends the loaded revision to the edit and delete endpoints', async () => {

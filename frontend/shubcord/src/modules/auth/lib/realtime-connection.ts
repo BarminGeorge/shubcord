@@ -23,6 +23,7 @@ interface RealtimeConnection {
 
 interface RealtimeEvents {
   connectionChanged: (connected: boolean) => void;
+  serviceStateChanged: () => void;
   brokerEvent: (name: string, payload: unknown) => void;
   accessRevoked: (serverId: string) => void;
   resyncRequired: (serverId: string, signal: AbortSignal) => Promise<void>;
@@ -264,6 +265,26 @@ export function startRealtimeConnection(
       }
     });
   }
+  connection.on('ServiceStateChanged', (payload: unknown) => {
+    if (
+      !active ||
+      !payload ||
+      typeof payload !== 'object' ||
+      !('isAvailable' in payload) ||
+      typeof payload.isAvailable !== 'boolean'
+    ) {
+      return;
+    }
+    presenceEpoch++;
+    typers.clear();
+    if (selectedServer) {
+      events.presenceChanged(selectedServer);
+    }
+    events.serviceStateChanged();
+    if (payload.isAvailable) {
+      refreshPresence();
+    }
+  });
   connection.on('ServerAccessRevoked', (payload: unknown) => {
     const serverId = getServerId(payload);
     if (serverId && !lifetime.signal.aborted) {
@@ -281,8 +302,11 @@ export function startRealtimeConnection(
       active.pendingResync = serverId;
       active.lastTypingAt = undefined;
       typers.clear();
+      presenceEpoch++;
+      events.presenceChanged(serverId);
+      const refreshed = resync(active);
       refreshPresence();
-      return resync(active);
+      return refreshed;
     }
   });
   connection.on('PresenceChanged', (payload: unknown) => {

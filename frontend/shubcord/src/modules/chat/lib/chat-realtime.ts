@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 import { mapServer, removeServer, useChatStore } from '../model/chat-store';
-import type { LogType, UserProfile } from '../model/types';
+import type { ChatDataset, LogType, UserProfile } from '../model/types';
 import {
   ChatApiError,
   apiGetJournal,
@@ -12,8 +12,7 @@ import {
 } from './chat-api';
 
 const store = useChatStore;
-const datasets = ['servers', 'messages', 'members', 'journal'] as const;
-type Dataset = (typeof datasets)[number];
+const datasets: ChatDataset[] = ['servers', 'messages', 'members', 'journal'];
 
 const journalLabels = new Map<string, [LogType, string]>([
   ['ServerCreated', ['srv', 'создал сервер']],
@@ -42,11 +41,12 @@ export function createChatRefresh(queryClient: QueryClient): {
   receive: (name: string, payload: unknown) => void;
   connectionChanged: (connected: boolean) => void;
   presenceChanged: (available: boolean) => void;
+  resync: () => void;
   dispose: () => void;
 } {
-  const pending = new Set<Dataset>();
-  let inflight: Dataset[] = [];
-  const healthy = new Set<Dataset>();
+  const pending = new Set<ChatDataset>();
+  const inflight = new Set<ChatDataset>();
+  const healthy = new Set<ChatDataset>();
   let reading = false;
   let disposed = false;
   let current = new AbortController();
@@ -60,7 +60,8 @@ export function createChatRefresh(queryClient: QueryClient): {
       offline:
         !connected ||
         (Boolean(selectedServer) && !presenceAvailable) ||
-        !datasets.every((key) => healthy.has(key)),
+        !healthy.has('servers') ||
+        !healthy.has('messages'),
     });
   }
 
@@ -73,7 +74,7 @@ export function createChatRefresh(queryClient: QueryClient): {
     });
   }
 
-  function schedule(...keys: Dataset[]): void {
+  function schedule(...keys: ChatDataset[]): void {
     if (disposed) {
       return;
     }
@@ -88,7 +89,7 @@ export function createChatRefresh(queryClient: QueryClient): {
     while (!disposed && pending.size) {
       const signal = current.signal;
       const keys = [...pending];
-      inflight = keys;
+      keys.forEach((key) => inflight.add(key));
       pending.clear();
       await Promise.all(
         keys.map(async (key) => {
@@ -109,18 +110,19 @@ export function createChatRefresh(queryClient: QueryClient): {
             ) {
               schedule('servers');
             }
+          } finally {
+            inflight.delete(key);
+            if (!signal.aborted && (key === 'servers' || key === 'messages')) {
+              updateAvailability();
+            }
           }
         })
       );
-      inflight = [];
-      if (!signal.aborted) {
-        updateAvailability();
-      }
     }
     reading = false;
   }
 
-  async function read(key: Dataset, signal: AbortSignal): Promise<void> {
+  async function read(key: ChatDataset, signal: AbortSignal): Promise<void> {
     const { curServerId, curChannelId, meId } = store.getState();
     const serverId = curServerId;
     const channelId = curChannelId;
@@ -132,6 +134,8 @@ export function createChatRefresh(queryClient: QueryClient): {
       if (signal.aborted) {
         return;
       }
+      healthy.add('servers');
+      inflight.delete('servers');
       store.setState((state) => {
         const identity = profile?.id ?? state.meId;
         const servers = fresh.map((server) =>
@@ -270,12 +274,14 @@ export function createChatRefresh(queryClient: QueryClient): {
     schedule(...datasets);
   }
 
-  function changeView(keys: Dataset[], serverChanged: boolean): void {
+  function changeView(keys: ChatDataset[], serverChanged: boolean): void {
     current.abort();
     current = new AbortController();
     void queryClient.cancelQueries({ queryKey: scope });
     if (serverChanged) {
       presenceAvailable = false;
+      healthy.delete('messages');
+      updateAvailability();
     }
     schedule(...inflight, ...keys);
   }
@@ -285,7 +291,7 @@ export function createChatRefresh(queryClient: QueryClient): {
     const channelChanged = state.curChannelId !== previous.curChannelId;
     const viewChanged = state.view !== previous.view;
     if (serverChanged || channelChanged || viewChanged) {
-      const keys: Dataset[] = serverChanged ? ['messages', 'members', 'journal'] : [];
+      const keys: ChatDataset[] = serverChanged ? ['messages', 'members', 'journal'] : [];
       if (channelChanged) {
         keys.push('messages');
       }
@@ -293,8 +299,9 @@ export function createChatRefresh(queryClient: QueryClient): {
         keys.push('journal');
       }
       changeView(keys, serverChanged);
-    } else if (state.refreshVersion !== previous.refreshVersion) {
-      schedule(...datasets);
+    }
+    if (state.refreshRequest !== previous.refreshRequest && state.refreshRequest.length) {
+      schedule(...state.refreshRequest);
     }
   });
 
@@ -357,6 +364,7 @@ export function createChatRefresh(queryClient: QueryClient): {
 
   return {
     receive,
+    resync: resetView,
     connectionChanged: (available): void => {
       connected = available;
       presenceAvailable = false;

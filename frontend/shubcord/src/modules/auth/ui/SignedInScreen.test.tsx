@@ -269,6 +269,33 @@ describe('chat realtime connection', () => {
     expect(useChatStore.getState().messages[key]).toMatchObject([{ id: 'new', x: 'Fresh text' }]);
   });
 
+  it('blocks sending on a service outage until presence and REST recover', async () => {
+    useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
+    renderSignedInScreen();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(useChatStore.getState().offline).toBe(false);
+
+    signalr.invoke.mockClear();
+    await act(async () => {
+      signalr.emit('ServiceStateChanged', { isAvailable: false });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(useChatStore.getState().offline).toBe(true);
+    expect(useChatStore.getState().presence?.stale).toBe(true);
+    expect(signalr.invoke).not.toHaveBeenCalled();
+
+    fetchRest.mockClear();
+    await act(async () => {
+      signalr.emit('ServiceStateChanged', { isAvailable: true });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(signalr.invoke).toHaveBeenCalledWith('GetPresence', firstServer);
+    expect(fetchRest).toHaveBeenCalledWith('/api/v1/servers', expect.anything());
+    expect(useChatStore.getState().offline).toBe(false);
+  });
+
   it('switches the tab subscription and restores the selected server after reconnect', async () => {
     useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
     renderSignedInScreen();

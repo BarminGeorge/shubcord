@@ -35,6 +35,7 @@ function SignedInScreen(): ReactElement {
           refresh = chat;
           const connection = startRealtimeConnection(session, {
             connectionChanged: chat.connectionChanged,
+            serviceStateChanged: chat.resync,
             brokerEvent: chat.receive,
             accessRevoked: (serverId) => chat.receive('ServerAccessRevoked', { serverId }),
             resyncRequired: (serverId) => {
