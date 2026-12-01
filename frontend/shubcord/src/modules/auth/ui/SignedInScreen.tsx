@@ -1,86 +1,51 @@
-import { type ReactElement, useCallback, useEffect, useRef } from 'react';
+import { type ReactElement, useEffect, useRef } from 'react';
 
-import { ChatApp, apiGetCurrentUserId, useChatStore } from '~modules/chat';
+import { ChatApp } from '~modules/chat';
 
-import { startRealtimeConnection } from '../lib/realtime-connection';
+import { type RealtimeConnection, startRealtimeConnection } from '../lib/realtime-connection';
 import { useAuthStore } from '../model/auth-store';
 
 function SignedInScreen(): ReactElement {
   const user = useAuthStore((state) => state.user);
-  const session = useAuthStore((state) => state.session);
+  const signedIn = useAuthStore((state) => state.session !== null);
+  const accessToken = useAuthStore((state) => state.session?.accessToken);
   const clearSession = useAuthStore((state) => state.clearSession);
   const disconnected = useRef(Promise.resolve());
-  const realtime = useRef<ReturnType<typeof startRealtimeConnection> | undefined>(undefined);
-  const selectedChannel = useRef({ serverId: '', channelId: '' });
+  const realtime = useRef<RealtimeConnection | null>(null);
+  const connectedToken = useRef<string | undefined>(undefined);
 
-  const handleChannelChange = useCallback((serverId: string, channelId: string): void => {
-    selectedChannel.current = { serverId, channelId };
-    realtime.current?.selectChannel(serverId, channelId);
-  }, []);
-
-  const handleTyping = useCallback((): void => {
-    realtime.current?.signalTyping();
-  }, []);
-
+  // One connection per sign-in: a refreshed token renews it without rebuilding the chat binding.
   useEffect(() => {
     let active = true;
-    const profile = new AbortController();
-    if (session) {
+    if (signedIn) {
       void disconnected.current.then(() => {
         if (active) {
-          const { revokeServer, resyncServer, setTypers } = useChatStore.getState();
-          const connection = startRealtimeConnection(session, {
-            accessRevoked: revokeServer,
-            resyncRequired: resyncServer,
-            presenceChanged: (serverId, onlineUserIds) => {
-              const { curServerId, presence } = useChatStore.getState();
-              if (serverId === curServerId) {
-                if (onlineUserIds) {
-                  useChatStore.setState({ presence: { serverId, onlineUserIds, stale: false } });
-                } else if (presence?.serverId === serverId) {
-                  useChatStore.setState({ presence: { ...presence, stale: true } });
-                }
-              }
-            },
-            clearPresence: () => useChatStore.setState({ presence: null }),
-            typersChanged: setTypers,
-          });
-          realtime.current = connection;
-          const { serverId, channelId } = selectedChannel.current;
-          connection.selectChannel(serverId, channelId);
-          void apiGetCurrentUserId(profile.signal).then(
-            (id) => {
-              if (active && id) {
-                connection.setOwnUserId(id);
-              }
-            },
-            () => undefined
-          );
+          connectedToken.current = useAuthStore.getState().session?.accessToken;
+          realtime.current = startRealtimeConnection(() => useAuthStore.getState().session);
         }
       });
     }
     return () => {
       active = false;
-      profile.abort();
       if (realtime.current) {
         disconnected.current = realtime.current.stop();
-        realtime.current = undefined;
+        realtime.current = null;
       }
     };
-  }, [session]);
+  }, [signedIn]);
+
+  useEffect(() => {
+    if (realtime.current && accessToken && accessToken !== connectedToken.current) {
+      connectedToken.current = accessToken;
+      realtime.current.renew();
+    }
+  }, [accessToken]);
 
   function handleSignOut(): void {
     clearSession();
   }
 
-  return (
-    <ChatApp
-      onChannelChange={handleChannelChange}
-      onTyping={handleTyping}
-      onSignOut={handleSignOut}
-      userName={user?.name ?? undefined}
-    />
-  );
+  return <ChatApp onSignOut={handleSignOut} userName={user?.name ?? undefined} />;
 }
 
 export { SignedInScreen };

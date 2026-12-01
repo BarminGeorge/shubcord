@@ -1,9 +1,11 @@
 using app.Application.Abstractions;
 using app.Application.Abstractions.Commands;
 using app.Application.Abstractions.Queries;
+using app.Domain.Errors;
 using app.WebAPI.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace app.WebAPI.Controllers;
@@ -23,9 +25,17 @@ public class ChatController(
 
     public record SendMessageRequest(string Body, Guid? ChannelId = null);
 
-    private async Task EnsureUserAsync(CancellationToken cancellationToken)
+    private async Task<IActionResult?> GetProfileErrorAsync(CancellationToken cancellationToken)
     {
-        await currentUserProfile.GetUserIdAsync(cancellationToken);
+        var profile = await currentUserProfile.GetUserIdAsync(cancellationToken);
+        if (profile.IsSuccess)
+            return null;
+
+        var error = profile.Errors.OfType<DomainError>().FirstOrDefault();
+        var status = error is null ? StatusCodes.Status500InternalServerError : DomainErrorStatus.For(error.Kind);
+        return status == StatusCodes.Status500InternalServerError
+            ? Problem(statusCode: status)
+            : Problem(statusCode: status, detail: error?.Message);
     }
 
     [HttpPost("servers")]
@@ -33,7 +43,8 @@ public class ChatController(
         [FromBody] CreateServerRequest request,
         CancellationToken cancellationToken)
     {
-        await EnsureUserAsync(cancellationToken);
+        if (await GetProfileErrorAsync(cancellationToken) is { } profileError)
+            return profileError;
 
         var result = await serverCommands.CreateAsync(request.Name, cancellationToken);
         if (result.IsFailed)
@@ -147,7 +158,8 @@ public class ChatController(
         [FromBody] SendMessageRequest request,
         CancellationToken cancellationToken)
     {
-        await EnsureUserAsync(cancellationToken);
+        if (await GetProfileErrorAsync(cancellationToken) is { } profileError)
+            return profileError;
 
         var channelId = request.ChannelId;
         if (!channelId.HasValue || channelId.Value == Guid.Empty)
@@ -192,7 +204,8 @@ public class ChatController(
         [FromBody] SendMessageRequest request,
         CancellationToken cancellationToken)
     {
-        await EnsureUserAsync(cancellationToken);
+        if (await GetProfileErrorAsync(cancellationToken) is { } profileError)
+            return profileError;
 
         var result = await messageCommands.SendAsync(
             serverId,

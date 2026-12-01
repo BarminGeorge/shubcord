@@ -11,7 +11,8 @@ function RightSidebar(): ReactElement | null {
   const users = useChatStore((state) => state.users);
   const typers = useChatStore((state) => state.typers);
   const offline = useChatStore((state) => state.offline);
-  const presence = useChatStore((state) => state.presence);
+  const onlineIds = useChatStore((state) => state.onlineIds);
+  const presenceStale = useChatStore((state) => state.presenceStale);
   const openJournal = useChatStore((state) => state.openJournal);
 
   const server = servers.find((s) => s.id === curServerId);
@@ -20,6 +21,7 @@ function RightSidebar(): ReactElement | null {
   }
 
   const activeTypers = !offline ? typers : [];
+  const onlineCount = onlineIds?.length;
   const serverLogs = logsMap[server.id] ?? [];
   const recentLogs = serverLogs.slice(-5).reverse();
 
@@ -30,14 +32,13 @@ function RightSidebar(): ReactElement | null {
           <b>участники</b>
           <span className="r">{server.members.length}</span>
         </div>
-        {presence?.serverId === server.id && (
-          <div className="bx-t">
-            <span>
-              онлайн: {presence.onlineUserIds.length}
-              {presence.stale ? ' (устарело)' : ''}
-            </span>
-          </div>
-        )}
+        <div className="bx-t">
+          <span>
+            {onlineCount === undefined
+              ? 'онлайн: нет данных'
+              : `онлайн: ${onlineCount}${presenceStale ? ' (устарело)' : ''}`}
+          </span>
+        </div>
         <div className="ul scroll">
           {server.members.map((id) => {
             const user = users[id];
@@ -46,6 +47,8 @@ function RightSidebar(): ReactElement | null {
             const isOwner = id === server.owner;
             const isMe = id === 'me';
             const color = getUserColor(id);
+            const status = onlineIds && (onlineIds.includes(id) ? 'онлайн' : 'офлайн');
+            const role = isOwner ? 'владелец' : isMe ? 'это вы' : null;
 
             return (
               <div key={id} className="u">
@@ -57,8 +60,9 @@ function RightSidebar(): ReactElement | null {
                     <b style={{ color: color ?? undefined }}>{name}</b>
                   )}
                   {isTyping && <small className="t">печатает…</small>}
-                  {!isTyping && isOwner && <small>владелец</small>}
-                  {!isTyping && !isOwner && isMe && <small>это вы</small>}
+                  {!isTyping && (status || role) && (
+                    <small>{[status, role].filter(Boolean).join(' · ')}</small>
+                  )}
                 </div>
               </div>
             );

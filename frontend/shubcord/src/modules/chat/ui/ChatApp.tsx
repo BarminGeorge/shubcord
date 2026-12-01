@@ -1,6 +1,6 @@
 import { type ReactElement, useEffect } from 'react';
 
-import { useChatStore } from '../model/chat-store';
+import { resetChat, useChatStore } from '../model/chat-store';
 import { AppDialogs } from './AppDialogs';
 import { ChatView } from './ChatView';
 import { EmptyView } from './EmptyView';
@@ -11,8 +11,6 @@ import { ToastContainer } from './ToastContainer';
 import './chat.css';
 
 interface ChatAppProps {
-  onChannelChange?: (serverId: string, channelId: string) => void;
-  onTyping?: () => void;
   onSignOut?: () => void;
   userName?: string;
 }
@@ -46,7 +44,7 @@ const CYR: Record<string, string> = {
   ь: 'KeyM',
 };
 
-function ChatApp({ onChannelChange, onTyping, onSignOut, userName }: ChatAppProps): ReactElement {
+function ChatApp({ onSignOut, userName }: ChatAppProps): ReactElement {
   const view = useChatStore((state) => state.view);
   const navOpen = useChatStore((state) => state.navOpen);
   const servers = useChatStore((state) => state.servers);
@@ -66,15 +64,7 @@ function ChatApp({ onChannelChange, onTyping, onSignOut, userName }: ChatAppProp
   const openChannel = useChatStore((state) => state.openChannel);
   const setUserName = useChatStore((state) => state.setUserName);
   const addToast = useChatStore((state) => state.addToast);
-  const initChat = useChatStore((state) => state.initChat);
-
-  useEffect(() => {
-    initChat().catch(() => {});
-  }, [initChat]);
-
-  useEffect(() => {
-    onChannelChange?.(curServerId, curChannelId);
-  }, [curServerId, curChannelId, onChannelChange]);
+  useEffect(() => resetChat, []);
 
   useEffect(() => {
     if (userName) {
@@ -211,7 +201,7 @@ function ChatApp({ onChannelChange, onTyping, onSignOut, userName }: ChatAppProp
 
   return (
     <div className="gl-app-wrapper">
-      <div className={`app${navOpen ? 'nav-open' : ''}`}>
+      <div className={['app', navOpen ? 'nav-open' : ''].filter(Boolean).join(' ')}>
         <div
           className="nav-scrim"
           id="navScrim"
@@ -226,7 +216,7 @@ function ChatApp({ onChannelChange, onTyping, onSignOut, userName }: ChatAppProp
         <main className="chatcol">
           {showEmpty && <EmptyView />}
           {!showEmpty && view === 'journal' && <JournalView />}
-          {!showEmpty && view === 'chat' && <ChatView onTyping={onTyping} />}
+          {!showEmpty && view === 'chat' && <ChatView />}
         </main>
 
         <aside className="col col-r">

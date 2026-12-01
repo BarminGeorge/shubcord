@@ -18,7 +18,7 @@ function OfflineBanner(): ReactElement {
       <span className="sp" id="spinOff">
         {SPINS[spinIdx]}
       </span>
-      <span>Нет связи. Новые сообщения отправятся, когда она появится.</span>
+      <span>Чат синхронизируется. Черновик можно отправить после восстановления связи.</span>
     </div>
   );
 }

@@ -3,17 +3,22 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using app.Application.Abstractions;
+using app.Application.Errors;
 using app.Domain.Servers;
 using app.Domain.UserProfiles;
 using app.Infrastructure.Configuration;
 using app.Infrastructure.Persistence;
+using FluentResults;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using Testcontainers.PostgreSql;
 
@@ -184,21 +189,57 @@ public sealed class InternalApiTests
         using var servers = await client.GetAsync(UserServersPath);
         using var membership = await client.GetAsync(MembershipPath(UserId));
         using var channel = await client.GetAsync(ChannelPath);
-        foreach (var response in new[] { resolve, servers, membership, channel })
+        using var ready = await client.GetAsync("/internal/v1/ready");
+        foreach (var response in new[] { resolve, servers, membership, channel, ready })
             await AssertProblem(response, HttpStatusCode.Unauthorized, "unauthenticated");
     }
 
     [Test]
-    public async Task PublicChatAcceptsAnAccessTokenWithoutChangingTheProfileName()
+    public async Task ReadinessSucceedsWithTheInternalKey()
+    {
+        using var client = CreateAuthenticatedClient(host!);
+        using var ready = await client.GetAsync("/internal/v1/ready");
+
+        Assert.That(ready.StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+    }
+
+    [Test]
+    public async Task PublicChatAcceptsAnAccessTokenAndSynchronizesTheProfileName()
     {
         using var client = host!.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CreateToken());
         using var servers = await client.GetAsync("/api/servers");
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CreateToken(includeName: false));
         var profile = await client.GetFromJsonAsync<JsonElement>("/api/v1/me");
 
         Assert.That(servers.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         Assert.That(profile.GetProperty("id").GetGuid(), Is.EqualTo(UserId));
-        Assert.That(profile.GetProperty("displayName").GetString(), Is.EqualTo("User"));
+        Assert.That(profile.GetProperty("displayName").GetString(), Is.EqualTo("Name in JWT"));
+    }
+
+    [Test]
+    public async Task PublicApiUsesOidcUserInfoWhenTheAccessTokenHasNoName()
+    {
+        using var oidcHost = CreateHost(authority: Issuer);
+        using var userInfoBackchannel = new HttpClient(new UserInfoHandler());
+        using var userInfoHost = oidcHost.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
+            {
+                options.Configuration = new OpenIdConnectConfiguration
+                {
+                    Issuer = "https://metadata-issuer.example",
+                    UserInfoEndpoint = $"{Issuer}/oidc/v1/userinfo"
+                };
+                options.Backchannel = userInfoBackchannel;
+            })));
+        using var client = userInfoHost.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CreateToken(includeName: false));
+
+        var profile = await client.GetFromJsonAsync<JsonElement>("/api/v1/me");
+
+        Assert.That(profile.GetProperty("id").GetGuid(), Is.EqualTo(UserId));
+        Assert.That(profile.GetProperty("displayName").GetString(), Is.EqualTo("Name in userinfo"));
     }
 
     [TestCase("/api/servers")]
@@ -210,11 +251,31 @@ public sealed class InternalApiTests
         using var local = await client.GetAsync(path);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CreateToken(includeJti: false));
         using var missingJti = await client.GetAsync(path);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CreateToken(includeSubject: false));
+        using var missingSubject = await client.GetAsync(path);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "invalid-token");
         using var invalid = await client.GetAsync(path);
 
-        Assert.That(new[] { local, missingJti, invalid }.Select(response => response.StatusCode),
+        Assert.That(new[] { local, missingJti, missingSubject, invalid }.Select(response => response.StatusCode),
             Is.All.EqualTo(HttpStatusCode.Unauthorized));
+    }
+
+    [TestCase("/api/servers")]
+    [TestCase("/api/servers/{serverId}/messages")]
+    [TestCase("/api/servers/{serverId}/channels/{channelId}/messages")]
+    public async Task PublicChatWritesReturnServerErrorWhenProfileResolutionFails(string path)
+    {
+        using var failingHost = host!.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<ICurrentUserProfile>();
+            services.AddScoped<ICurrentUserProfile, UnavailableUserProfile>();
+        }));
+        using var client = failingHost.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CreateToken());
+        var route = path.Replace("{serverId}", ServerId.ToString()).Replace("{channelId}", ChannelId.ToString());
+        using var response = await client.PostAsJsonAsync(route, new { name = "New server", body = "Message" });
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.InternalServerError));
     }
 
     [Test]
@@ -310,11 +371,15 @@ public sealed class InternalApiTests
         Assert.That(body.GetProperty("code").GetString(), Is.EqualTo(code));
     }
 
-    private static string CreateToken(bool includeJti = true)
+    private static string CreateToken(bool includeJti = true, bool includeSubject = true, bool includeName = true)
     {
-        var claims = new Dictionary<string, object> { ["sub"] = Subject, ["name"] = "Name in JWT" };
+        var claims = new Dictionary<string, object>();
         if (includeJti)
             claims.Add("jti", Guid.NewGuid().ToString());
+        if (includeSubject)
+            claims.Add("sub", Subject);
+        if (includeName)
+            claims.Add("name", "Name in JWT");
 
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
@@ -324,6 +389,26 @@ public sealed class InternalApiTests
             Expires = DateTime.UtcNow.AddMinutes(5),
             SigningCredentials = new SigningCredentials(SigningKey, SecurityAlgorithms.HmacSha256)
         });
+    }
+
+    private sealed class UnavailableUserProfile : ICurrentUserProfile
+    {
+        public Task<Result<Guid>> GetUserIdAsync(CancellationToken ct) =>
+            Task.FromResult(Result.Fail<Guid>(ApplicationErrors.PersistenceConflict));
+    }
+
+    private sealed class UserInfoHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.That(request.RequestUri, Is.EqualTo(new Uri($"{Issuer}/oidc/v1/userinfo")));
+            Assert.That(request.Headers.Authorization?.Scheme, Is.EqualTo("Bearer"));
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new { name = "Name in userinfo" })
+            });
+        }
     }
 
     private sealed class TestHost(string key, string connectionString, string environment, string? authority = null) :
@@ -344,7 +429,8 @@ public sealed class InternalApiTests
                 services.RemoveAll<IHostedService>();
                 services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
                 {
-                    options.TokenValidationParameters.ValidIssuer = Issuer;
+                    if (authority is null)
+                        options.TokenValidationParameters.ValidIssuer = Issuer;
                     options.TokenValidationParameters.ValidAudience = Audience;
                     options.TokenValidationParameters.IssuerSigningKey = SigningKey;
                 });

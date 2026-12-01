@@ -42,34 +42,34 @@ function AppDialogs(): ReactElement | null {
     if (dialog?.type === 'createServer') {
       void submitCreateServer(inputVal);
     } else if (dialog?.type === 'join') {
-      submitJoinServer(inputVal);
+      void submitJoinServer(inputVal);
     } else if (dialog?.type === 'createChannel') {
-      submitCreateChannel(inputVal);
+      void submitCreateChannel(inputVal);
     }
   }
 
   function handleCopyInvite(): void {
-    if (targetServer) {
+    if (dialog?.val) {
       if (typeof navigator !== 'undefined' && navigator.clipboard) {
-        navigator.clipboard.writeText(targetServer.code).catch(() => {});
+        navigator.clipboard.writeText(dialog.val).catch(() => {});
       }
       closeDialog();
       addToast({
         ic: '✓',
         cls: 'ok',
-        text: `Код ${targetServer.code} скопирован.`,
+        text: `Код ${dialog.val} скопирован.`,
       });
     }
   }
 
   function handleDeleteMsg(): void {
     if (dialog?.mid) {
-      deleteMessage(dialog.mid);
+      void deleteMessage(dialog.mid);
     }
   }
 
   function handleDoLeave(): void {
-    submitLeaveServer(dialog?.sid);
+    void submitLeaveServer(dialog?.sid);
   }
 
   const isDanger = dialog.type === 'deleteMsg' || dialog.type === 'leave';
@@ -100,7 +100,7 @@ function AppDialogs(): ReactElement | null {
       }}
     >
       <div
-        className={`dlg${isDanger ? 'dn' : ''}`}
+        className={['dlg', isDanger ? 'dn' : ''].filter(Boolean).join(' ')}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -114,7 +114,7 @@ function AppDialogs(): ReactElement | null {
         {dialog.type === 'createServer' && (
           <>
             <form onSubmit={handleSubmit} noValidate>
-              <div className={`fld${dialog.err ? 'is-err' : ''}`}>
+              <div className={['fld', dialog.err ? 'is-err' : ''].filter(Boolean).join(' ')}>
                 <label htmlFor="server-name-input">название</label>
                 <div className="in">
                   <span className="pm">{dialog.err ? '!' : '›'}</span>
@@ -152,14 +152,14 @@ function AppDialogs(): ReactElement | null {
 
         {dialog.type === 'join' && (
           <form onSubmit={handleSubmit} noValidate>
-            <div className={`fld${dialog.err ? 'is-err' : ''}`}>
+            <div className={['fld', dialog.err ? 'is-err' : ''].filter(Boolean).join(' ')}>
               <label htmlFor="join-code-input">код приглашения</label>
               <div className="in">
                 <span className="pm">{dialog.err ? '!' : '›'}</span>
                 <input
                   id="join-code-input"
                   value={inputVal}
-                  onChange={(e): void => setInputVal(e.target.value.toUpperCase())}
+                  onChange={(e): void => setInputVal(e.target.value)}
                   placeholder="K7-QX-42"
                   autoComplete="off"
                   spellCheck={false}
@@ -169,7 +169,7 @@ function AppDialogs(): ReactElement | null {
               {dialog.err ? (
                 <span className="fld-err">{dialog.err}</span>
               ) : (
-                <span className="fld-hint">Код из 8 символов, например K7-QX-42.</span>
+                <span className="fld-hint">Введите код из 10 символов.</span>
               )}
             </div>
             <div className="dlg-acts">
@@ -187,7 +187,7 @@ function AppDialogs(): ReactElement | null {
           <>
             <p>Отправьте код тем, кого хотите позвать в «{targetServer.name}».</p>
             <div className="code grad" aria-label="Код приглашения">
-              {targetServer.code}
+              {dialog.err ?? (dialog.val || 'Создаём приглашение…')}
             </div>
             <p className="dim" style={{ fontSize: '12px', textAlign: 'center' }}>
               код действует 7 дней · создание записано в журнал
@@ -196,7 +196,13 @@ function AppDialogs(): ReactElement | null {
               <button type="button" className="k" data-mn="з" onClick={(): void => closeDialog()}>
                 Закрыть
               </button>
-              <button type="button" className="k k-hot" data-mn="к" onClick={handleCopyInvite}>
+              <button
+                type="button"
+                className="k k-hot"
+                data-mn="к"
+                disabled={!dialog.val}
+                onClick={handleCopyInvite}
+              >
                 Копировать
               </button>
             </div>
@@ -205,7 +211,7 @@ function AppDialogs(): ReactElement | null {
 
         {dialog.type === 'createChannel' && targetServer && (
           <form onSubmit={handleSubmit} noValidate>
-            <div className={`fld${dialog.err ? 'is-err' : ''}`}>
+            <div className={['fld', dialog.err ? 'is-err' : ''].filter(Boolean).join(' ')}>
               <label htmlFor="channel-name-input">название в «{targetServer.name}»</label>
               <div className="in">
                 <span className="pm">#</span>

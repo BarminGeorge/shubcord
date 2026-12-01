@@ -19,10 +19,16 @@ idp_python() {
 idp_github_creds() {
     local suffix
     suffix="$(printf '%s' "${1:?usage: idp_github_creds <stage|prod>}" | tr '[:lower:]' '[:upper:]')"
-    IDP_GH_ID_VAR="GITHUB_IDP_CLIENT_ID_$suffix"
-    IDP_GH_SECRET_VAR="GITHUB_IDP_CLIENT_SECRET_$suffix"
+    IDP_GH_ID_VAR="IDP_GITHUB_CLIENT_ID_$suffix"
+    IDP_GH_SECRET_VAR="IDP_GITHUB_CLIENT_SECRET_$suffix"
     IDP_GH_CLIENT_ID="$(printenv "$IDP_GH_ID_VAR" 2>/dev/null | tr -d '\r' || true)"
     IDP_GH_CLIENT_SECRET="$(printenv "$IDP_GH_SECRET_VAR" 2>/dev/null | tr -d '\r' || true)"
+    if [ -z "$IDP_GH_CLIENT_ID" ] && [ -z "$IDP_GH_CLIENT_SECRET" ]; then
+        IDP_GH_ID_VAR="GITHUB_IDP_CLIENT_ID_$suffix"
+        IDP_GH_SECRET_VAR="GITHUB_IDP_CLIENT_SECRET_$suffix"
+        IDP_GH_CLIENT_ID="$(printenv "$IDP_GH_ID_VAR" 2>/dev/null | tr -d '\r' || true)"
+        IDP_GH_CLIENT_SECRET="$(printenv "$IDP_GH_SECRET_VAR" 2>/dev/null | tr -d '\r' || true)"
+    fi
 }
 
 idp_init() {
@@ -31,6 +37,8 @@ idp_init() {
         IDP_PORT=8000
         IDP_AUTHORITY="http://auth.$IDP_DOMAIN:$IDP_PORT"
         IDP_WEB="http://$IDP_DOMAIN:$IDP_PORT"
+        IDP_AUTH_HOST="auth.$IDP_DOMAIN:$IDP_PORT"
+        IDP_SCHEME=http
         IDP_BASE=http://zitadel:8000
         IDP_PAT="$(cat "$IDP_COMPOSE_PAT_FILE")"
         return
@@ -46,6 +54,14 @@ idp_init() {
     : "${IDP_PORT:?idpPort not found in deploy/charts/app/values.yaml}"
     IDP_AUTHORITY="http://auth.$IDP_DOMAIN:$IDP_PORT"
     IDP_WEB="http://$IDP_DOMAIN:$IDP_PORT"
+    IDP_AUTH_HOST="auth.$IDP_DOMAIN:$IDP_PORT"
+    IDP_SCHEME=http
+    if [ "$IDP_ENV" = stage ] && [ -n "${STAGE_DOMAIN:-}" ]; then
+        IDP_AUTH_HOST="auth.$STAGE_DOMAIN"
+        IDP_SCHEME=https
+        IDP_AUTHORITY="https://$IDP_AUTH_HOST"
+        IDP_WEB="https://$STAGE_DOMAIN"
+    fi
     IDP_BASE="http://localhost:${IDP_LOCAL_PORT:-18080}"
 
     kubectl -n "$IDP_NS" port-forward svc/idp-zitadel "${IDP_LOCAL_PORT:-18080}":8080 >/dev/null 2>&1 &
@@ -57,8 +73,8 @@ idp_init() {
     local code
     for _ in $(seq 1 30); do
         code="$(curl -sS -o /dev/null -m 3 -w '%{http_code}' \
-            -H "host: auth.$IDP_DOMAIN:$IDP_PORT" \
-            -H "x-zitadel-public-host: auth.$IDP_DOMAIN:$IDP_PORT" \
+            -H "host: $IDP_AUTH_HOST" \
+            -H "x-zitadel-public-host: $IDP_AUTH_HOST" -H "x-forwarded-proto: $IDP_SCHEME" \
             -H "authorization: Bearer $IDP_PAT" \
             "$IDP_BASE/management/v1/orgs/me" 2>/dev/null || true)"
         [ "$code" = 200 ] && return 0
@@ -73,8 +89,8 @@ idp_api() {
     local fail=(-f)
     [ "${IDP_FAIL_WITH_BODY:-0}" = 1 ] && fail=(--fail-with-body)
     local args=(-sS "${fail[@]}" -m 15 -X "$method"
-        -H "host: auth.$IDP_DOMAIN:$IDP_PORT"
-        -H "x-zitadel-public-host: auth.$IDP_DOMAIN:$IDP_PORT"
+        -H "host: $IDP_AUTH_HOST"
+        -H "x-zitadel-public-host: $IDP_AUTH_HOST" -H "x-forwarded-proto: $IDP_SCHEME"
         -H "authorization: Bearer $IDP_PAT"
         -H "content-type: application/json")
     [ -n "$body" ] && args+=(-d "$body")

@@ -6,11 +6,7 @@ import { MessageFeed } from './MessageFeed';
 import { OfflineBanner } from './OfflineBanner';
 import { TypingIndicator } from './TypingIndicator';
 
-interface ChatViewProps {
-  onTyping?: () => void;
-}
-
-function ChatView({ onTyping }: ChatViewProps): ReactElement {
+function ChatView(): ReactElement {
   const curServerId = useChatStore((state) => state.curServerId);
   const curChannelId = useChatStore((state) => state.curChannelId);
   const servers = useChatStore((state) => state.servers);
@@ -52,7 +48,7 @@ function ChatView({ onTyping }: ChatViewProps): ReactElement {
         <TypingIndicator />
       </section>
 
-      <MessageComposer channelName={channelName} onTyping={onTyping} />
+      {channel && <MessageComposer key={key} channelName={channelName} />}
     </>
   );
 }

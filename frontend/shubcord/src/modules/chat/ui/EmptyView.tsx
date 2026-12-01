@@ -46,7 +46,7 @@ function EmptyView(): ReactElement {
             onClick={(): void => openDialog('join')}
           >
             <b>Войти по коду</b>
-            <span>Код выглядит так: K7-QX-42. Его можно найти в журнале сервера.</span>
+            <span>Введите код, который прислал владелец сервера.</span>
           </button>
         </div>
       </div>

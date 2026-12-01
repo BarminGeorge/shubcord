@@ -50,7 +50,7 @@ function JournalView(): ReactElement {
           const whoColor = getUserColor(e.who);
 
           return (
-            <div key={e.id} className={`jl-row${isNew ? 'is-new' : ''}`}>
+            <div key={e.id} className={['jl-row', isNew ? 'is-new' : ''].filter(Boolean).join(' ')}>
               <span className="t">{e.t}</span>
               <span className={`ty ty-${e.ty}`}>{LOG_TYPE_LABELS[e.ty] ?? e.ty}</span>
               <span className="who" style={{ color: whoColor ?? undefined }}>

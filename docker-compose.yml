@@ -188,6 +188,7 @@ services:
       OTEL_SERVICE_NAME: app
       OTEL_EXPORTER_OTLP_ENDPOINT: http://victoria-traces:10428/insert/opentelemetry
       OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      InternalApi__Key: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in deploy/.env}
     entrypoint: ["sh", "-ec", "set -a; . /idp-config/auth.env; exec dotnet app.Host.dll"]
     volumes:
       - idp_config:/idp-config:ro
@@ -240,6 +241,25 @@ services:
       timeout: 3s
       retries: 24
 
+  realtime:
+    build:
+      context: backend/shubcord
+      dockerfile: realtime.Host/Dockerfile
+    environment:
+      ASPNETCORE_HTTP_PORTS: 80
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Username: guest
+      RabbitMq__Password: guest
+      InternalApi__AppUrl: http://app
+      InternalApi__Key: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in deploy/.env}
+      Auth__Authority: http://auth.stage.shubcord.localhost:8000
+      Auth__RequireHttpsMetadata: "false"
+    entrypoint: ["sh", "-ec", "set -a; . /idp-config/auth.env; exec dotnet realtime.Host.dll"]
+    volumes:
+      - idp_config:/idp-config:ro
+    depends_on:
+      - app
+
   web:
     build:
       context: .
@@ -251,6 +271,7 @@ services:
       - idp_config:/usr/share/nginx/html/runtime:ro
     depends_on:
       - app
+      - realtime
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/health"]
       interval: 5s

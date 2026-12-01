@@ -17,11 +17,17 @@ repositories:
     url: https://grafana-community.github.io/helm-charts
   - name: zitadel
     url: https://charts.zitadel.com
+  - name: jetstack
+    url: https://charts.jetstack.io
 
 helmDefaults:
   wait: true
   timeout: 300
 
+{{- $stageDomain := "" }}
+{{- if eq .Environment.Name "stage" }}
+{{- $stageDomain = env "STAGE_DOMAIN" }}
+{{- end }}
 releases:
   - name: traefik
     namespace: traefik
@@ -34,6 +40,58 @@ releases:
       tier: cluster
     values:
       - cluster/traefik-values.yaml
+      {{- if $stageDomain }}
+      - ports:
+          web:
+            exposedPort: 80
+            expose:
+              default: true
+        gateway:
+          listeners:
+            web:
+              port: 8443
+              protocol: HTTPS
+              mode: Terminate
+              certificateRefs:
+                - name: shubcord-stage-tls
+            acme:
+              port: 8000
+              protocol: HTTP
+              namespacePolicy:
+                from: All
+      {{- end }}
+
+  {{- if $stageDomain }}
+
+  - name: cert-manager
+    namespace: cert-manager
+    chart: jetstack/cert-manager
+    version: v1.21.3
+    createNamespace: true
+    labels:
+      tier: cluster
+    needs:
+      - traefik/traefik
+    values:
+      - crds:
+          enabled: true
+        config:
+          gatewayAPI:
+            enabled: true
+
+  - name: tls
+    namespace: traefik
+    chart: ./charts/tls
+    wait: false
+    labels:
+      tier: cluster
+    needs:
+      - cert-manager/cert-manager
+      - traefik/traefik
+    values:
+      - domain: {{ $stageDomain | quote }}
+
+  {{- end }}
 
   - name: victoria-logs
     namespace: logging
@@ -102,6 +160,9 @@ releases:
       tier: app
     values:
       - values/{{ .Environment.Name }}.yaml
+      {{- if $stageDomain }}
+      - publicHttps: true
+      {{- end }}
 
   - name: idp
     namespace: shubcord-{{ .Environment.Name }}
@@ -114,6 +175,19 @@ releases:
     values:
       - zitadel/values.yaml
       - values/{{ .Environment.Name }}.yaml
+      {{- if $stageDomain }}
+      - zitadel:
+          configmapConfig:
+            ExternalDomain: {{ printf "auth.%s" $stageDomain | quote }}
+            ExternalSecure: true
+            ExternalPort: 443
+        login:
+          customConfigmapConfig: |
+            ZITADEL_LOGINCLIENT_KEYFILE="/login-service-key/tls.key"
+            AUDIENCE="https://$ZITADEL_EXTERNALDOMAIN"
+            ZITADEL_API_URL="http://idp-zitadel:8080"
+            CUSTOM_REQUEST_HEADERS="Host:$ZITADEL_EXTERNALDOMAIN,X-Zitadel-Public-Host:$ZITADEL_EXTERNALDOMAIN,X-Forwarded-Proto:https"
+      {{- end }}
 
   - name: app
     namespace: shubcord-{{ .Environment.Name }}
@@ -125,13 +199,23 @@ releases:
       - shubcord-{{ .Environment.Name }}/idp
     values:
       - values/{{ .Environment.Name }}.yaml
+      {{- if $stageDomain }}
+      - domain: {{ $stageDomain | quote }}
+        publicHttps: true
+      {{- end }}
+      {{- if env "IMAGE_TAG" }}
+      - placeholders: false
+      {{- end }}
     setString:
       - name: image.tag
         value: {{ env "IMAGE_TAG" | quote }}
-      {{- range $service := list "app" "worker" "web" }}
-      {{- with env (printf "LOCAL_%s_IMAGE" (upper $service)) }}
+      {{- range $service := list "app" "worker" "realtime" "web" }}
+      {{- if $image := env (printf "DEPLOY_%s_IMAGE" (upper $service)) }}
       - name: services.{{ $service }}.image
-        value: {{ . | quote }}
+        value: {{ $image | quote }}
+      {{- else if $image := env (printf "LOCAL_%s_IMAGE" (upper $service)) }}
+      - name: services.{{ $service }}.image
+        value: {{ $image | quote }}
       - name: services.{{ $service }}.imagePullPolicy
         value: Never
       {{- end }}
