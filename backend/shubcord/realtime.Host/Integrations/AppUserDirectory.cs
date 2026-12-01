@@ -15,7 +15,16 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
             return null;
 
         response.EnsureSuccessStatusCode();
-        var result = await response.Content.ReadFromJsonAsync<ResolvedUser>(cancellationToken);
+        ResolvedUser? result;
+        try
+        {
+            result = await response.Content.ReadFromJsonAsync<ResolvedUser>(cancellationToken);
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new JsonException("Internal app API returned an unreadable user response.", exception);
+        }
+
         if (result is null || result.UserId == Guid.Empty)
             throw new JsonException("Internal app API returned an invalid user ID.");
 
