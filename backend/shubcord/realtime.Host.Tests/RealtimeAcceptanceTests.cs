@@ -310,14 +310,9 @@ public sealed class RealtimeAcceptanceTests
         await Subscribe(observerSocket, token);
         var subscriptions = factory.Services.GetRequiredService<ServerSubscriptions>();
 
-        try
-        {
-            using var failed = await SubscriptionTests.Connect(factory, author, token);
-            await SubscriptionTests.ReceiveFrame(failed, token);
-        }
-        catch (Exception exception) when (exception is WebSocketException or AssertionException)
-        {
-        }
+        using var failed = await SubscriptionTests.StartHandshake(factory, author, token);
+        var close = await Read(failed, frame => frame.TryGetProperty("type", out var type) && type.GetInt32() == 7, token);
+        Assert.That(close.GetProperty("error").GetString(), Is.Not.Empty);
 
         while (subscriptions.ConnectionCount != 1)
             await Task.Delay(20, token);
