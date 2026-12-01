@@ -15,8 +15,8 @@ public sealed class CurrentUserProfile(ICurrentUser currentUser, IUserProfileCom
             return Result.Ok(userId.Value);
 
         if (!currentUser.IsAuthenticated ||
-            string.IsNullOrEmpty(currentUser.Issuer) ||
-            string.IsNullOrEmpty(currentUser.Subject))
+            string.IsNullOrWhiteSpace(currentUser.Issuer) ||
+            string.IsNullOrWhiteSpace(currentUser.Subject))
             return Result.Fail<Guid>(ApplicationErrors.AuthenticationRequired);
 
         var profile = await commands.GetOrCreateAsync(
