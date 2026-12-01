@@ -1,8 +1,9 @@
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace worker.Infrastructure.Persistence;
 
-internal sealed class ReadModelMigrator(NpgsqlDataSource dataSource)
+internal sealed class ReadModelMigrator(NpgsqlDataSource dataSource, ILogger<ReadModelMigrator> logger)
 {
     private const string ResourcePrefix = "worker.Infrastructure.Persistence.Migrations.";
 
@@ -24,6 +25,7 @@ internal sealed class ReadModelMigrator(NpgsqlDataSource dataSource)
             .Where(name => name.StartsWith(ResourcePrefix, StringComparison.Ordinal) && name.EndsWith(".sql", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal);
 
+        var appliedCount = 0;
         foreach (var resourceName in migrations)
         {
             var id = resourceName[ResourcePrefix.Length..^".sql".Length];
@@ -34,6 +36,7 @@ internal sealed class ReadModelMigrator(NpgsqlDataSource dataSource)
             if (await applied.ExecuteScalarAsync(ct) is true)
                 continue;
 
+            logger.LogInformation("Applying read model migration {MigrationId}.", id);
             await using var resource = assembly.GetManifestResourceStream(resourceName)!;
             using var reader = new StreamReader(resource);
             await using var migration = new NpgsqlCommand(await reader.ReadToEndAsync(ct), connection, transaction);
@@ -44,8 +47,11 @@ internal sealed class ReadModelMigrator(NpgsqlDataSource dataSource)
                 """, connection, transaction);
             record.Parameters.AddWithValue("id", id);
             await record.ExecuteNonQueryAsync(ct);
+            appliedCount++;
         }
 
         await transaction.CommitAsync(ct);
+        if (appliedCount > 0)
+            logger.LogInformation("Applied {MigrationCount} read model migrations.", appliedCount);
     }
 }

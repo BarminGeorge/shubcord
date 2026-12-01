@@ -1,4 +1,6 @@
+using app.WebAPI.Services;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 
 namespace app.WebAPI.Configuration;
 
@@ -6,6 +8,14 @@ public static class WebApplicationExtensions
 {
     public static void UseWeb(this WebApplication app)
     {
+        app.UseWhen(InternalApiProblems.IsInternalRequest, internalApi =>
+        {
+            internalApi.UseExceptionHandler(error => error.Run(
+                context => InternalApiProblems.WriteAsync(context, StatusCodes.Status500InternalServerError)));
+            internalApi.UseStatusCodePages(status =>
+                InternalApiProblems.WriteAsync(status.HttpContext, status.HttpContext.Response.StatusCode));
+        });
+
         app.UseCors("AllowAll");
         app.UseAuthentication();
         app.UseAuthorization();

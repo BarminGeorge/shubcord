@@ -11,11 +11,13 @@ import { useChatStore } from '../model/chat-store';
 
 interface MessageComposerProps {
   channelName: string;
+  onTyping?: () => void;
 }
 
-function MessageComposer({ channelName }: MessageComposerProps): ReactElement {
+function MessageComposer({ channelName, onTyping }: MessageComposerProps): ReactElement {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const attempt = useRef<{ body: string; key: string } | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const sendMessage = useChatStore((state) => state.sendMessage);
@@ -24,7 +26,6 @@ function MessageComposer({ channelName }: MessageComposerProps): ReactElement {
   const curChannelId = useChatStore((state) => state.curChannelId);
   const messages = useChatStore((state) => state.messages);
   const offline = useChatStore((state) => state.offline);
-  const signalTyping = useChatStore((state) => state.signalTyping);
 
   function adjustHeight(): void {
     const el = textareaRef.current;
@@ -38,9 +39,15 @@ function MessageComposer({ channelName }: MessageComposerProps): ReactElement {
     if (offline || sending || !text.trim()) {
       return;
     }
+    const body = text.trimEnd();
+    if (attempt.current?.body !== body) {
+      attempt.current = { body, key: crypto.randomUUID() };
+    }
+
     setSending(true);
     try {
-      if (await sendMessage(text)) {
+      if (await sendMessage(body, attempt.current.key)) {
+        attempt.current = null;
         setText((current) => (current === text ? '' : current));
       }
     } finally {
@@ -70,7 +77,7 @@ function MessageComposer({ channelName }: MessageComposerProps): ReactElement {
   function handleChange(e: ChangeEvent<HTMLTextAreaElement>): void {
     setText(e.target.value);
     if (e.target.value.trim()) {
-      signalTyping();
+      onTyping?.();
     }
     adjustHeight();
   }

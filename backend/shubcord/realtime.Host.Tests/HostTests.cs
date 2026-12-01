@@ -73,9 +73,9 @@ public sealed class HostTests
         await using var factory = new RealtimeWebApplicationFactory();
         using var client = factory.CreateClient();
 
-        using var response = await client.GetAsync("/health?access_token=not-a-real-ticket");
+        using var response = await client.GetAsync("/hub?access_token=not-a-real-ticket");
 
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         await factory.FirstActivity;
         Assert.That(factory.Activities, Is.Not.Empty);
         foreach (var activity in factory.Activities)

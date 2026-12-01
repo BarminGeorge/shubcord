@@ -5,7 +5,7 @@ WORKDIR /app
 RUN corepack enable
 
 # Copy dependency manifests
-COPY frontend/shubcord/package.json frontend/shubcord/pnpm-lock.yaml ./
+COPY frontend/shubcord/package.json frontend/shubcord/pnpm-lock.yaml frontend/shubcord/pnpm-workspace.yaml ./
 
 # Install dependencies
 RUN pnpm install --frozen-lockfile

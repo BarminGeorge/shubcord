@@ -1,12 +1,17 @@
 using app.Application.Contracts.Events;
 using MassTransit;
+using Microsoft.Extensions.Logging;
 using realtime.Host.Application;
 using realtime.Host.State;
 using realtime.Host.Transport;
 
 namespace realtime.Host.Integrations;
 
-internal sealed class RealtimeEventConsumer(MembershipChecks checks, ServerSubscriptions subscriptions, RealtimeSender sender)
+internal sealed class RealtimeEventConsumer(
+    MembershipChecks checks,
+    ServerSubscriptions subscriptions,
+    RealtimeSender sender,
+    ILogger<RealtimeEventConsumer> logger)
     : IConsumer<ChannelCreated>, IConsumer<MemberJoined>, IConsumer<MemberLeft>, IConsumer<MessageCreated>,
         IConsumer<MessageEdited>, IConsumer<MessageDeleted>
 {
@@ -21,6 +26,7 @@ internal sealed class RealtimeEventConsumer(MembershipChecks checks, ServerSubsc
                 message.EventVersion,
                 message.OccurredAt,
                 message.ActorId,
+                message.ActorDisplayName,
                 message.ChannelId,
                 message.ServerId,
                 message.Name,
@@ -33,6 +39,9 @@ internal sealed class RealtimeEventConsumer(MembershipChecks checks, ServerSubsc
     {
         var message = context.Message;
         Validate(message, message.ServerId, message.JoinedAt != default);
+        logger.LogInformation(
+            "Applying realtime membership change {EventType} {EventId} for user {UserId} on server {ServerId}.",
+            nameof(MemberJoined), message.EventId, message.ActorId, message.ServerId);
         return checks.MembershipChangedAsync(message.ActorId, message.ServerId, nameof(MemberJoined),
             new
             {
@@ -40,6 +49,7 @@ internal sealed class RealtimeEventConsumer(MembershipChecks checks, ServerSubsc
                 message.EventVersion,
                 message.OccurredAt,
                 message.ActorId,
+                message.ActorDisplayName,
                 message.ServerId,
                 userId = message.ActorId,
                 message.InviteCode,
@@ -51,6 +61,9 @@ internal sealed class RealtimeEventConsumer(MembershipChecks checks, ServerSubsc
     {
         var message = context.Message;
         Validate(message, message.ServerId, true);
+        logger.LogInformation(
+            "Applying realtime membership change {EventType} {EventId} for user {UserId} on server {ServerId}.",
+            nameof(MemberLeft), message.EventId, message.ActorId, message.ServerId);
         return checks.MembershipChangedAsync(message.ActorId, message.ServerId, nameof(MemberLeft),
             new
             {
@@ -58,6 +71,7 @@ internal sealed class RealtimeEventConsumer(MembershipChecks checks, ServerSubsc
                 message.EventVersion,
                 message.OccurredAt,
                 message.ActorId,
+                message.ActorDisplayName,
                 message.ServerId,
                 userId = message.ActorId
             }, context.CancellationToken);
@@ -68,7 +82,7 @@ internal sealed class RealtimeEventConsumer(MembershipChecks checks, ServerSubsc
         var message = context.Message;
         return Deliver(context, message.ServerId,
             ValidMessage(message.MessageId, message.ChannelId, message.AuthorId, message.CreatedAt, message.Revision) &&
-            !string.IsNullOrWhiteSpace(message.Body), messageCreatedAt: message.OccurredAt);
+            !string.IsNullOrWhiteSpace(message.Body), occurredAt: message.OccurredAt);
     }
 
     public Task Consume(ConsumeContext<MessageEdited> context)
@@ -83,6 +97,7 @@ internal sealed class RealtimeEventConsumer(MembershipChecks checks, ServerSubsc
                 message.EventVersion,
                 message.OccurredAt,
                 message.ActorId,
+                message.ActorDisplayName,
                 message.ServerId,
                 message.ChannelId,
                 message.MessageId,
@@ -91,7 +106,9 @@ internal sealed class RealtimeEventConsumer(MembershipChecks checks, ServerSubsc
                 message.CreatedAt,
                 message.EditedAt,
                 deletedAt = (DateTimeOffset?)null,
-                message.Revision
+                message.Revision,
+                message.AuthorDisplayName,
+                message.ChannelName
             });
     }
 
@@ -107,6 +124,7 @@ internal sealed class RealtimeEventConsumer(MembershipChecks checks, ServerSubsc
                 message.EventVersion,
                 message.OccurredAt,
                 message.ActorId,
+                message.ActorDisplayName,
                 message.ServerId,
                 message.ChannelId,
                 message.MessageId,
@@ -115,16 +133,22 @@ internal sealed class RealtimeEventConsumer(MembershipChecks checks, ServerSubsc
                 message.CreatedAt,
                 message.EditedAt,
                 message.DeletedAt,
-                message.Revision
+                message.Revision,
+                message.AuthorDisplayName,
+                message.ChannelName
             });
     }
 
     private Task Deliver<T>(ConsumeContext<T> context, Guid serverId, bool valid, object? payload = null,
-        DateTimeOffset? messageCreatedAt = null) where T : IntegrationEvent
+        DateTimeOffset? occurredAt = null) where T : IntegrationEvent
     {
         Validate(context.Message, serverId, valid);
-        return sender.SendAsync(new Notification(typeof(T).Name, payload ?? context.Message,
-            subscriptions.GetRecipients(serverId)), context.CancellationToken, messageCreatedAt);
+        var recipients = subscriptions.GetRecipients(serverId);
+        logger.LogInformation(
+            "Delivering realtime {EventType} {EventId} to {RecipientCount} connections.",
+            typeof(T).Name, context.Message.EventId, recipients.Length);
+        return sender.SendAsync(new Notification(typeof(T).Name, payload ?? context.Message, recipients),
+            context.CancellationToken, occurredAt);
     }
 
     private static bool ValidMessage(Guid messageId, Guid channelId, Guid authorId, DateTimeOffset createdAt, int revision) =>

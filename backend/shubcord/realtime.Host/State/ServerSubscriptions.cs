@@ -8,6 +8,7 @@ internal sealed class ServerSubscriptions
     private readonly Dictionary<Guid, HashSet<Guid>> memberships = new();
     private readonly HashSet<(Guid UserId, Guid ServerId)> paused = new();
     private readonly Dictionary<(Guid UserId, Guid ServerId, Guid ChannelId), DateTimeOffset> typing = new();
+    private readonly HashSet<(Guid UserId, Guid ServerId, Guid ChannelId)> pendingTyping = new();
 
     public async Task<T> WithUserLockAsync<T>(Guid userId, Func<Task<T>> action, CancellationToken cancellationToken)
     {
@@ -44,14 +45,15 @@ internal sealed class ServerSubscriptions
         }
     }
 
-    public bool Connect(Guid userId, string connectionId, CancellationToken aborted)
+    public (bool First, Notification[] Changes) Connect(Guid userId, string connectionId, CancellationToken aborted)
     {
         lock (gate)
         {
             var first = UserConnections(userId).Length == 0;
+            var changes = first ? RemovePresence(userId) : [];
             memberships.TryAdd(userId, new HashSet<Guid>());
             connections.Add(connectionId, new Connection(userId, aborted));
-            return first;
+            return (first, changes);
         }
     }
 
@@ -60,15 +62,16 @@ internal sealed class ServerSubscriptions
         lock (gate)
         {
             connections.Remove(connectionId);
-            if (connections.Values.Any(connection => connection.UserId == userId) ||
-                !memberships.Remove(userId, out var servers))
-                return [];
-
-            paused.RemoveWhere(pair => pair.UserId == userId);
-            foreach (var key in typing.Keys.Where(key => key.UserId == userId).ToArray())
-                typing.Remove(key);
-            return servers.Select(serverId => PresenceChange(userId, serverId, false)).ToArray();
+            return UserConnections(userId).Length == 0 ? RemovePresence(userId) : [];
         }
+    }
+
+    private Notification[] RemovePresence(Guid userId)
+    {
+        paused.RemoveWhere(pair => pair.UserId == userId);
+        return memberships.Remove(userId, out var servers)
+            ? servers.Select(serverId => PresenceChange(userId, serverId, false)).ToArray()
+            : [];
     }
 
     public bool HasConnections(Guid userId)
@@ -175,12 +178,33 @@ internal sealed class ServerSubscriptions
             return new Notification("ServerMembershipChanged", new { serverId }, UserConnections(userId));
     }
 
-    public object TypingSubscription(Guid userId, string connectionId, Guid serverId)
+    public object? TryBeginTyping(Guid userId, string connectionId, Guid serverId, Guid channelId, DateTimeOffset now)
     {
         lock (gate)
         {
             CheckSubscription(userId, connectionId, serverId, true);
+            var key = (userId, serverId, channelId);
+            if ((typing.TryGetValue(key, out var nextAllowed) && nextAllowed > now) || !pendingTyping.Add(key))
+                return null;
+
             return connections[connectionId].Servers[serverId];
+        }
+    }
+
+    public void EndTyping(Guid userId, Guid serverId, Guid channelId)
+    {
+        lock (gate)
+            pendingTyping.Remove((userId, serverId, channelId));
+    }
+
+    public bool IsCurrentTypingSubscription(Guid userId, string connectionId, Guid serverId, object subscription)
+    {
+        lock (gate)
+        {
+            if (paused.Contains((userId, serverId)))
+                throw new Microsoft.AspNetCore.SignalR.HubException("service_unavailable");
+            return IsSubscribed(connectionId, serverId) &&
+                ReferenceEquals(connections[connectionId].Servers[serverId], subscription);
         }
     }
 
@@ -189,14 +213,12 @@ internal sealed class ServerSubscriptions
     {
         lock (gate)
         {
-            if (!IsSubscribed(connectionId, serverId) || paused.Contains((userId, serverId)) ||
-                !ReferenceEquals(connections[connectionId].Servers[serverId], subscription))
+            if (!IsCurrentTypingSubscription(userId, connectionId, serverId, subscription))
                 return null;
 
             foreach (var expired in typing.Where(pair => pair.Value <= now).Select(pair => pair.Key).ToArray())
                 typing.Remove(expired);
-            if (!typing.TryAdd((userId, serverId, channelId), now.AddSeconds(3)))
-                return null;
+            typing[(userId, serverId, channelId)] = now.AddSeconds(3);
 
             return new Notification("TypingStarted", new { serverId, channelId, userId, expiresAt = now.AddSeconds(5) },
                 Recipients(serverId, userId));

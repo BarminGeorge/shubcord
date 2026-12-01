@@ -22,6 +22,7 @@
       <ProjectReference Include="..\app.Domain\app.Domain.csproj" />
       <ProjectReference Include="..\app.Infrastructure\app.Infrastructure.csproj" />
       <ProjectReference Include="..\app.WebAPI\app.WebAPI.csproj" />
+      <ProjectReference Include="..\shubcord.Logging\shubcord.Logging.csproj" />
     </ItemGroup>
 
 </Project>

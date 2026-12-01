@@ -3,6 +3,7 @@ using app.Infrastructure.Configuration;
 using app.WebAPI.Configuration;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
+using shubcord.Logging;
 
 namespace app.Host;
 
@@ -16,6 +17,7 @@ public sealed class Program
     {
         var applyMigrations = args is ["--apply-migrations"];
         var builder = WebApplication.CreateBuilder(applyMigrations ? [] : args);
+        builder.AddShubcordLogging();
         ConfigureServices(builder.Services, builder.Configuration);
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService(builder.Configuration["OTEL_SERVICE_NAME"] ?? "app"))
@@ -23,7 +25,7 @@ public sealed class Program
             {
                 tracing.AddAspNetCoreInstrumentation(options =>
                     options.Filter = context => context.Request.Path.Value is not
-                        ("/health" or "/ready" or "/api/health" or "/metrics"));
+                        ("/health" or "/ready" or "/api/health" or "/metrics" or "/internal/v1/ready"));
                 tracing.AddSource("MassTransit", "Npgsql");
                 if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
                     tracing.AddOtlpExporter();
@@ -51,6 +53,7 @@ public sealed class Program
 
     private static void ConfigureApp(WebApplication app)
     {
+        app.UseShubcordRequestLogging();
         app.UseWeb();
 
         if (app.Environment.IsDevelopment())

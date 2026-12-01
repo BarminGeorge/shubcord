@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using NUnit.Framework;
 using OpenTelemetry.Trace;
 using Serilog.Events;
@@ -24,21 +25,24 @@ public sealed class DiagnosticsTests
         {
             await using var factory = new RealtimeWebApplicationFactory();
             using var client = factory.CreateClient();
-            using var request = new HttpRequestMessage(HttpMethod.Get, "/health");
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/missing");
             request.Headers.Add("traceparent", $"00-{traceId}-1234567890abcdef-01");
+            request.Headers.Add("X-Correlation-ID", "test-request");
 
             using var response = await client.SendAsync(request);
 
-            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
             Assert.That((await factory.FirstActivity).TraceId.ToString(), Is.EqualTo(traceId));
             var requestLog = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)
                 .Select(line => JsonSerializer.Deserialize<JsonElement>(line))
-                .Single(log => log.TryGetProperty("RequestPath", out var path) && path.GetString() == "/health" &&
+                .Single(log => log.TryGetProperty("RequestPath", out var path) && path.GetString() == "/missing" &&
                     log.TryGetProperty("StatusCode", out _));
             Assert.That(requestLog.TryGetProperty("@m", out var message), Is.True,
                 "The host's console formatter must emit rendered text for Vector's message field.");
-            Assert.That(message.GetString(), Does.Match("^HTTP \"GET\" \"/health\" responded 200 in [0-9.,]+ ms$"));
+            Assert.That(message.GetString(), Does.Match("^HTTP \"GET\" \"/missing\" responded 404 in [0-9.,]+ ms$"));
             Assert.That(requestLog.GetProperty("@tr").GetString(), Is.EqualTo(traceId));
+            Assert.That(requestLog.GetProperty("traceId").GetString(), Is.EqualTo(traceId));
+            Assert.That(requestLog.GetProperty("correlationId").GetString(), Is.EqualTo("test-request"));
         }
         finally
         {
@@ -46,7 +50,29 @@ public sealed class DiagnosticsTests
         }
     }
 
-    [TestCase("/health", HttpStatusCode.OK)]
+    [Test]
+    public async Task ProductionRequestDiagnosticsExcludeProbes()
+    {
+        await using var factory = new RealtimeWebApplicationFactory();
+        await using var production = factory.WithWebHostBuilder(builder => builder.UseEnvironment(Environments.Production));
+        using var client = production.CreateClient();
+
+        foreach (var path in new[] { "/health", "/ready", "/metrics", "/missing" })
+        {
+            using var response = await client.GetAsync(path);
+        }
+
+        var requestPaths = factory.Logs
+            .Where(log => log.Properties.ContainsKey("StatusCode"))
+            .Select(log => log.Properties.GetValueOrDefault("RequestPath"))
+            .OfType<ScalarValue>()
+            .Select(path => path.Value);
+        Assert.That(requestPaths, Is.EqualTo(new[] { "/missing" }));
+        Assert.That(factory.Activities.Select(activity => activity.GetTagItem("url.path")),
+            Is.EqualTo(new[] { "/missing" }));
+    }
+
+    [TestCase("/hub", HttpStatusCode.BadRequest)]
     [TestCase("/missing", HttpStatusCode.NotFound)]
     [TestCase("/ready", HttpStatusCode.ServiceUnavailable)]
     public async Task RequestDiagnosticsExcludeSecretsAndKeepCorrelation(string path, HttpStatusCode expectedStatus)
@@ -72,11 +98,14 @@ public sealed class DiagnosticsTests
         using var response = await client.SendAsync(request);
 
         Assert.That(response.StatusCode, Is.EqualTo(expectedStatus));
-        var activity = await factory.FirstActivity;
-        Assert.That(activity.TraceId.ToString(), Is.EqualTo(traceId));
-        Assert.That(activity.GetTagItem("url.query"), Is.Null);
+        if (path != "/ready")
+        {
+            var activity = await factory.FirstActivity;
+            Assert.That(activity.TraceId.ToString(), Is.EqualTo(traceId));
+            Assert.That(activity.GetTagItem("url.query"), Is.Null);
+        }
         Assert.That(configured.Services.GetRequiredService<TracerProvider>().ForceFlush(5000), Is.True);
-        Assert.That(factory.ExportedTraces, Is.Not.Empty);
+        Assert.That(factory.ExportedTraces.Count, path == "/ready" ? Is.Zero : Is.Positive);
         Assert.That(factory.Logs, Is.Not.Empty);
 
         using var output = new StringWriter();
@@ -98,7 +127,8 @@ public sealed class DiagnosticsTests
             value is ScalarValue { Value: string requestPath } && requestPath == path &&
             log.Properties.ContainsKey("StatusCode"));
         Assert.That(requestLog.Properties["StatusCode"], Is.EqualTo(new ScalarValue((int)expectedStatus)));
-        Assert.That(requestLog.TraceId?.ToString(), Is.EqualTo(traceId));
+        if (path != "/ready")
+            Assert.That(requestLog.TraceId?.ToString(), Is.EqualTo(traceId));
         if (expectedStatus == HttpStatusCode.ServiceUnavailable)
         {
             Assert.That(factory.Logs.Any(log => log.Exception is InvalidOperationException), Is.True,

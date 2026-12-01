@@ -43,8 +43,8 @@ public sealed class OtlpTests
         var traceId = Guid.NewGuid().ToString("N");
         client.DefaultRequestHeaders.Add("traceparent", $"00-{traceId}-1234567890abcdef-01");
 
-        using var response = await client.GetAsync("/health");
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        using var response = await client.GetAsync("/hub");
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         await factory.FirstActivity;
         Assert.That(factory.Services.GetRequiredService<TracerProvider>().ForceFlush(5000), Is.True);
 
@@ -66,7 +66,7 @@ public sealed class OtlpTests
             using (Assert.EnterMultipleScope())
             {
                 Assert.That(payload, Does.Contain("realtime-otlp-test"));
-                Assert.That(payload, Does.Contain("/health"));
+                Assert.That(payload, Does.Contain("/hub"));
             }
 
             break;
