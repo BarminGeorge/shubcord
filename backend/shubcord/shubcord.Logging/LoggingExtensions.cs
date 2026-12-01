@@ -28,9 +28,9 @@ public static class LoggingExtensions
         return builder;
     }
 
-    public static WebApplication UseShubcordRequestLogging(this WebApplication app, bool includeProbeRequests = false)
+    public static WebApplication UseShubcordRequestLogging(this WebApplication app)
     {
-        var logProbeRequests = includeProbeRequests || app.Environment.IsDevelopment();
+        var logProbeRequests = app.Environment.IsDevelopment();
         app.UseMiddleware<CorrelationIdMiddleware>();
         app.UseWhen(
             context => logProbeRequests || !IsExcluded(context.Request.Path),

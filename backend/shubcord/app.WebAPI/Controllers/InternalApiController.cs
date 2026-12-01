@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using app.Application.Abstractions;
 using app.WebAPI.Services;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace app.WebAPI.Controllers;
@@ -17,6 +18,13 @@ public sealed class InternalApiController(
     IChannelDirectory channels) : ControllerBase
 {
     public sealed record ResolveUserRequest([Required] string Iss, [Required] string Sub);
+
+    [HttpGet("ready")]
+    public async Task<IActionResult> Ready(CancellationToken cancellationToken)
+    {
+        var result = await access.GetMemberStatusAsync(Guid.Empty, Guid.Empty, cancellationToken);
+        return result.IsSuccess ? NoContent() : StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
 
     [HttpPost("users/resolve")]
     public async Task<IActionResult> ResolveUser(ResolveUserRequest request, CancellationToken cancellationToken)

@@ -1,16 +1,12 @@
 using app.Application.Contracts.Events;
 using MassTransit;
-using System.Diagnostics.Metrics;
+using Microsoft.Extensions.Logging;
+using realtime.Host.Transport;
 
 namespace realtime.Host.Integrations;
 
 internal static class RealtimeMessaging
 {
-    internal const string MeterName = "Shubcord.Realtime.Broker";
-    private static readonly Meter Meter = new(MeterName);
-    private static readonly Counter<long> SkippedMessages = Meter.CreateCounter<long>("realtime.broker.skipped");
-    private static readonly Counter<long> ConsumeErrors = Meter.CreateCounter<long>("realtime.broker.errors");
-
     public static void AddRealtimeMessaging(this IServiceCollection services, IConfiguration configuration)
     {
         if (configuration["RabbitMq:Host"] is not { Length: > 0 } host)
@@ -46,13 +42,17 @@ internal static class RealtimeMessaging
         });
     }
 
-    private sealed class RealtimeReceiveObserver : IReceiveObserver
+    private sealed class RealtimeReceiveObserver(ILogger<RealtimeReceiveObserver> logger) : IReceiveObserver
     {
         public Task PreReceive(ReceiveContext context) => Task.CompletedTask;
         public Task PostReceive(ReceiveContext context)
         {
             if (!context.IsDelivered && !context.IsFaulted)
-                SkippedMessages.Add(1);
+            {
+                RealtimeSender.SkippedMessages.Add(1);
+                logger.LogWarning("Realtime skipped a broker message because no consumer matched its type {MessageTypes}.",
+                    context.TransportHeaders.Get<string>(MessageHeaders.MessageType) ?? "(unknown)");
+            }
             return Task.CompletedTask;
         }
         public Task PostConsume<T>(ConsumeContext<T> context, TimeSpan duration, string consumerType) where T : class =>
@@ -61,7 +61,9 @@ internal static class RealtimeMessaging
             where T : class => Task.CompletedTask;
         public Task ReceiveFault(ReceiveContext context, Exception exception)
         {
-            ConsumeErrors.Add(1);
+            RealtimeSender.ConsumeErrors.Add(1);
+            logger.LogWarning(exception, "Realtime failed to process a broker message on {InputAddress}.",
+                context.InputAddress);
             return Task.CompletedTask;
         }
     }

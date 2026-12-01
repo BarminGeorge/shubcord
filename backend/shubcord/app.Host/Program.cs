@@ -3,6 +3,7 @@ using app.Infrastructure.Configuration;
 using app.WebAPI.Configuration;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
+using shubcord.Logging;
 
 namespace app.Host;
 
@@ -16,6 +17,7 @@ public sealed class Program
     {
         var applyMigrations = args is ["--apply-migrations"];
         var builder = WebApplication.CreateBuilder(applyMigrations ? [] : args);
+        builder.AddShubcordLogging();
         ConfigureServices(builder.Services, builder.Configuration);
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService(builder.Configuration["OTEL_SERVICE_NAME"] ?? "app"))
@@ -51,6 +53,7 @@ public sealed class Program
 
     private static void ConfigureApp(WebApplication app)
     {
+        app.UseShubcordRequestLogging();
         app.UseWeb();
 
         if (app.Environment.IsDevelopment())

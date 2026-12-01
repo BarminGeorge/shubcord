@@ -20,6 +20,7 @@ function RightSidebar(): ReactElement | null {
     return null;
   }
 
+  const serverPresence = presence?.serverId === server.id ? presence : null;
   const activeTypers = !offline ? typers : [];
   const serverLogs = logsMap[server.id] ?? [];
   const recentLogs = serverLogs.slice(-5).reverse();
@@ -31,14 +32,12 @@ function RightSidebar(): ReactElement | null {
           <b>участники</b>
           <span className="r">{server.members.length}</span>
         </div>
-        {presence?.serverId === server.id && (
-          <div className="bx-t">
-            <span>
-              онлайн: {presence.onlineUserIds.length}
-              {presence.stale ? ' (устарело)' : ''}
-            </span>
-          </div>
-        )}
+        <div className="bx-t">
+          <span>
+            онлайн: {serverPresence?.onlineUserIds.length ?? 'нет данных'}
+            {serverPresence?.stale ? ' (устарело)' : ''}
+          </span>
+        </div>
         <div className="ul scroll">
           {server.members.map((id) => {
             const user = users[id];
@@ -47,6 +46,12 @@ function RightSidebar(): ReactElement | null {
             const isOwner = id === server.owner;
             const isMe = id === 'me';
             const color = getUserColor(id);
+            const status = serverPresence
+              ? serverPresence.onlineUserIds.includes(isMe ? meId : id)
+                ? 'онлайн'
+                : 'офлайн'
+              : null;
+            const role = isOwner ? 'владелец' : isMe ? 'это вы' : null;
 
             return (
               <div key={id} className="u">
@@ -58,13 +63,8 @@ function RightSidebar(): ReactElement | null {
                     <b style={{ color: color ?? undefined }}>{name}</b>
                   )}
                   {isTyping && <small className="t">печатает…</small>}
-                  {!isTyping && (
-                    <small>
-                      {(presence?.onlineUserIds.includes(id === 'me' ? meId : id) ?? false)
-                        ? 'онлайн'
-                        : 'офлайн'}
-                      {isOwner ? ' · владелец' : isMe ? ' · это вы' : ''}
-                    </small>
+                  {!isTyping && (status || role) && (
+                    <small>{[status, role].filter(Boolean).join(' · ')}</small>
                   )}
                 </div>
               </div>

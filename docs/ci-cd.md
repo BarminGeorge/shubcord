@@ -27,56 +27,54 @@ deploy/
 flowchart LR
   pr[PR] --> ci[CI]
   ci -->|merge| dev[dev]
-  dev -->|tag stage-*| stage[(stage)]
+  dev -->|"Run workflow после CI"| stage[(stage)]
   dev -->|merge| main[main]
   main -->|tag v*| prod[(prod)]
 ```
 
 - Для блокировки слияния администратор должен сделать проверки CI обязательными.
-- Тег на `dev` выкатывает на stage, тег на `main` выкатывает в prod.
+- Выкладка на `stage` запускается вручную из `dev`. Выкладка в `prod` по тегу на `main` остаётся в плане.
 
 ## CI
 
-[PR CI](../.github/workflows/pr-ci.yml) запускает обе проверки на каждый PR в
-`dev` и `main`, включая изменения только в документации.
+[CI](../.github/workflows/ci.yml) запускается на каждый PR, в том числе в чужую
+фичевую ветку, и на push в `dev` и `main`. В PR проверка запускается, только если PR меняет её папку:
+`Backend <сервис>` для `backend/shubcord/<сервис>.*/` и корня `backend/shubcord/`,
+`Frontend checks` для `frontend/`, `Workflow checks` для `.github/`, `Chart checks` для `deploy/`.
+Файлы `.md` проверки не запускают. Изменение `ci.yml` запускает все. На push в `dev` и `main`
+запускаются все проверки.
+Образ сервиса собирается последним шагом его проверки, только если все предыдущие шаги прошли.
+`required-ok` собирает итог: пропущенная проверка считается успешной.
+Новый push в PR отменяет незаконченный прогон этого PR.
+
+Новый .NET сервис добавляется в `ci.yml` двумя строками: фильтр с его папками в job `changes`
+и запись `{name, dockerfile}` в список сервисов. Его проекты должны называться `<сервис>.*`.
+
+Actions закреплены по SHA коммита, рядом указана версия. Dependabot раз в
+месяц открывает в `dev` один PR с обновлениями всех actions. Версии младше
+7 дней он не предлагает.
 
 | Проверка | Локальные команды |
 |---|---|
-| `Backend checks` | В `backend/shubcord` под SDK .NET 8 выполнить `dotnet restore shubcord.sln`, `dotnet build shubcord.sln --no-restore` и `dotnet test shubcord.sln --no-build --no-restore`. |
-| `Frontend checks` | В `frontend/shubcord` под Node.js 22 и pnpm 9 выполнить `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm exec vitest run` и `pnpm build`, который включает проверку типов. |
+| `Backend <сервис>` | В `backend/shubcord` под SDK .NET 8 собрать решение из проектов сервиса: `dotnet new sln -n app -o /tmp/ci` и `dotnet sln /tmp/ci/app.sln add app.*/*.csproj`. Для него выполнить `dotnet restore`, `dotnet build --no-restore`, `dotnet test --no-build --no-restore` и `dotnet format --verify-no-changes --no-restore`. Ошибки форматирования исправляет `dotnet format`. Покрытие тестами CI выводит в Summary прогона, порога нет. Уязвимые пакеты показывает `dotnet list package --vulnerable --include-transitive`: CI выводит предупреждение, проверка не падает. Затем из корня репозитория `docker build -f backend/shubcord/Dockerfile .`. |
+| `Frontend checks` | В `frontend/shubcord` под Node.js 22 и pnpm из `packageManager` в `package.json` выполнить `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm exec vitest run` и `pnpm build`, который включает проверку типов. Затем из корня репозитория `docker build -f frontend/shubcord/Dockerfile .`. Уязвимости в зависимостях показывает `pnpm audit --prod`: CI выводит предупреждение, проверка не падает. |
+| `Chart checks` | Из корня репозитория выполнить `helm lint deploy/charts/<app или infra> -f deploy/values/<env>.yaml --strict` для обоих чартов и окружений. Затем отрендерить релизы `helmfile -f deploy/helmfile.yaml.gotmpl -e <env> template --skip-tests` и проверить результат `kubeconform -strict` по схемам Kubernetes 1.37 (версия `stable` в minikube) и каталогу CRD datreeio. |
+| `Workflow checks` | Из корня репозитория выполнить `actionlint` (ошибки синтаксиса и выражений) и `zizmor .github` (небезопасные настройки workflow). |
 
-После первого успешного запуска администратор может сделать `Backend checks`
-и `Frontend checks` обязательными для слияния в обе ветки.
+После первого успешного запуска администратор может сделать `required-ok`
+обязательной для слияния в обе ветки. Отдельные проверки обязательными не
+делаем: при новом job или новом сервисе в matrix не нужно менять настройки
+репозитория, `required-ok` учтёт их через `needs`.
+
+Образы в CI не публикуются, слои кешируются в кеше GitHub Actions отдельно для каждого образа.
 
 ### План расширения CI
 
-В дальнейшем CI будет выбирать затронутые проекты, запускать интеграционные
-тесты и собирать образы.
-
-```mermaid
-flowchart LR
-  diff[git diff] --> affected[affected]
-  affected -->|.NET проекты| build[build + lint]
-  build --> unit[unit]
-  build --> integration[integration]
-  unit --> docker[docker-build]
-  integration --> docker
-  affected -->|web| web[lint + unit + typecheck + build]
-  web --> docker
-```
-
-| Job | Что делает |
-|---|---|
-| `affected` | список затронутых проектов |
-| `build + lint` | `dotnet build`, `dotnet format --verify-no-changes`, анализаторы |
-| `unit` | unit-тесты |
-| `integration` | интеграционные тесты на Testcontainers: Postgres и RabbitMQ в Docker |
-| `web` | lint, Vitest, typecheck, build |
-| `docker-build` | сборка образа без push |
-
-Каждый job запускается matrix по списку из `affected`, проекты идут параллельно. Тестовые job берут из списка только тестовые проекты, `docker-build` только сервисы и `web`.
-
-`integration` отдельно от `unit`: он медленный и падает по другим причинам, unit даёт быстрый ответ.
+Сейчас сервисы не ссылаются друг на друга, и затронутый сервис выбирается по папкам.
+Когда появится общий `Shared`, фильтр по папкам заменим выбором затронутых
+.NET проектов через `dotnet-affected`. Интеграционные тесты на Testcontainers (Postgres и RabbitMQ
+в Docker) добавим отдельным job, когда они появятся в проекте: он медленный и
+падает по другим причинам, unit даёт быстрый ответ.
 
 #### Как будет определяться затронутое
 
@@ -99,24 +97,30 @@ flowchart LR
 
 ## CD
 
-На тег `stage-*` или `v*`.
+Откройте **Actions → CD → Run workflow** и выберите `dev`. CD проверит последний запуск
+`ci.yml` по push в `dev` для выбранного SHA. Публикация начнётся после успешного CI.
+Для появления кнопки файл `cd.yml` должен быть в ветке по умолчанию (`main`).
+[Подготовка stage](deploy.md#публичный-stage-на-k3s).
 
 ```mermaid
 flowchart LR
-  tag[tag] --> push[docker build + push]
-  push --> infra[helmfile sync: infra]
-  infra --> app[helmfile sync: app<br/>hook: Job миграций]
-  app --> check[--wait: поды Ready]
+  run["Run workflow · dev"] --> verify["Успешный CI для SHA"]
+  verify --> push[docker build + push]
+  push --> vm["Запуск ВМ и SSH-туннель"]
+  vm --> deploy["Helmfile: infra → idp → app"]
+  deploy --> check["HTTPS, /api/health и OIDC"]
+  check --> stop["Остановка ВМ через 15 минут"]
 ```
 
-- Образы: `ghcr.io/barmingeorge/shubcord-<сервис>`, теги `<sha>` и git-тег (`stage-12`, `v1.3.0`).
+- Первый запуск CD выполняется с `bootstrap`: `cluster.sh` ставит cluster-tier и сертификат, `secrets.sh` создаёт начальные Secret. Повторные выкладки идут без `bootstrap`.
+- Образы stage получают тег `<sha>-<run_id>` в `ghcr.io/<владелец>/<репозиторий>-<сервис>`. Helmfile развёртывает их по digest.
 - Собираются все четыре образа с одним `<sha>`: в кластере всегда согласованный набор версий. Слои кешируются в кеше GitHub Actions, поэтому это дёшево.
 - Job `migrate` запускает EF Core миграции App. Затем Job `migrate-worker` из образа Worker объявляет очередь и привязки RabbitMQ и применяет миграции проекций. Свою схему IdP ведёт сам.
 - Оба задания являются hook релиза `app`. Helm обновляет сервисы после успешного завершения обоих заданий.
 - Миграции обратно совместимые: пока идёт выкатка, старый код работает с новой схемой. Колонку сначала добавляем, удаляем следующим релизом.
 - Релизы ставит `deploy.sh` через helmfile (ADR-008), на раннере нужен `helmfile` v1.
 - `wait` у релизов ждёт, пока поды пройдут readiness. Не прошли, значит job падает.
-- Откат: `helm rollback app` или перезапустить CD предыдущего тега.
+- Откат релиза приложения выполняется через `helm rollback app`. Перед откатом проверьте совместимость с уже выполненными миграциями.
 
 ## Чистка образов
 
@@ -125,10 +129,10 @@ Workflow по расписанию на `snok/container-retention-policy`, по 
 | Образы | Храним |
 |---|---|
 | prod (`v*`) | последние 5 |
-| stage (`stage-*`, без `v*`) | последние 10 |
+| stage (тег `<sha>-<run_id>`, без `v*`) | последние 10 |
 | без тегов | удаляем |
 
-Лимиты раздельные: частые деплои на stage не вытесняют образ, который крутится в prod. Образ с тегами `stage-*` и `v*` одновременно считается prod.
+Лимиты раздельные: частые деплои на stage не вытесняют образ, который крутится в prod. Образ с тегом `v*` считается prod.
 
 Кеш образов на нодах кластера чистит kubelet сам.
 
@@ -136,19 +140,19 @@ Workflow по расписанию на `snok/container-retention-policy`, по 
 
 ```mermaid
 flowchart LR
-  gh[GitHub Actions] -->|kubeconfig| k8s
-  subgraph k8s[кластер]
-    s[ns shubcord-stage]
-    p[ns shubcord-prod]
-  end
-  ghcr[(ghcr.io)] --> k8s
+  gh[GitHub Actions] -->|Запуск и остановка| yc[Яндекс Облако]
+  gh -->|SSH-туннель| stage[K3s на stage-ВМ]
+  registry[GHCR] -->|Образы| stage
 ```
 
-Один кластер, окружения разделены namespace. Отличия задаются в `deploy/values/<env>.yaml`: реплики, диски, домен.
+Публичный `stage` работает на выделенной ВМ. Настройки окружений лежат в
+`deploy/values/<env>.yaml`. Для `stage` GitHub Actions передаёт публичный хост
+через `STAGE_DOMAIN`. Домен покупать не обязательно: подойдёт
+`stage.<статический-ip>.sslip.io`, а TLS выпустит Let's Encrypt через cert-manager.
 
 `realtime` всегда `replicas: 1` в обоих окружениях: ticket хранится в памяти пода (ADR-006). При выкатке новый под поднимается до остановки старого, и ticket старого не найдётся. Поэтому для `realtime` стратегия `Recreate`, а клиент при ошибке подключения запрашивает ticket заново.
 
-CRD Gateway API и Traefik ставятся один раз на кластер (ADR-004), не в CD: CRD из релиза `kubernetes-sigs/gateway-api`, Traefik Helm-чартом. Скрипт `deploy/scripts/cluster.sh`: CRD и релизы helmfile с меткой `tier: cluster`, среди них сбор логов ([logging.md](logging.md)). Для этого отдельный workflow с ручным запуском. Без них CD упадёт на `HTTPRoute`.
+Gateway API и Traefik ставятся один раз на кластер (ADR-004), не в CD: CRD Gateway API поставляет чарт Traefik. Для публичного stage там же ставятся cert-manager и `Certificate` Let's Encrypt с HTTP-01 через Gateway: порт 80 открыт наружу, сертификат продлевается автоматически. Скрипт `deploy/scripts/cluster.sh`: CRD и релизы helmfile с меткой `tier: cluster`, среди них сбор логов ([logging.md](logging.md)). Администратор запускает скрипт при подготовке кластера. Без Gateway API и Traefik CD упадёт на `HTTPRoute`.
 
 В каждом namespace свой IdP со своей БД. Настройки IdP (клиенты, redirect URI) должны храниться в репозитории, а не в админке. Для ZITADEL (ADR-007) применяем их через Terraform-провайдер или Management API из CI.
 
@@ -158,7 +162,7 @@ CRD Gateway API и Traefik ставятся один раз на кластер 
 
 | Где | Что |
 |---|---|
-| GitHub Secrets | `KUBECONFIG`, PAT для чистки образов: фильтр по тегам не работает со встроенным `GITHUB_TOKEN` |
+| GitHub Secrets | `YC_SA_KEY`, `SSH_PRIVATE_KEY`, OAuth-секреты GitHub |
 | K8s Secrets | пароли БД, БД IdP и RabbitMQ, `InternalApi__Key`, masterkey ZITADEL, учётка админа IdP, `imagePullSecret` для ghcr |
 
 Общего ключа JWT нет: сервисы проверяют токен по публичным ключам IdP (JWKS). `Auth__Authority`, `Auth__Audience`, `Auth__MetadataAddress`, `Auth__RequireHttpsMetadata` в env сервисов из ConfigMap `auth`, не секреты.
@@ -169,5 +173,4 @@ CRD Gateway API и Traefik ставятся один раз на кластер 
 
 ## Открытые вопросы
 
-- Куда деплоим?
 - Как применять настройки ZITADEL из репозитория: Terraform-провайдер vs Management API (ADR-007).

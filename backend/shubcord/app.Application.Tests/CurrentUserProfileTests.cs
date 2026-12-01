@@ -27,15 +27,18 @@ public class CurrentUserProfileTests
         A.CallTo(() => currentUser.IsAuthenticated).Returns(true);
         A.CallTo(() => currentUser.Issuer).Returns("https://idp");
         A.CallTo(() => currentUser.Subject).Returns("sub-123");
+        A.CallTo(() => currentUser.DisplayName).Returns(null);
         service = new CurrentUserProfile(currentUser, commands);
     }
 
-    [Test]
-    public async Task GetUserIdAsync_CachesProfileId()
+    [TestCase(null)]
+    [TestCase("Alice")]
+    public async Task GetUserIdAsync_PassesDisplayNameAndCachesProfileId(string? displayName)
     {
-        var profile = UserProfile.Create(userId, "https://idp", "sub-123", null, now);
+        A.CallTo(() => currentUser.DisplayName).Returns(displayName);
+        var profile = UserProfile.Create(userId, "https://idp", "sub-123", displayName, now);
         A.CallTo(() => commands.GetOrCreateAsync(
-                "https://idp", "sub-123", null, A<CancellationToken>._))
+                "https://idp", "sub-123", displayName, A<CancellationToken>._))
             .Returns(Result.Ok(profile));
 
         var first = await service.GetUserIdAsync(CancellationToken.None);
@@ -45,7 +48,7 @@ public class CurrentUserProfileTests
         Assert.That(first.Value, Is.EqualTo(userId));
         Assert.That(second.Value, Is.EqualTo(userId));
         A.CallTo(() => commands.GetOrCreateAsync(
-                "https://idp", "sub-123", null, A<CancellationToken>._))
+                "https://idp", "sub-123", displayName, A<CancellationToken>._))
             .MustHaveHappenedOnceExactly();
     }
 

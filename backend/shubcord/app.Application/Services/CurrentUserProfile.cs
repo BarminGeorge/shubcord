@@ -20,7 +20,7 @@ public sealed class CurrentUserProfile(ICurrentUser currentUser, IUserProfileCom
             return Result.Fail<Guid>(ApplicationErrors.AuthenticationRequired);
 
         var profile = await commands.GetOrCreateAsync(
-            currentUser.Issuer, currentUser.Subject, null, ct);
+            currentUser.Issuer, currentUser.Subject, currentUser.DisplayName, ct);
 
         if (profile.IsFailed)
             return Result.Fail<Guid>(profile.Errors);

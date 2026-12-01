@@ -102,14 +102,15 @@ public sealed class TicketConnectionTests
         Assert.That(response.StatusCode, Is.EqualTo(expected));
     }
 
-    [Test]
-    public async Task InvalidAppResponseCharsetReturnsServiceUnavailable()
+    [TestCase("application/json", "unsupported-test-charset")]
+    [TestCase("text/html", "utf-8")]
+    public async Task UnreadableAppResponseReturnsServiceUnavailable(string mediaType, string charset)
     {
         using var key = RSA.Create(2048);
         await using var factory = Factory(key, HttpStatusCode.OK, resolve: _ =>
         {
-            var content = new StringContent(JsonSerializer.Serialize(new { userId }), Encoding.UTF8, "application/json");
-            content.Headers.ContentType!.CharSet = "unsupported-test-charset";
+            var content = new StringContent(JsonSerializer.Serialize(new { userId }), Encoding.UTF8, mediaType);
+            content.Headers.ContentType!.CharSet = charset;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         });
         using var client = factory.CreateClient();
@@ -240,7 +241,7 @@ public sealed class TicketConnectionTests
         var tickets = factory.Services.GetRequiredService<ConnectionTickets>();
         var expiry = clock.GetUtcNow().AddMinutes(3);
         var first = tickets.Issue(Guid.NewGuid(), expiry).Ticket!;
-        for (var i = 1; i < 4096; i++)
+        for (var i = 1; i < ConnectionTickets.Capacity; i++)
             Assert.That(tickets.Issue(Guid.NewGuid(), expiry).Failure, Is.EqualTo(TicketFailure.None));
         var token = Token(key, expiry);
 

@@ -23,7 +23,7 @@ import type {
   UserProfile,
 } from './types';
 
-interface ChatStoreState {
+interface ChatState {
   view: ChatViewMode;
   servers: Server[];
   curServerId: string;
@@ -44,7 +44,9 @@ interface ChatStoreState {
   toasts: ToastItem[];
   refreshRequest: readonly ChatDataset[];
   preferredServerId: string;
+}
 
+interface ChatStoreState extends ChatState {
   setView: (view: ChatViewMode) => void;
   openServer: (serverId: string) => void;
   openChannel: (serverId: string, channelId: string) => void;
@@ -70,8 +72,8 @@ interface ChatStoreState {
 let toastSeq = 1;
 let sessionVersion = 0;
 
-const initialState = () => ({
-  view: 'chat' as const,
+const createInitialState = (): ChatState => ({
+  view: 'chat',
   servers: [],
   curServerId: '',
   curChannelId: '',
@@ -95,7 +97,7 @@ const initialState = () => ({
 
 export function resetChat(): void {
   sessionVersion += 1;
-  useChatStore.setState(initialState());
+  useChatStore.setState(createInitialState());
 }
 
 export function mapServer(server: ApiServerResponse, meId: string, existing?: Server): Server {
@@ -143,7 +145,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => {
   }
 
   return {
-    ...initialState(),
+    ...createInitialState(),
 
     setView: (view: ChatViewMode): void => {
       set({ view, navOpen: false, selectedMsgId: null, editingMsgId: null });
