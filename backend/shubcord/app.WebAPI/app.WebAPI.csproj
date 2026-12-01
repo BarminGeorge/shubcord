@@ -16,6 +16,10 @@
     </ItemGroup>
 
     <ItemGroup>
+      <EmbeddedResource Include="Resources\instance.html" LogicalName="app.WebAPI.Resources.instance.html" />
+    </ItemGroup>
+
+    <ItemGroup>
       <ProjectReference Include="..\app.Application\app.Application.csproj" />
       <ProjectReference Include="..\app.Domain\app.Domain.csproj" />
     </ItemGroup>

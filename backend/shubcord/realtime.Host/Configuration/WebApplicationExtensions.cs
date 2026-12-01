@@ -48,7 +48,7 @@ public static class WebApplicationExtensions
             options.CloseOnAuthenticationExpiration = true;
         }).RequireAuthorization("ConnectRealtime");
         var metrics = app.MapPrometheusScrapingEndpoint();
-        if (app.Configuration.GetValue<int?>("Realtime:MetricsPort") is { } metricsPort)
+        if (app.Configuration.GetValue<int?>("Metrics:Port") is { } metricsPort)
             metrics.RequireHost($"*:{metricsPort}");
         app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = check => check.Tags.Contains("live") });
         app.MapHealthChecks("/ready", new HealthCheckOptions

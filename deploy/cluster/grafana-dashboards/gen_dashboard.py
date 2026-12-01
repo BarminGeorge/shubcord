@@ -206,6 +206,114 @@ panel("Доступные реплики: порог 0", [
     ("kube_statefulset_status_replicas_ready", "{{namespace}}/{{statefulset}}"),
 ], fieldConfig=thresholds((0.5, "green"), base="red"))
 
+row("Бизнес: события")
+
+panel("Бизнес-события в секунду", [
+    ('sum by (namespace, event) (rate(shubcord_business_events_total[5m]))',
+     "{{namespace}}/{{event}}"),
+], fieldConfig={"unit": "ops"},
+   desc="События домена, записанные в outbox вместе с бизнес-данными: серверы, каналы, приглашения, участники и сообщения.")
+
+panel("Сообщения в секунду", [
+    ('sum by (namespace) (rate(shubcord_business_events_total{event="message.created"}[5m]))',
+     "{{namespace}}"),
+], fieldConfig={"unit": "ops"})
+
+panel("Длина сообщения, p95", [
+    ('histogram_quantile(0.95, sum by (namespace, le) (rate(shubcord_business_message_length_bucket[5m])))',
+     "{{namespace}}"),
+], fieldConfig={"unit": "none", "decimals": 0})
+
+panel("Всего пользователей, серверов, каналов и сообщений", [
+    ("sum by (namespace) (shubcord_business_users)", "{{namespace}} пользователи"),
+    ("sum by (namespace) (shubcord_business_servers)", "{{namespace}} серверы"),
+    ("sum by (namespace) (shubcord_business_channels)", "{{namespace}} каналы"),
+    ("sum by (namespace) (shubcord_business_members)", "{{namespace}} участники"),
+    ("sum by (namespace) (shubcord_business_messages)", "{{namespace}} сообщения"),
+], ptype="stat", h=6,
+   desc="Текущее состояние базы app. Значения обновляются раз в 30 секунд.")
+
+row("Приложение: outbox и PostgreSQL")
+
+panel("Задач в outbox: порог 1000", [
+    ("sum by (namespace) (shubcord_outbox_pending)", "{{namespace}}"),
+], fieldConfig=thresholds((1000, "red")))
+
+panel("Возраст старейшего события в outbox: порог 30 с", [
+    ("sum by (namespace) (shubcord_outbox_oldest_age_seconds)", "{{namespace}}"),
+], fieldConfig=thresholds((30, "red"), unit="s"))
+
+panel("Ожидание соединения: порог больше 0", [
+    ('sum by (namespace) ({__name__=~"db_client_connections_pending_requests(_total)?"})',
+     "{{namespace}}"),
+], fieldConfig=thresholds((1, "red")))
+
+panel("Ошибки команд БД", [
+    ('sum by (namespace) (rate({__name__=~"db_client_commands_failed(_total)?"}[5m]))',
+     "{{namespace}}"),
+], fieldConfig=thresholds((0.001, "red"), unit="ops"),
+   desc="Счётчик Npgsql считает все упавшие команды, включая нарушения уникальности.")
+
+row("Worker")
+
+panel("События worker в секунду", [
+    ("sum by (namespace, event) (rate(shubcord_worker_events_total[5m]))",
+     "{{namespace}}/{{event}}"),
+], fieldConfig={"unit": "ops"})
+
+panel("Упавшие обработки worker", [
+    ("sum by (namespace, event) (rate(shubcord_worker_failures_total[5m]))",
+     "{{namespace}}/{{event}}"),
+], fieldConfig=thresholds((0.001, "red"), unit="ops"),
+   desc="События, которые ушли в error-очередь после всех повторов.")
+
+panel("Длительность обработки worker, p95", [
+    ('histogram_quantile(0.95, sum by (namespace, le) (rate(shubcord_worker_duration_seconds_bucket[5m])))',
+     "{{namespace}}"),
+], fieldConfig=thresholds((1, "red"), unit="s"))
+
+panel("Задержка проекции worker, p95", [
+    ('histogram_quantile(0.95, sum by (namespace, le) (rate(shubcord_worker_projection_lag_seconds_bucket[5m])))',
+     "{{namespace}}"),
+], fieldConfig=thresholds((1, "red"), unit="s"))
+
+row("Realtime")
+
+panel("HTTP realtime: запросы в секунду", [
+    ("sum by (namespace) (rate(http_server_request_duration_seconds_count[5m]))",
+     "{{namespace}}"),
+], fieldConfig={"unit": "reqps"})
+
+panel("HTTP realtime: доля ответов 5xx", [
+    ('(sum by (namespace) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))'
+     " or sum by (namespace) (rate(http_server_request_duration_seconds_count[5m])) * 0)"
+     " / sum by (namespace) (rate(http_server_request_duration_seconds_count[5m]))",
+     "{{namespace}}"),
+], fieldConfig=thresholds((0.005, "orange"), (0.01, "red"), unit="percentunit"))
+
+panel("HTTP realtime: время ответа, p95", [
+    ('histogram_quantile(0.95, sum by (namespace, le) (rate(http_server_request_duration_seconds_bucket[5m])))',
+     "{{namespace}}"),
+], fieldConfig=thresholds((0.5, "red"), unit="s"))
+
+panel("События realtime в секунду", [
+    ("sum by (namespace, event) (rate(shubcord_realtime_sends_total[5m]))",
+     "{{namespace}}/{{event}}"),
+], fieldConfig={"unit": "ops"})
+
+panel("Задержка чата, p95", [
+    ('histogram_quantile(0.95, sum by (namespace, le) (rate(shubcord_realtime_message_delay_seconds_bucket[5m])))',
+     "{{namespace}}"),
+], fieldConfig=thresholds((1, "red"), unit="s"))
+
+panel("Активные соединения", [
+    ("sum by (namespace) (shubcord_realtime_connections)", "{{namespace}}"),
+])
+
+panel("Ошибки рассылки realtime", [
+    ("sum by (namespace) (rate(shubcord_realtime_consume_errors_total[5m]))", "{{namespace}}"),
+], fieldConfig=thresholds((0.001, "red"), unit="ops"))
+
 dashboard = {
     "title": "shubcord: метрики",
     "uid": "shubcord-metrics",
@@ -224,7 +332,8 @@ dashboard = {
 text = json.dumps(dashboard, ensure_ascii=False, indent=2) + "\n"
 
 if "--stdout" in sys.argv:
+    sys.stdout.reconfigure(encoding="utf-8")
     sys.stdout.write(text)
 else:
-    OUT.write_text(text)
+    OUT.write_text(text, encoding="utf-8", newline="\n")
     print(f"записано в {OUT}")

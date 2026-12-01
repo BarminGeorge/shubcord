@@ -1,6 +1,7 @@
 using app.Application.Abstractions.Repositories.Write;
 using app.Application.Errors;
 using app.Domain.Common;
+using app.Infrastructure.Observability;
 using FluentResults;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,12 +16,17 @@ internal sealed class UnitOfWork(AppDbContext dbContext, DomainEventPublisher do
             .Where(entity => entity.DomainEvents.Count > 0)
             .Distinct()
             .ToArray();
+        var domainEvents = entities.SelectMany(entity => entity.DomainEvents).ToArray();
 
         await domainEventPublisher.PublishAsync(entities, ct);
 
         try
         {
             await dbContext.SaveChangesAsync(ct);
+
+            foreach (var domainEvent in domainEvents)
+                BusinessMetrics.Record(domainEvent);
+
             return Result.Ok();
         }
         catch (Exception exception)

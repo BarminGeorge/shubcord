@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using worker.Application.Projections;
 using worker.Infrastructure.Messaging;
+using worker.Infrastructure.Observability;
 using worker.Infrastructure.Persistence;
 
 namespace worker.Infrastructure;
@@ -29,6 +30,7 @@ public static class ServiceCollectionExtensions
         services.AddMassTransit(bus =>
         {
             bus.AddConsumer<ProjectionConsumer>();
+            bus.AddReceiveObserver<WorkerMetricsObserver>();
             bus.UsingRabbitMq((context, rabbitMq) =>
             {
                 rabbitMq.DeployTopologyOnly = deployTopologyOnly;

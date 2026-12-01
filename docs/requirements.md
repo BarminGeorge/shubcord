@@ -54,7 +54,7 @@
 
 | Канал | Требование |
 |---|---|
-| Метрики | HTTP duration, success / error, queue lengths, job durations, кастомные (`tasks_pending_total`) |
+| Метрики | HTTP duration, success / error, queue lengths, job durations, кастомные (`shubcord_outbox_pending`) |
 | Логи | Уровни, `correlationId`, `traceId`; конфигурация сбора логов в отчёте |
 | Трассировки | Propagation через HTTP, RabbitMQ, SignalR; пример трассы `WebAPI → Worker → DB` |
 

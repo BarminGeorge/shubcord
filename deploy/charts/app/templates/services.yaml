@@ -80,7 +80,7 @@ spec:
             {{- if $svc.metrics }}
             - name: ASPNETCORE_URLS
               value: "http://+:80;http://+:9464"
-            - name: Realtime__MetricsPort
+            - name: Metrics__Port
               value: "9464"
             {{- end }}
             {{- if $svc.tracing }}

@@ -14,25 +14,43 @@ app и IdP снимаем на входе в кластер, в Traefik: упа�
 
 | Метрика | Что значит | Подход | Откуда |
 |---|---|---|---|
-| `tasks_pending_total` | Сколько событий ещё не опубликовано в RabbitMQ | USE, S | Код app |
-| Возраст самого старого события | Как давно ждёт публикации самое старое событие. Показывает затор, даже если событий мало | USE, S | Код app |
+| `shubcord_outbox_pending` | Сколько событий ещё не опубликовано в RabbitMQ | USE, S | Код app |
+| `shubcord_outbox_oldest_age_seconds` | Как давно ждёт публикации самое старое событие, в секундах. Показывает затор, даже если событий мало | USE, S | Код app |
 
 ## worker
 
 | Метрика | Что значит | Подход | Откуда |
 |---|---|---|---|
-| События в секунду | Сколько событий обрабатывается | RED, R | Код worker (MassTransit) |
-| Упавшие обработки | Сколько событий не обработано после всех повторов | RED, E | Код worker (MassTransit) |
-| Длительность задачи, p95 | Сколько занимает обработка одного события | RED, D | Код worker (MassTransit) |
+| `shubcord_worker_events_total` | Сколько событий обрабатывается, по типу события | RED, R | Код worker (MassTransit) |
+| `shubcord_worker_failures_total` | Сколько событий не обработано после всех повторов | RED, E | Код worker (MassTransit) |
+| `shubcord_worker_duration_seconds` | Сколько занимает обработка одного события, p95 | RED, D | Код worker (MassTransit) |
+| `shubcord_worker_projection_lag_seconds` | Сколько проходит от `occurredAt` события до записи в read-модель, p95 | RED, D | Код worker |
 
 ## realtime
 
 | Метрика | Что значит | Подход | Откуда |
 |---|---|---|---|
-| События в секунду | Сколько событий проходит через рассылку | RED, R | Код realtime (MassTransit) |
-| Ошибки рассылки | Сколько событий не разослано после всех повторов | RED, E | Код realtime (MassTransit) |
-| Задержка чата, p95 | Сколько проходит от `occurredAt` события `MessageCreated` до отправки клиентам | RED, D | Код realtime |
-| Активные соединения | Сколько клиентов подключено сейчас | Нагрузка | Код realtime (SignalR) |
+| `shubcord_realtime_sends_total` | Сколько событий проходит через рассылку, по типу события | RED, R | Код realtime (MassTransit) |
+| `shubcord_realtime_consume_errors_total` | Сколько событий не разослано после всех повторов | RED, E | Код realtime (MassTransit) |
+| `shubcord_realtime_message_delay_seconds` | Сколько проходит от `occurredAt` события `MessageCreated` до отправки клиентам, p95 | RED, D | Код realtime |
+| `shubcord_realtime_connections` | Сколько клиентов подключено сейчас | Нагрузка | Код realtime (SignalR) |
+
+## Бизнес
+
+Бизнес-метрики описывают, что происходит в продукте, а не как работают его
+компоненты. События считаем после успешного commit'а, когда они попали в
+outbox; неудачная транзакция их не увеличивает. Значения `users`, `servers`,
+`channels`, `members` и `messages` — снимок базы app, обновляется раз в 30 секунд.
+
+| Метрика | Что значит | Подход | Откуда |
+|---|---|---|---|
+| `shubcord_business_events_total` | Сколько бизнес-событий создано, по типу (`event`): `server.created`, `channel.created`, `invite.created`, `member.joined`, `member.left`, `message.created`, `message.edited`, `message.deleted` | Нагрузка | Код app |
+| `shubcord_business_message_length` | Распределение длины принятых сообщений в символах | Качество | Код app |
+| `shubcord_business_users` | Сколько пользователей зарегистрировано | Нагрузка | Код app |
+| `shubcord_business_servers` | Сколько серверов существует | Нагрузка | Код app |
+| `shubcord_business_channels` | Сколько каналов существует | Нагрузка | Код app |
+| `shubcord_business_members` | Сколько участников в серверах | Нагрузка | Код app |
+| `shubcord_business_messages` | Сколько сообщений хранится, без удалённых | Нагрузка | Код app |
 
 ## RabbitMQ
 
@@ -48,8 +66,8 @@ app и IdP снимаем на входе в кластер, в Traefik: упа�
 | Метрика | Что значит | Подход | Откуда |
 |---|---|---|---|
 | Занятые соединения и диск | Насколько БД близка к пределу | USE, U | postgres_exporter |
-| Ожидание соединения | Сколько запросов ждут свободное соединение. Очередь живёт в пуле внутри сервиса, база её не видит | USE, S | Код app, worker (Npgsql) |
-| Ошибки запросов | Сколько запросов к БД упало | USE, E | Код app, worker (Npgsql) |
+| `db_client_connections_pending_requests` | Сколько запросов ждут свободное соединение. Очередь живёт в пуле внутри сервиса, база её не видит | USE, S | Код app, worker (Npgsql) |
+| `db_client_commands_failed_total` | Сколько запросов к БД упало. Npgsql считает все ошибки, включая нарушения уникальности | USE, E | Код app, worker (Npgsql) |
 
 ## Поды
 
@@ -78,8 +96,8 @@ SLO задаём для качества работы сервисов. Для �
 
 | Метрика | Порог |
 |---|---|
-| `tasks_pending_total` | Больше 1000 в течение 5 минут |
-| Возраст самого старого события в outbox | Больше 30 с в течение 2 минут |
+| `shubcord_outbox_pending` | Больше 1000 в течение 5 минут |
+| `shubcord_outbox_oldest_age_seconds` | Больше 30 с в течение 2 минут |
 | Длина очередей | Больше 1000 в течение 5 минут |
 | Получатели очереди | 0 дольше 1 минуты |
 | Сообщения в DLQ | Больше 0 |
