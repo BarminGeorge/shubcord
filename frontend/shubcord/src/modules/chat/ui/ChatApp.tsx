@@ -1,6 +1,6 @@
 import { type ReactElement, useEffect } from 'react';
 
-import { useChatStore } from '../model/chat-store';
+import { resetChat, useChatStore } from '../model/chat-store';
 import { AppDialogs } from './AppDialogs';
 import { ChatView } from './ChatView';
 import { EmptyView } from './EmptyView';
@@ -11,7 +11,6 @@ import { ToastContainer } from './ToastContainer';
 import './chat.css';
 
 interface ChatAppProps {
-  onServerChange?: (serverId: string) => void;
   onSignOut?: () => void;
   userName?: string;
 }
@@ -45,7 +44,7 @@ const CYR: Record<string, string> = {
   ь: 'KeyM',
 };
 
-function ChatApp({ onServerChange, onSignOut, userName }: ChatAppProps): ReactElement {
+function ChatApp({ onSignOut, userName }: ChatAppProps): ReactElement {
   const view = useChatStore((state) => state.view);
   const navOpen = useChatStore((state) => state.navOpen);
   const servers = useChatStore((state) => state.servers);
@@ -65,15 +64,7 @@ function ChatApp({ onServerChange, onSignOut, userName }: ChatAppProps): ReactEl
   const openChannel = useChatStore((state) => state.openChannel);
   const setUserName = useChatStore((state) => state.setUserName);
   const addToast = useChatStore((state) => state.addToast);
-  const initChat = useChatStore((state) => state.initChat);
-
-  useEffect(() => {
-    initChat().catch(() => {});
-  }, [initChat]);
-
-  useEffect(() => {
-    onServerChange?.(curServerId);
-  }, [curServerId, onServerChange]);
+  useEffect(() => resetChat, []);
 
   useEffect(() => {
     if (userName) {
@@ -210,7 +201,7 @@ function ChatApp({ onServerChange, onSignOut, userName }: ChatAppProps): ReactEl
 
   return (
     <div className="gl-app-wrapper">
-      <div className={`app${navOpen ? 'nav-open' : ''}`}>
+      <div className={['app', navOpen ? 'nav-open' : ''].filter(Boolean).join(' ')}>
         <div
           className="nav-scrim"
           id="navScrim"

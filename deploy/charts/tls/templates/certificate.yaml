@@ -1,0 +1,15 @@
+{{- if .Values.domain }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ .Values.certificate.secretName }}
+spec:
+  secretName: {{ .Values.certificate.secretName }}
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: {{ .Values.issuer.name }}
+  dnsNames:
+    - {{ .Values.domain | quote }}
+    - {{ printf "auth.%s" .Values.domain | quote }}
+{{- end }}

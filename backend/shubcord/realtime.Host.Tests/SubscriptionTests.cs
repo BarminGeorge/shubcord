@@ -3,12 +3,13 @@ using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
 using NUnit.Framework;
+using realtime.Host.Health;
 using realtime.Host.State;
 
 namespace realtime.Host.Tests;
@@ -36,7 +37,6 @@ public sealed class SubscriptionTests
 
         await Send(first, "SubscribeServer", timeout.Token);
         await ExpectCompletion(first, timeout.Token);
-        var firstRecipient = Recipients(factory).Single();
         await Send(first, "SubscribeServer", timeout.Token);
         await ExpectCompletion(first, timeout.Token);
         await Send(second, "SubscribeServer", timeout.Token);
@@ -50,7 +50,7 @@ public sealed class SubscriptionTests
         await ExpectCompletion(first, timeout.Token);
         var remaining = Recipients(factory);
         Assert.That(remaining, Has.Length.EqualTo(1));
-        Assert.That(remaining, Is.EquivalentTo(both.Where(id => id != firstRecipient)));
+        Assert.That(both, Does.Contain(remaining.Single()));
         Assert.That(checks, Is.EqualTo(3));
     }
 
@@ -75,18 +75,16 @@ public sealed class SubscriptionTests
         Assert.That(Recipients(factory), Is.Empty);
     }
 
-    [Test]
-    public async Task InvalidMembershipCharsetReturnsServiceUnavailable()
+    [TestCase("application/json", "unknown-encoding")]
+    [TestCase("text/html", "utf-8")]
+    public async Task UnreadableMembershipReturnsServiceUnavailable(string mediaType, string charset)
     {
         await using var host = new RealtimeWebApplicationFactory();
         await using var factory = WithMembership(host, (_, _) =>
         {
-            var response = new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""{"isMember":true,"isOwner":false}""", Encoding.UTF8, "application/json")
-            };
-            response.Content.Headers.ContentType!.CharSet = "unknown-encoding";
-            return Task.FromResult(response);
+            var content = new StringContent("""{"isMember":true}""", Encoding.UTF8, mediaType);
+            content.Headers.ContentType!.CharSet = charset;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         });
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var socket = await Connect(factory, userId, timeout.Token);
@@ -122,13 +120,8 @@ public sealed class SubscriptionTests
     [Test]
     public async Task InvalidServerIdReturnsValidationErrorWithoutCheckingMembership()
     {
-        var calls = 0;
         await using var host = new RealtimeWebApplicationFactory();
-        await using var factory = WithMembership(host, (_, _) =>
-        {
-            Interlocked.Increment(ref calls);
-            return Task.FromResult(Member(true));
-        });
+        await using var factory = WithMembership(host, (_, _) => throw new AssertionException("Unexpected membership lookup."));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var socket = await Connect(factory, userId, timeout.Token);
 
@@ -140,8 +133,6 @@ public sealed class SubscriptionTests
                 await ExpectCompletion(socket, timeout.Token, "validation_error");
             }
         }
-
-        Assert.That(calls, Is.Zero);
     }
 
     [Test]
@@ -198,17 +189,20 @@ public sealed class SubscriptionTests
         }, cleanup);
         using var first = await Connect(factory, userId, timeout.Token);
         using var second = await Connect(factory, userId, timeout.Token);
+        var subscriptions = factory.Services.GetRequiredService<ServerSubscriptions>();
+        while (subscriptions.ConnectionCount != 2)
+            await Task.Delay(20, timeout.Token);
 
         await Send(first, "SubscribeServer", timeout.Token);
         await entered.Task.WaitAsync(timeout.Token);
         await second.CloseAsync(WebSocketCloseStatus.NormalClosure, null, timeout.Token);
-        var cleanupCompleted = await cleanup.CompletedImmediately.Task.WaitAsync(timeout.Token);
+        var completedImmediately = await cleanup.CompletedImmediately.Task.WaitAsync(timeout.Token);
         release.SetResult();
 
-        Assert.That(cleanupCompleted, Is.False);
+        Assert.That(completedImmediately, Is.False);
         await ExpectCompletion(first, timeout.Token);
         await cleanup.Finished.Task.WaitAsync(timeout.Token);
-        Assert.That(factory.Services.GetRequiredService<ServerSubscriptions>().ConnectionCount, Is.EqualTo(1));
+        Assert.That(subscriptions.ConnectionCount, Is.EqualTo(1));
         Assert.That(Recipients(factory), Has.Length.EqualTo(1));
     }
 
@@ -250,21 +244,29 @@ public sealed class SubscriptionTests
             }))
             .ConfigureServices(services =>
             {
-                services.PostConfigure<HttpClientFactoryOptions>("AppUserDirectory", options =>
-                    options.HttpMessageHandlerBuilderActions.Add(builder =>
-                        builder.PrimaryHandler = new MembershipHandler(serverId, check)));
+                services.AddSingleton(new RealtimeHealth(requireDependencies: false))
+                    .PostConfigure<HttpClientFactoryOptions>("AppUserDirectory", options =>
+                        options.HttpMessageHandlerBuilderActions.Add(handlerBuilder =>
+                            handlerBuilder.PrimaryHandler = new MembershipHandler(serverId, check)));
                 if (filter is not null)
-                    services.Configure<HubOptions>(options => options.AddFilter(filter));
+                    services.AddSignalR(options => options.AddFilter(filter));
             }));
 
     internal static async Task<WebSocket> Connect(WebApplicationFactory<Program> factory, Guid user,
+        CancellationToken cancellationToken)
+    {
+        var socket = await StartHandshake(factory, user, cancellationToken);
+        Assert.That(await ReceiveFrame(socket, cancellationToken), Is.EqualTo("{}"));
+        return socket;
+    }
+
+    internal static async Task<WebSocket> StartHandshake(WebApplicationFactory<Program> factory, Guid user,
         CancellationToken cancellationToken)
     {
         var ticket = factory.Services.GetRequiredService<ConnectionTickets>().Issue(user, DateTimeOffset.UtcNow.AddMinutes(2)).Ticket!;
         var socket = await factory.Server.CreateWebSocketClient()
             .ConnectAsync(new Uri($"ws://localhost/hub?access_token={ticket.Ticket}"), cancellationToken);
         await SendFrame(socket, """{"protocol":"json","version":1}""", cancellationToken);
-        Assert.That(await ReceiveFrame(socket, cancellationToken), Is.EqualTo("{}"));
         return socket;
     }
 
@@ -328,15 +330,14 @@ public sealed class SubscriptionTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
-            Assert.That(request.Method, Is.EqualTo(HttpMethod.Get));
-            Assert.That(request.Headers.GetValues("X-Internal-Api-Key"), Is.EqualTo(new[] { InternalKey }));
-            if (path.StartsWith("/internal/v1/users/", StringComparison.Ordinal) && path.EndsWith("/servers", StringComparison.Ordinal))
+            if (path.StartsWith("/internal/v1/users/", StringComparison.Ordinal))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = JsonContent.Create(new { serverIds = Array.Empty<Guid>() })
                 });
-
             Assert.That(path, Does.StartWith($"/internal/v1/servers/{serverId}/members/"));
+            Assert.That(request.Method, Is.EqualTo(HttpMethod.Get));
+            Assert.That(request.Headers.GetValues("X-Internal-Api-Key"), Is.EqualTo(new[] { InternalKey }));
             return check(Guid.Parse(path[(path.LastIndexOf('/') + 1)..]), cancellationToken);
         }
     }

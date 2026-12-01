@@ -38,6 +38,16 @@ app_body="$(cat <<JSON
 }
 JSON
 )"
+if [ "$IDP_SCHEME" = https ]; then
+    app_body="$(printf '%s' "$app_body" | idp_python -c '
+import json, sys
+body = json.load(sys.stdin)
+for key in ("redirectUris", "postLogoutRedirectUris"):
+    body[key] = [uri for uri in body[key] if uri.startswith("https://")]
+body["devMode"] = False
+print(json.dumps(body))
+')"
+fi
 
 project_id="$(idp_api POST /management/v1/projects/_search '{}' \
     | idp_python -c 'import json,sys

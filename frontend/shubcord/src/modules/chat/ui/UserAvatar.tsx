@@ -18,7 +18,7 @@ function UserAvatar({ userId, size = 32, className = '' }: UserAvatarProps): Rea
   return (
     <span className={`avw ${className}`.trim()}>
       <span
-        className={`av${user?.img ? '' : 'ini'}`}
+        className={['av', user?.img ? '' : 'ini'].filter(Boolean).join(' ')}
         style={{
           width: `${size}px`,
           height: `${size}px`,

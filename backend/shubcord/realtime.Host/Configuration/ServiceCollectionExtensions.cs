@@ -23,12 +23,13 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<ConnectionTickets>();
         services.AddSingleton<ServerSubscriptions>();
-        services.AddTransient<SubscriptionCommands>();
         services.AddSingleton<MembershipChecks>();
         services.AddSingleton<RealtimeSender>();
         services.AddSingleton<RealtimeHealth>();
-        services.AddHostedService<MembershipRetryWorker>();
-        services.AddHttpClient<AppUserDirectory>(client =>
+        services.AddRealtimeMessaging(configuration);
+        services.AddHostedService<RealtimeBackgroundService>();
+        services.AddSingleton<AppUserDirectory>();
+        services.AddHttpClient(nameof(AppUserDirectory), client =>
         {
             client.Timeout = TimeSpan.FromSeconds(2);
             if (Uri.TryCreate(configuration["InternalApi:AppUrl"], UriKind.Absolute, out var address))

@@ -1,10 +1,7 @@
 # Внешние интеграции
 
-`AppUserDirectory` обращается к внутреннему API app за `userId` при выдаче ticket.
-Потребители RabbitMQ/MassTransit и фоновые проверки зависимостей относятся
-к следующим этапам.
-Нельзя заменять недоступность app пустыми данными или успешной проверкой прав.
-Контракты событий будут общими с app и worker, без ссылок на проекты сервисов.
+`AppUserDirectory` вызывает внутренний API app с общим ключом.
+`RealtimeEventConsumer` получает события из `shubcord-realtime` и передаёт
+их в SignalR. Потребитель перепроверяет членство в app при вступлении и выходе.
 
-Контракты: [app](../../../../docs/app/api.md),
-[RabbitMQ](../../../../docs/messaging/api.md).
+[API app](../../../../docs/app/api.md) и [контракт RabbitMQ](../../../../docs/messaging/api.md)

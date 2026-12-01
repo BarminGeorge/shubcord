@@ -8,8 +8,8 @@ export type {
   DialogType,
   LogEntry,
   LogType,
-  MessageStatus,
   Server,
   ToastItem,
   UserProfile,
 } from './model/types';
+export { attachChatRealtime } from './lib/chat-realtime';

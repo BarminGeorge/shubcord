@@ -93,6 +93,7 @@ SPA через `X-User-Id`.
 | Метод и путь | Запрос / ответ |
 |---|---|
 | `POST /internal/v1/users/resolve` | `{iss, sub}` из проверенного JWT → `{userId}` |
+| `GET /internal/v1/ready` | `204` после проверки внутреннего ключа и чтения из базы |
 | `GET /internal/v1/users/{userId}/servers` | `{serverIds: [...]}` — полный текущий набор серверов членства для онлайна |
 | `GET /internal/v1/servers/{serverId}/members/{userId}` | `{isMember, isOwner}`; отсутствие членства или сервера → `isMember:false, isOwner:false` |
 | `GET /internal/v1/servers/{serverId}/channels/{channelId}` | `{channelId, serverId}`; `404 resource.not_found`, если канал не найден или принадлежит другому серверу |

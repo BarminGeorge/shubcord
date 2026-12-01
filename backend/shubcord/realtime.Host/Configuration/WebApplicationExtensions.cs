@@ -9,7 +9,7 @@ public static class WebApplicationExtensions
 {
     public static WebApplication UseRealtime(this WebApplication app)
     {
-        app.UseShubcordRequestLogging(includeProbeRequests: true);
+        app.UseShubcordRequestLogging();
         app.UseWebSockets();
         app.Use(async (context, next) =>
         {
@@ -19,7 +19,7 @@ public static class WebApplicationExtensions
                 if (query.TryGetValue("access_token", out var values))
                 {
                     context.Request.QueryString = QueryString.Empty;
-                    if (values.Count == 1 && values[0] is { } value)
+                    if (values.Count == 1 && values[0] is { Length: 64 } value)
                         context.Items[TicketAuthenticationHandler.TicketItem] = value;
                 }
 
