@@ -183,6 +183,59 @@ describe('chat realtime binding', () => {
     expect(vi.mocked(connection.invoke).mock.calls).toEqual([['SubscribeServer', 'other-server']]);
   });
 
+  it('marks presence stale on a failed periodic read and refreshes it when the tab becomes visible', async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const { connection } = fakeConnection();
+    try {
+      dispose = attachChatRealtime(connection).dispose;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(useChatStore.getState().presenceStale).toBe(false);
+
+      vi.mocked(connection.invoke).mockRejectedValueOnce(new Error('service_unavailable'));
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(connection.invoke).toHaveBeenLastCalledWith('GetPresence', 'server');
+      expect(useChatStore.getState()).toMatchObject({
+        presenceStale: true,
+        onlineIds: ['me', 'other'],
+      });
+
+      visibility.mockReturnValue('hidden');
+      vi.mocked(connection.invoke).mockClear();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(connection.invoke).not.toHaveBeenCalled();
+
+      visibility.mockReturnValue('visible');
+      vi.mocked(connection.invoke).mockResolvedValueOnce({ serverId: 'server', onlineUserIds: [] });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(connection.invoke).toHaveBeenCalledWith('GetPresence', 'server');
+      expect(useChatStore.getState()).toMatchObject({ presenceStale: false, onlineIds: [] });
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
+  it('refreshes the server list for a membership event outside the selected server', async () => {
+    const { connection, emit } = fakeConnection();
+    dispose = attachChatRealtime(connection).dispose;
+    await settle();
+    const servers = (await apiGetServers(new AbortController().signal)).filter(
+      ({ id }) => id === 'server'
+    );
+
+    await vi.mocked(apiGetServers).withImplementation(
+      async () => servers,
+      async () => {
+        emit('ServerMembershipChanged', { serverId: 'other-server' });
+        await vi.waitFor(() =>
+          expect(useChatStore.getState().servers.map(({ id }) => id)).toEqual(['server'])
+        );
+        expect(useChatStore.getState().curServerId).toBe('server');
+      }
+    );
+  });
+
   it('removes a subscription that completes after the user switches servers', async () => {
     vi.useFakeTimers();
     const { connection } = fakeConnection();

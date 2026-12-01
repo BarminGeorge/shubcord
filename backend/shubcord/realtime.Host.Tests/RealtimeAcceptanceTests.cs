@@ -378,19 +378,22 @@ public sealed class RealtimeAcceptanceTests
     public async Task ANewTabCanSubscribeBeforeTheLastAbortedTabFinishesCleanup()
     {
         var unavailable = false;
+        var serversUnavailable = false;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         var token = timeout.Token;
         var delayed = new DelayFirstDisconnect(token);
         var clock = new AdjustableClock();
         await using var host = new RealtimeWebApplicationFactory();
         await using var configured = WithDirectory(host, (path, _) => Task.FromResult(
-            unavailable && path == UserMembership(author)
+            (unavailable && path == UserMembership(author)) || (serversUnavailable && path == UserServers(author))
                 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
                 : Lookup(path)), manualClock: clock);
         await using var factory = configured.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
             services.Configure<HubOptions>(options => options.AddFilter(delayed))));
         using var oldTab = await SubscriptionTests.Connect(factory, author, token);
         await Subscribe(oldTab, token);
+        using var observerSocket = await SubscriptionTests.Connect(factory, observer, token);
+        await Subscribe(observerSocket, token);
         var checks = factory.Services.GetRequiredService<MembershipChecks>();
         unavailable = true;
         await checks.RecheckAsync(author, server, token);
@@ -400,16 +403,65 @@ public sealed class RealtimeAcceptanceTests
             await oldTab.CloseAsync(WebSocketCloseStatus.NormalClosure, null, token);
             await delayed.Entered.Task.WaitAsync(token);
             unavailable = false;
+            serversUnavailable = true;
             using var newTab = await SubscriptionTests.Connect(factory, author, token);
             await Subscribe(newTab, token);
+            var beforeRetry = await Send(observerSocket, "GetPresence", [server], token);
+            Assert.That(OnlineUsers(await Read(observerSocket, frame => HasInvocation(frame, beforeRetry), token)),
+                Is.EqualTo(new[] { observer }));
+
+            serversUnavailable = false;
             clock.Offset = TimeSpan.FromMinutes(1);
             await checks.RetryAsync(token);
-            Assert.That(factory.Services.GetRequiredService<ServerSubscriptions>().GetRecipients(server), Has.Length.EqualTo(1));
+            var afterRetry = await Send(observerSocket, "GetPresence", [server], token);
+            Assert.That(OnlineUsers(await Read(observerSocket, frame => HasInvocation(frame, afterRetry), token)),
+                Is.EquivalentTo(new[] { observer, author }));
+            Assert.That(factory.Services.GetRequiredService<ServerSubscriptions>().GetRecipients(server), Has.Length.EqualTo(2));
         }
         finally
         {
             delayed.Release.TrySetResult();
         }
+    }
+
+    [Test]
+    public async Task CancellingTheFirstTabCancelsItsMembershipLoad()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var host = new RealtimeWebApplicationFactory();
+        await using var factory = WithDirectory(host, async (path, token) =>
+        {
+            if (path == UserServers(author) && entered.TrySetResult())
+            {
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    cancelled.TrySetResult();
+                    throw;
+                }
+            }
+
+            return Lookup(path);
+        });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var aborted = new CancellationTokenSource();
+        var checks = factory.Services.GetRequiredService<MembershipChecks>();
+        var connecting = checks.ConnectAsync(author, "first", aborted.Token);
+        await entered.Task.WaitAsync(timeout.Token);
+
+        aborted.Cancel();
+
+        Func<Task> complete = () => connecting.WaitAsync(timeout.Token);
+        Assert.CatchAsync<OperationCanceledException>(complete);
+        Assert.That(cancelled.Task.IsCompletedSuccessfully, Is.True);
+        Assert.That(factory.Services.GetRequiredService<ServerSubscriptions>().ConnectionCount, Is.Zero);
+        await checks.ConnectAsync(author, "second", timeout.Token);
+        Assert.That(factory.Services.GetRequiredService<ServerSubscriptions>().HasConnections(author), Is.True);
+        await checks.DisconnectAsync(author, "second");
     }
 
     [Test]

@@ -20,19 +20,21 @@ internal sealed class MembershipChecks(
     public async Task ConnectAsync(Guid userId, string connectionId, CancellationToken cancellationToken)
     {
         var registered = false;
+        Notification[] previousPresence = [];
+        Notification[] notifications;
         try
         {
-            var notifications = await subscriptions.WithUserLockAsync(userId, async () =>
+            notifications = await subscriptions.WithUserLockAsync(userId, async () =>
             {
+                var (first, changes) = subscriptions.Connect(userId, connectionId, cancellationToken);
                 registered = true;
-                if (!subscriptions.Connect(userId, connectionId, cancellationToken))
+                previousPresence = changes;
+                if (!first)
                     return [];
 
                 ClearRetries(userId);
-                return await CheckAsync(userId, null, null, lifetime.ApplicationStopping);
+                return await CheckAsync(userId, null, null, cancellationToken);
             }, cancellationToken);
-
-            await sender.SendAsync(notifications, lifetime.ApplicationStopping);
         }
         catch when (registered)
         {
@@ -40,6 +42,12 @@ internal sealed class MembershipChecks(
             await DisconnectAsync(userId, connectionId);
             throw;
         }
+        finally
+        {
+            await SendConnectionPresenceAsync(previousPresence);
+        }
+
+        await SendConnectionPresenceAsync(notifications);
     }
 
     public async Task DisconnectAsync(Guid userId, string connectionId)
@@ -52,7 +60,22 @@ internal sealed class MembershipChecks(
             return Task.FromResult(messages);
         }, CancellationToken.None);
 
-        await sender.SendAsync(notifications, CancellationToken.None);
+        await SendConnectionPresenceAsync(notifications);
+    }
+
+    private async Task SendConnectionPresenceAsync(Notification[] notifications)
+    {
+        try
+        {
+            await sender.SendAsync(notifications, lifetime.ApplicationStopping);
+        }
+        catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Could not send realtime connection presence notifications.");
+        }
     }
 
     private void ClearRetries(Guid userId)

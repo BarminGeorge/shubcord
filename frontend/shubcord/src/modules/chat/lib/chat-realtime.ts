@@ -95,6 +95,9 @@ export function attachChatRealtime(connection: HubConnection): {
               return;
             }
             healthy.delete(key);
+            if (key === 'presence') {
+              store.setState({ presenceStale: true });
+            }
             if (
               key !== 'servers' &&
               error instanceof ChatApiError &&
@@ -203,7 +206,7 @@ export function attachChatRealtime(connection: HubConnection): {
         throw new Error('Invalid presence snapshot.');
       }
       if (!signal.aborted) {
-        store.setState({ onlineIds: snapshot.onlineUserIds.map(displayId) });
+        store.setState({ onlineIds: snapshot.onlineUserIds.map(displayId), presenceStale: false });
       }
       return;
     }
@@ -306,7 +309,7 @@ export function attachChatRealtime(connection: HubConnection): {
     lastTyping = 0;
     typers.clear();
     updateTypers();
-    store.setState({ offline: true, onlineIds: [] });
+    store.setState({ offline: true, presenceStale: true });
     schedule(...datasets);
   }
 
@@ -319,7 +322,7 @@ export function attachChatRealtime(connection: HubConnection): {
     typers.clear();
     updateTypers();
     if (serverChanged) {
-      store.setState({ onlineIds: [] });
+      store.setState({ onlineIds: null, presenceStale: true });
     }
     schedule(...interrupted, ...keys);
   }
@@ -451,7 +454,13 @@ export function attachChatRealtime(connection: HubConnection): {
       window.removeEventListener('online', refreshVisible);
       window.removeEventListener('offline', resetView);
       document.removeEventListener('visibilitychange', refreshVisible);
-      store.setState({ offline: true, typers: [], onlineIds: [], signalTyping: () => undefined });
+      store.setState({
+        offline: true,
+        typers: [],
+        onlineIds: null,
+        presenceStale: true,
+        signalTyping: () => undefined,
+      });
     },
   };
 }
