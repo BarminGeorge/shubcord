@@ -15,16 +15,7 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
             return null;
 
         response.EnsureSuccessStatusCode();
-        ResolvedUser? result;
-        try
-        {
-            result = await response.Content.ReadFromJsonAsync<ResolvedUser>(cancellationToken);
-        }
-        catch (InvalidOperationException exception)
-        {
-            throw new JsonException("Internal app API returned an unreadable user response.", exception);
-        }
-
+        var result = await ReadPayloadAsync<ResolvedUser>(response.Content, cancellationToken);
         if (result is null || result.UserId == Guid.Empty)
             throw new JsonException("Internal app API returned an invalid user ID.");
 
@@ -36,7 +27,7 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
         using var request = CreateRequest(HttpMethod.Get, $"/internal/v1/servers/{serverId}/members/{userId}");
         using var response = await client.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
-        var result = await response.Content.ReadFromJsonAsync<Membership>(cancellationToken);
+        var result = await ReadPayloadAsync<Membership>(response.Content, cancellationToken);
         return result?.IsMember ?? throw new JsonException("Internal app API returned an invalid membership.");
     }
 
@@ -45,7 +36,7 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
         using var request = CreateRequest(HttpMethod.Get, $"/internal/v1/users/{userId}/servers");
         using var response = await client.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
-        var result = await response.Content.ReadFromJsonAsync<UserServers>(cancellationToken);
+        var result = await ReadPayloadAsync<UserServers>(response.Content, cancellationToken);
         return result?.ServerIds ?? throw new JsonException("Internal app API returned an invalid server list.");
     }
 
@@ -56,7 +47,7 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
         if (response.StatusCode == HttpStatusCode.NotFound)
             return false;
         response.EnsureSuccessStatusCode();
-        var result = await response.Content.ReadFromJsonAsync<Channel>(cancellationToken);
+        var result = await ReadPayloadAsync<Channel>(response.Content, cancellationToken);
         return result is not null && result.ServerId == serverId && result.ChannelId == channelId;
     }
 
@@ -70,6 +61,23 @@ internal sealed class AppUserDirectory(HttpClient client, IConfiguration configu
     public static bool IsUnavailable(Exception exception, CancellationToken cancellationToken) =>
         exception is HttpRequestException or JsonException ||
         exception is OperationCanceledException && !cancellationToken.IsCancellationRequested;
+
+    private static async Task<T?> ReadPayloadAsync<T>(HttpContent content, CancellationToken cancellationToken)
+    {
+        var mediaType = content.Headers.ContentType?.MediaType;
+        if (mediaType is null || !(mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) ||
+            mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase)))
+            throw new JsonException("Internal app API did not return JSON.");
+
+        try
+        {
+            return await content.ReadFromJsonAsync<T>(cancellationToken);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException)
+        {
+            throw new JsonException("Internal app API returned an unreadable JSON response.", exception);
+        }
+    }
 
     private HttpRequestMessage CreateRequest(HttpMethod method, string path)
     {

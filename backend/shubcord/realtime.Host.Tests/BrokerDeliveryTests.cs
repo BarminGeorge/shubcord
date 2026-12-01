@@ -130,6 +130,8 @@ public sealed class BrokerDeliveryTests
         Assert.That(healthy.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         var duringOutage = await Invoke(bobSocket, "GetPresence", args, token);
         Assert.That(duringOutage.GetProperty("error").GetString(), Does.EndWith("service_unavailable"));
+        var subscribeDuringOutage = await Invoke(bobSocket, "SubscribeServer", args, token);
+        Assert.That(subscribeDuringOutage.GetProperty("error").GetString(), Does.EndWith("service_unavailable"));
         app.FailReadiness = false;
         await ReadUntil(bobSocket, frame => Availability(frame, true), token);
         var afterOutage = await Invoke(bobSocket, "GetPresence", args, token);

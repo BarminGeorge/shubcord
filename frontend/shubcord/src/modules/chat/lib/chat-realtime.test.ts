@@ -20,6 +20,12 @@ vi.mock('./chat-api', () => ({
         { id: 'second', name: 'second' },
       ],
     },
+    {
+      id: 'other-server',
+      name: 'Other server',
+      ownerId: 'me-id',
+      channels: [],
+    },
   ]),
   apiGetMembers: vi.fn(async () => []),
   apiGetMessages: vi.fn(async () => []),
@@ -61,6 +67,7 @@ describe('chat realtime binding', () => {
 
   afterEach(() => {
     dispose();
+    vi.useRealTimers();
   });
 
   it('keeps the chat online and the presence list while switching channels', async () => {
@@ -97,5 +104,72 @@ describe('chat realtime binding', () => {
     emit('MessageEdited', { serverId: 'server', channelId: 'second' });
     await vi.waitFor(() => expect(apiGetJournal).toHaveBeenCalledTimes(1));
     expect(apiGetMessages).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks the chat offline and retries a failed subscription on the next refresh', async () => {
+    vi.useFakeTimers();
+    const { connection } = fakeConnection();
+    vi.mocked(connection.invoke).mockRejectedValueOnce(new Error('service_unavailable'));
+    dispose = attachChatRealtime(connection).dispose;
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(vi.mocked(connection.invoke).mock.calls).toEqual([['SubscribeServer', 'server']]);
+    expect(useChatStore.getState().offline).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(connection.invoke).toHaveBeenNthCalledWith(2, 'SubscribeServer', 'server');
+    expect(useChatStore.getState().offline).toBe(false);
+  });
+
+  it('retries a failed unsubscribe before subscribing to the selected server', async () => {
+    vi.useFakeTimers();
+    const { connection } = fakeConnection();
+    const binding = attachChatRealtime(connection);
+    dispose = binding.dispose;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.mocked(connection.invoke).mock.calls).toEqual([['SubscribeServer', 'server']]);
+
+    vi.mocked(connection.invoke).mockClear().mockRejectedValueOnce(new Error('Temporary error.'));
+    useChatStore.setState({ curServerId: 'other-server' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.mocked(connection.invoke).mock.calls).toEqual([['UnsubscribeServer', 'server']]);
+    expect(useChatStore.getState().offline).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(connection.invoke).toHaveBeenNthCalledWith(2, 'UnsubscribeServer', 'server');
+    expect(connection.invoke).toHaveBeenNthCalledWith(3, 'SubscribeServer', 'other-server');
+    expect(useChatStore.getState().offline).toBe(false);
+
+    vi.mocked(connection.invoke).mockClear();
+    binding.connected();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.mocked(connection.invoke).mock.calls).toEqual([['SubscribeServer', 'other-server']]);
+  });
+
+  it('removes a subscription that completes after the user switches servers', async () => {
+    vi.useFakeTimers();
+    const { connection } = fakeConnection();
+    let finishSubscribe = (): void => undefined;
+    vi.mocked(connection.invoke).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSubscribe = () => resolve({ serverId: 'server', onlineUserIds: [] });
+        })
+    );
+    dispose = attachChatRealtime(connection).dispose;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.mocked(connection.invoke).mock.calls).toEqual([['SubscribeServer', 'server']]);
+
+    useChatStore.setState({ curServerId: 'other-server' });
+    finishSubscribe();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(vi.mocked(connection.invoke).mock.calls).toEqual([
+      ['SubscribeServer', 'server'],
+      ['UnsubscribeServer', 'server'],
+      ['SubscribeServer', 'other-server'],
+    ]);
   });
 });

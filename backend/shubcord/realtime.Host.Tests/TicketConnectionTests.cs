@@ -102,14 +102,15 @@ public sealed class TicketConnectionTests
         Assert.That(response.StatusCode, Is.EqualTo(expected));
     }
 
-    [Test]
-    public async Task InvalidAppResponseCharsetReturnsServiceUnavailable()
+    [TestCase("application/json", "unsupported-test-charset")]
+    [TestCase("text/html", "utf-8")]
+    public async Task UnreadableAppResponseReturnsServiceUnavailable(string mediaType, string charset)
     {
         using var key = RSA.Create(2048);
         await using var factory = Factory(key, HttpStatusCode.OK, resolve: _ =>
         {
-            var content = new StringContent(JsonSerializer.Serialize(new { userId }), Encoding.UTF8, "application/json");
-            content.Headers.ContentType!.CharSet = "unsupported-test-charset";
+            var content = new StringContent(JsonSerializer.Serialize(new { userId }), Encoding.UTF8, mediaType);
+            content.Headers.ContentType!.CharSet = charset;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         });
         using var client = factory.CreateClient();
