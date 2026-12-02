@@ -46,30 +46,30 @@ internal sealed class RealtimeHub(
                 Context.ConnectionId, UserId);
     }
 
-    public Task<PresenceSnapshot> SubscribeServer(Guid serverId)
+    public Task<PresenceSnapshot> SubscribeServer(string? serverId)
     {
-        ValidateServer(serverId);
+        var id = ParseServerId(serverId);
         EnsureReady();
         return subscriptions.WithUserLockAsync(UserId, async () =>
         {
-            subscriptions.CheckSubscription(UserId, Context.ConnectionId, serverId, false);
-            if (!await CheckAppAsync(token => directory.IsMemberAsync(UserId, serverId, token)))
+            subscriptions.CheckSubscription(UserId, Context.ConnectionId, id, false);
+            if (!await CheckAppAsync(token => directory.IsMemberAsync(UserId, id, token)))
             {
-                subscriptions.Unsubscribe(Context.ConnectionId, serverId);
+                subscriptions.Unsubscribe(Context.ConnectionId, id);
                 throw new HubException("server.membership_required");
             }
 
             Context.ConnectionAborted.ThrowIfCancellationRequested();
             EnsureReady();
-            return subscriptions.Subscribe(Context.ConnectionId, serverId);
+            return subscriptions.Subscribe(Context.ConnectionId, id);
         }, Context.ConnectionAborted);
     }
 
-    public Task UnsubscribeServer(Guid serverId)
+    public Task UnsubscribeServer(string? serverId)
     {
-        ValidateServer(serverId);
+        var id = ParseServerId(serverId);
         return subscriptions.WithUserLockAsync(UserId,
-            () => Task.FromResult(subscriptions.Unsubscribe(Context.ConnectionId, serverId)), Context.ConnectionAborted);
+            () => Task.FromResult(subscriptions.Unsubscribe(Context.ConnectionId, id)), Context.ConnectionAborted);
     }
 
     public PresenceSnapshot GetPresence(Guid serverId)
@@ -114,6 +114,11 @@ internal sealed class RealtimeHub(
         if (serverId == Guid.Empty)
             throw new HubException("validation_error");
     }
+
+    private static Guid ParseServerId(string? serverId) =>
+        Guid.TryParseExact(serverId, "D", out var id) && id != Guid.Empty
+            ? id
+            : throw new HubException("validation_error");
 
     private async Task<bool> CheckAppAsync(Func<CancellationToken, Task<bool>> action)
     {

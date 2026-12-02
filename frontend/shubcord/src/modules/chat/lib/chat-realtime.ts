@@ -170,10 +170,12 @@ export function attachChatRealtime(connection: HubConnection): {
       const connectionId = connection.connectionId;
       let snapshot: unknown;
       if (subscribed !== serverId) {
-        const previous = subscribed;
-        subscribed = undefined;
-        if (previous) {
-          await connection.invoke('UnsubscribeServer', previous);
+        if (subscribed) {
+          await connection.invoke('UnsubscribeServer', subscribed);
+          if (connection.connectionId !== connectionId) {
+            return;
+          }
+          subscribed = undefined;
         }
         if (!serverId || signal.aborted) {
           return;
@@ -186,8 +188,12 @@ export function attachChatRealtime(connection: HubConnection): {
         try {
           snapshot = await connection.invoke('GetPresence', serverId);
         } catch (error) {
-          subscribed = undefined;
-          if (error instanceof Error && error.message.includes('subscription.required')) {
+          if (
+            connection.connectionId === connectionId &&
+            error instanceof Error &&
+            error.message.includes('subscription.required')
+          ) {
+            subscribed = undefined;
             schedule('presence');
           }
           throw error;
