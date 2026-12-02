@@ -49,6 +49,8 @@ internal sealed class ServerSubscriptions
         lock (gate)
         {
             var first = UserConnections(userId).Length == 0;
+            if (first)
+                paused.RemoveWhere(pair => pair.UserId == userId);
             memberships.TryAdd(userId, new HashSet<Guid>());
             connections.Add(connectionId, new Connection(userId, aborted));
             return first;

@@ -28,7 +28,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<RealtimeHealth>();
         services.AddRealtimeMessaging(configuration);
         services.AddHostedService<RealtimeBackgroundService>();
-        services.AddHttpClient<AppUserDirectory>(client =>
+        services.AddSingleton<AppUserDirectory>();
+        services.AddHttpClient(nameof(AppUserDirectory), client =>
         {
             client.Timeout = TimeSpan.FromSeconds(2);
             if (Uri.TryCreate(configuration["InternalApi:AppUrl"], UriKind.Absolute, out var address))

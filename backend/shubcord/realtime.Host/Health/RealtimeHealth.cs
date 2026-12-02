@@ -12,11 +12,19 @@ internal sealed class RealtimeHealth(bool requireDependencies) : IHealthCheck
 
     public volatile bool Ready;
     public volatile bool Failed;
+    private object? appAuthorizationFailure;
 
-    public bool AllowHubMethods => !requireDependencies || Ready && !Failed;
+    public object? AppAuthorizationFailure => Volatile.Read(ref appAuthorizationFailure);
+    public bool IsReady => Ready && !Failed && AppAuthorizationFailure is null;
+    public bool AllowHubMethods => !requireDependencies || IsReady;
+
+    public bool MarkAppAuthorizationFailure() => Interlocked.Exchange(ref appAuthorizationFailure, new object()) is null;
+
+    public void ClearAppAuthorizationFailure(object? observedFailure) =>
+        Interlocked.CompareExchange(ref appAuthorizationFailure, null, observedFailure);
 
     public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken) =>
-        Task.FromResult(!Failed && (!context.Registration.Tags.Contains("ready") || Ready)
+        Task.FromResult(!Failed && (!context.Registration.Tags.Contains("ready") || IsReady)
             ? HealthCheckResult.Healthy()
             : HealthCheckResult.Unhealthy("Realtime is unavailable."));
 }
@@ -67,8 +75,15 @@ internal sealed class RealtimeBackgroundService(
 
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
         var failures = 0;
+        var announcedReady = health.IsReady;
         do
         {
+            if (announcedReady && !health.IsReady && !health.Failed)
+            {
+                await sender.BroadcastAvailabilityAsync(false, cancellationToken);
+                announcedReady = false;
+            }
+
             var available = bus.CheckHealth().Status == BusHealthStatus.Healthy;
             if (available)
             {
@@ -83,11 +98,13 @@ internal sealed class RealtimeBackgroundService(
             }
 
             failures = available ? 0 : Math.Min(failures + 1, 2);
-            if (available != health.Ready && (available || failures == 2))
-            {
+            if (available || failures == 2)
                 health.Ready = available;
-                if (!health.Failed)
-                    await sender.BroadcastAvailabilityAsync(available, cancellationToken);
+            var ready = health.IsReady;
+            if (ready != announcedReady && !health.Failed)
+            {
+                await sender.BroadcastAvailabilityAsync(ready, cancellationToken);
+                announcedReady = ready;
             }
         } while (await timer.WaitForNextTickAsync(cancellationToken));
     }

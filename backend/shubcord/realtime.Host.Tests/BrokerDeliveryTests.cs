@@ -228,7 +228,7 @@ public sealed class BrokerDeliveryTests
                     Json(new { serverIds = AliceMember ? new[] { server } : Array.Empty<Guid>() }),
                 var value when value == $"/internal/v1/users/{bob}/servers" => Json(new { serverIds = new[] { server } }),
                 var value when value.EndsWith($"/members/{alice}", StringComparison.Ordinal) => FailAliceCheck
-                    ? new HttpResponseMessage(HttpStatusCode.Forbidden)
+                    ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
                     : Json(new { isMember = AliceMember }),
                 var value when value.EndsWith($"/members/{bob}", StringComparison.Ordinal) => Json(new { isMember = true }),
                 var value when value.EndsWith($"/channels/{channel}", StringComparison.Ordinal) =>

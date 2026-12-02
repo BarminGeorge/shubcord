@@ -106,6 +106,41 @@ describe('chat realtime binding', () => {
     expect(apiGetMessages).toHaveBeenCalledTimes(1);
   });
 
+  it('clears cached data and switches away when access to the selected server is revoked', async () => {
+    const { connection, emit } = fakeConnection();
+    dispose = attachChatRealtime(connection).dispose;
+    await settle();
+    const allowed = useChatStore.getState().servers.filter((server) => server.id !== 'server');
+    await vi.mocked(apiGetServers).withImplementation(
+      async () => allowed.map(({ id, name }) => ({ id, name, ownerId: 'me-id', channels: [] })),
+      async () => {
+        expect(useChatStore.getState().messages).toHaveProperty('server/first');
+
+        emit('ServerAccessRevoked', { serverId: 'server', code: 'server.membership_required' });
+
+        expect(useChatStore.getState().curServerId).toBe('other-server');
+        expect(useChatStore.getState().messages).not.toHaveProperty('server/first');
+        await settle();
+        expect(useChatStore.getState().servers.map(({ id }) => id)).toEqual(['other-server']);
+      }
+    );
+  });
+
+  it('reloads the selected server and open channel after a resync request', async () => {
+    const { connection, emit } = fakeConnection();
+    dispose = attachChatRealtime(connection).dispose;
+    await settle();
+    vi.mocked(apiGetServers).mockClear();
+    vi.mocked(apiGetMessages).mockClear();
+
+    emit('ServerResyncRequired', { serverId: 'server' });
+
+    await vi.waitFor(() => {
+      expect(apiGetServers).toHaveBeenCalled();
+      expect(apiGetMessages).toHaveBeenCalledWith('server', 'first', expect.anything());
+    });
+  });
+
   it('marks the chat offline and retries a failed subscription on the next refresh', async () => {
     vi.useFakeTimers();
     const { connection } = fakeConnection();
