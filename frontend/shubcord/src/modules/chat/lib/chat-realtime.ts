@@ -374,7 +374,14 @@ export function attachChatRealtime(connection: HubConnection): {
   onServer('MemberLeft', ['members', 'journal', 'presence']);
   onServer('ChannelCreated', ['servers', 'journal']);
   onServer('PresenceChanged', ['presence']);
-  onServer('ServerResyncRequired', [...datasets]);
+  connection.on('ServerResyncRequired', (payload: unknown) => {
+    if (serverEvent(payload) && payload.serverId === store.getState().curServerId) {
+      lastTyping = 0;
+      typers.clear();
+      updateTypers();
+      schedule(...datasets);
+    }
+  });
   connection.on('ServerMembershipChanged', () => schedule(...datasets));
   connection.on('ServerAccessRevoked', (payload: unknown) => {
     if (serverEvent(payload)) {
@@ -396,6 +403,7 @@ export function attachChatRealtime(connection: HubConnection): {
       payload.channelId !== state.curChannelId ||
       !('userId' in payload) ||
       typeof payload.userId !== 'string' ||
+      !payload.userId ||
       payload.userId === state.meId ||
       !('expiresAt' in payload) ||
       typeof payload.expiresAt !== 'string'
@@ -413,7 +421,13 @@ export function attachChatRealtime(connection: HubConnection): {
     signalTyping: (): void => {
       const { offline, curServerId, curChannelId } = store.getState();
       const now = Date.now();
-      if (!offline && curServerId && curChannelId && now - lastTyping >= 3000) {
+      if (
+        !offline &&
+        curServerId &&
+        curServerId === subscribed &&
+        curChannelId &&
+        now - lastTyping >= 3000
+      ) {
         lastTyping = now;
         void connection.invoke('StartTyping', curServerId, curChannelId).catch(() => undefined);
       }

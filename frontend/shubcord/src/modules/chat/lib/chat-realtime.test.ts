@@ -141,6 +141,48 @@ describe('chat realtime binding', () => {
     });
   });
 
+  it('limits outgoing typing and keeps only current, unexpired signals from other users', async () => {
+    vi.useFakeTimers();
+    const { connection, emit } = fakeConnection();
+    dispose = attachChatRealtime(connection).dispose;
+    await vi.advanceTimersByTimeAsync(0);
+    const { signalTyping } = useChatStore.getState();
+    signalTyping();
+    signalTyping();
+    const typingCalls = vi
+      .mocked(connection.invoke)
+      .mock.calls.filter(([name]) => name === 'StartTyping');
+    expect(typingCalls).toEqual([['StartTyping', 'server', 'first']]);
+
+    function signal(userId: string, channelId: string, ttl: number): void {
+      emit('TypingStarted', {
+        serverId: 'server',
+        channelId,
+        userId,
+        expiresAt: new Date(Date.now() + ttl).toISOString(),
+      });
+    }
+
+    signal('me-id', 'first', 5000);
+    signal('other', 'second', 5000);
+    signal('other', 'first', -1);
+    expect(useChatStore.getState().typers).toEqual([]);
+
+    signal('other', 'first', 5000);
+    signal('other', 'first', 2000);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(useChatStore.getState().typers).toEqual(['other']);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(useChatStore.getState().typers).toEqual([]);
+
+    signal('other', 'first', 5000);
+    emit('ServerResyncRequired', { serverId: 'server' });
+    expect(useChatStore.getState().typers).toEqual([]);
+    signal('other', 'first', 5000);
+    useChatStore.setState({ curChannelId: 'second' });
+    expect(useChatStore.getState().typers).toEqual([]);
+  });
+
   it('marks the chat offline and retries a failed subscription on the next refresh', async () => {
     vi.useFakeTimers();
     const { connection } = fakeConnection();

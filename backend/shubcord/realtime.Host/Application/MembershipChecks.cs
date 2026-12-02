@@ -33,7 +33,7 @@ internal sealed class MembershipChecks(
                     return [];
 
                 ClearRetries(userId);
-                return await CheckAsync(userId, null, null, cancellationToken);
+                return (await CheckAsync(userId, null, null, cancellationToken)).Notifications;
             }, cancellationToken);
         }
         catch when (registered)
@@ -94,9 +94,24 @@ internal sealed class MembershipChecks(
 
     public async Task RecheckAsync(Guid userId, Guid serverId, CancellationToken cancellationToken)
     {
-        var notifications = await subscriptions.WithUserLockAsync(userId,
+        var (_, notifications) = await subscriptions.WithUserLockAsync(userId,
             () => CheckAsync(userId, serverId, null, cancellationToken), cancellationToken);
         await sender.SendAsync(notifications, cancellationToken);
+    }
+
+    public async Task<(bool Current, bool? IsMember)> RecheckTypingMembershipAsync(Guid userId, Guid serverId,
+        string connectionId, object subscription, CancellationToken cancellationToken)
+    {
+        var (current, isMember, notifications) = await subscriptions.WithUserLockAsync(userId, async () =>
+        {
+            if (!subscriptions.IsCurrentTypingSubscription(userId, connectionId, serverId, subscription))
+                return (false, (bool?)null, Array.Empty<Notification>());
+
+            var result = await CheckAsync(userId, serverId, null, cancellationToken);
+            return (true, result.IsMember, result.Notifications);
+        }, cancellationToken);
+        await sender.SendAsync(notifications, cancellationToken);
+        return (current, isMember);
     }
 
     public async Task RetryAsync(CancellationToken cancellationToken)
@@ -107,10 +122,10 @@ internal sealed class MembershipChecks(
             var (userId, serverId) = item.Key;
             try
             {
-                var notifications = await subscriptions.WithUserLockAsync(userId, () =>
+                var notifications = await subscriptions.WithUserLockAsync(userId, async () =>
                     retries.TryGetValue(item.Key, out var current) && ReferenceEquals(current, item.Value)
-                        ? CheckAsync(userId, serverId, current, token)
-                        : Task.FromResult<Notification[]>([]), token);
+                        ? (await CheckAsync(userId, serverId, current, token)).Notifications
+                        : [], token);
                 await sender.SendAsync(notifications, token);
             }
             catch (Exception exception) when (!token.IsCancellationRequested)
@@ -122,14 +137,14 @@ internal sealed class MembershipChecks(
         });
     }
 
-    private async Task<Notification[]> CheckAsync(Guid userId, Guid? serverId, Retry? retry,
+    private async Task<(bool? IsMember, Notification[] Notifications)> CheckAsync(Guid userId, Guid? serverId, Retry? retry,
         CancellationToken cancellationToken)
     {
         var key = (userId, serverId);
         if (!subscriptions.HasConnections(userId))
         {
             retries.TryRemove(key, out _);
-            return [];
+            return (null, []);
         }
 
         if (serverId is { } server)
@@ -137,11 +152,20 @@ internal sealed class MembershipChecks(
 
         try
         {
-            var notifications = serverId is { } id
-                ? subscriptions.CompleteMembershipCheck(userId, id, await directory.IsMemberAsync(userId, id, cancellationToken))
-                : subscriptions.LoadPresence(userId, await directory.GetServersAsync(userId, cancellationToken));
+            bool? isMember = null;
+            Notification[] notifications;
+            if (serverId is { } id)
+            {
+                var confirmed = await directory.IsMemberAsync(userId, id, cancellationToken);
+                isMember = confirmed;
+                notifications = subscriptions.CompleteMembershipCheck(userId, id, confirmed);
+            }
+            else
+            {
+                notifications = subscriptions.LoadPresence(userId, await directory.GetServersAsync(userId, cancellationToken));
+            }
             retries.TryRemove(key, out _);
-            return notifications;
+            return (isMember, notifications);
         }
         catch (Exception exception)
         {
@@ -153,7 +177,7 @@ internal sealed class MembershipChecks(
                 logger.LogDebug(exception,
                     "Realtime membership check is unavailable for user {UserId} and server {ServerId}; retrying in {Delay}.",
                     userId, serverId, delay);
-                return [];
+                return (null, []);
             }
 
             if (retry is null)

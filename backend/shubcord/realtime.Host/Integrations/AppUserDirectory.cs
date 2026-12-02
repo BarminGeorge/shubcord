@@ -53,7 +53,9 @@ internal sealed class AppUserDirectory(
             return false;
         response.EnsureSuccessStatusCode();
         var result = await ReadPayloadAsync<Channel>(response.Content, cancellationToken);
-        return result is not null && result.ServerId == serverId && result.ChannelId == channelId;
+        if (result is null || result.ServerId != serverId || result.ChannelId != channelId)
+            throw new JsonException("Internal app API returned an invalid channel.");
+        return true;
     }
 
     public async Task CheckAsync(CancellationToken cancellationToken)
