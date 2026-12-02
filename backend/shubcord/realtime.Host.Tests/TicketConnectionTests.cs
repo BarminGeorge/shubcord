@@ -8,6 +8,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
@@ -35,6 +36,8 @@ public sealed class TicketConnectionTests
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         Configure(builder.Configuration, builder.Services, key, HttpStatusCode.OK);
+        var identity = new ConnectionIdentity();
+        builder.Services.AddSignalR(options => options.AddFilter(identity));
         await using var app = Program.Build(builder);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await app.StartAsync(timeout.Token);
@@ -58,6 +61,7 @@ public sealed class TicketConnectionTests
         };
         await socket.ConnectAsync(socketAddress.Uri, timeout.Token);
         await Handshake(socket, timeout.Token);
+        Assert.That(await identity.UserIdentifier.Task.WaitAsync(timeout.Token), Is.EqualTo(userId.ToString()));
         await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, timeout.Token);
     }
 
@@ -99,6 +103,81 @@ public sealed class TicketConnectionTests
     }
 
     [Test]
+    public async Task InvalidAppResponseCharsetReturnsServiceUnavailable()
+    {
+        using var key = RSA.Create(2048);
+        await using var factory = Factory(key, HttpStatusCode.OK, resolve: _ =>
+        {
+            var content = new StringContent(JsonSerializer.Serialize(new { userId }), Encoding.UTF8, "application/json");
+            content.Headers.ContentType!.CharSet = "unsupported-test-charset";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await PostTicket(client, Token(key, DateTimeOffset.UtcNow.AddMinutes(2)));
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+    }
+
+    [Test]
+    public async Task AppLookupTimeoutReturnsServiceUnavailable()
+    {
+        using var key = RSA.Create(2048);
+        await using var factory = Factory(key, HttpStatusCode.OK, resolve: async cancellationToken =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new AssertionException("The app lookup should time out.");
+        });
+        using var client = factory.CreateClient();
+        using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        using var response = await PostTicket(client, Token(key, DateTimeOffset.UtcNow.AddMinutes(2)), watchdog.Token);
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+    }
+
+    [Test]
+    public async Task CancelingTicketRequestCancelsAppLookupAndAllowsRetry()
+    {
+        using var key = RSA.Create(2048);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var factory = Factory(key, HttpStatusCode.OK, resolve: async cancellationToken =>
+        {
+            if (started.TrySetResult())
+            {
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    canceled.TrySetResult();
+                    throw;
+                }
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { userId }) };
+        });
+        using var client = factory.CreateClient();
+        using var stopRequest = new CancellationTokenSource();
+        using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var token = Token(key, DateTimeOffset.UtcNow.AddMinutes(2));
+        var pending = PostTicket(client, token, stopRequest.Token);
+
+        await started.Task.WaitAsync(watchdog.Token);
+        await stopRequest.CancelAsync();
+
+        Func<Task> waitForRequest = async () =>
+        {
+            using var response = await pending.WaitAsync(watchdog.Token);
+        };
+        Assert.CatchAsync<OperationCanceledException>(waitForRequest);
+        await canceled.Task.WaitAsync(watchdog.Token);
+        await Issue(client, token);
+    }
+
+    [Test]
     public async Task OnlyOneOfTwoConcurrentConnectionsConsumesATicket()
     {
         using var key = RSA.Create(2048);
@@ -137,7 +216,7 @@ public sealed class TicketConnectionTests
     public void TicketLimitOfOneUserDoesNotAffectOthers()
     {
         var clock = new AdjustableClock();
-        using var tickets = new ConnectionTickets(clock);
+        var tickets = new ConnectionTickets(clock);
         var greedy = Guid.NewGuid();
         var expiry = clock.GetUtcNow().AddMinutes(2);
         for (var i = 0; i < ConnectionTickets.PerUserLimit; i++)
@@ -149,6 +228,31 @@ public sealed class TicketConnectionTests
         clock.Offset = TimeSpan.FromSeconds(61);
         Assert.That(tickets.Issue(greedy, expiry.AddMinutes(5)).Failure, Is.EqualTo(TicketFailure.None),
             "Expired tickets no longer count against the limit.");
+    }
+
+    [Test]
+    public async Task FullStoreRejectsNewTicketsAndRecoversAsSlotsFreeUp()
+    {
+        using var key = RSA.Create(2048);
+        var clock = new AdjustableClock();
+        await using var factory = Factory(key, HttpStatusCode.OK, clock);
+        using var client = factory.CreateClient();
+        var tickets = factory.Services.GetRequiredService<ConnectionTickets>();
+        var expiry = clock.GetUtcNow().AddMinutes(3);
+        var first = tickets.Issue(Guid.NewGuid(), expiry).Ticket!;
+        for (var i = 1; i < ConnectionTickets.Capacity; i++)
+            Assert.That(tickets.Issue(Guid.NewGuid(), expiry).Failure, Is.EqualTo(TicketFailure.None));
+        var token = Token(key, expiry);
+
+        using (var exhausted = await PostTicket(client, token))
+            Assert.That(exhausted.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Assert.That(await TryConnect(factory, first.Ticket, timeout.Token), Is.True);
+        await Issue(client, token);
+
+        clock.Offset = TimeSpan.FromSeconds(61);
+        await Issue(client, token);
     }
 
     [Test]
@@ -243,14 +347,15 @@ public sealed class TicketConnectionTests
     }
 
     private Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> Factory(
-        RSA key, HttpStatusCode appStatus, TimeProvider? clock = null)
+        RSA key, HttpStatusCode appStatus, TimeProvider? clock = null,
+        Func<CancellationToken, Task<HttpResponseMessage>>? resolve = null)
     {
         var capture = new RealtimeWebApplicationFactory();
         return capture.WithWebHostBuilder(builder => builder
             .ConfigureAppConfiguration((_, config) => Configure(config))
             .ConfigureServices(services =>
             {
-                Configure(services, key, appStatus);
+                Configure(services, key, appStatus, resolve);
                 if (clock is not null)
                     services.AddSingleton(clock);
             }));
@@ -271,7 +376,8 @@ public sealed class TicketConnectionTests
         ["InternalApi:AppUrl"] = "http://app.test"
     });
 
-    private void Configure(IServiceCollection services, RSA key, HttpStatusCode status)
+    private void Configure(IServiceCollection services, RSA key, HttpStatusCode status,
+        Func<CancellationToken, Task<HttpResponseMessage>>? resolve = null)
     {
         var publicKey = key.ExportParameters(false);
         services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
@@ -320,6 +426,8 @@ public sealed class TicketConnectionTests
                     var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken);
                     Assert.That(body.GetProperty("iss").GetString(), Is.EqualTo(Issuer));
                     Assert.That(body.GetProperty("sub").GetString(), Is.EqualTo("test-user"));
+                    if (resolve is not null)
+                        return await resolve(cancellationToken);
                     return new HttpResponseMessage(status) { Content = JsonContent.Create(new { userId }) };
                 })));
     }
@@ -340,11 +448,12 @@ public sealed class TicketConnectionTests
             new SigningCredentials(new RsaSecurityKey(key) { KeyId = "test-key" }, SecurityAlgorithms.RsaSha256));
     }
 
-    private static async Task<HttpResponseMessage> PostTicket(HttpClient client, string token)
+    private static async Task<HttpResponseMessage> PostTicket(HttpClient client, string token,
+        CancellationToken cancellationToken = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/hub/ticket");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        return await client.SendAsync(request);
+        return await client.SendAsync(request, cancellationToken);
     }
 
     private static async Task<TicketResponse> Issue(HttpClient client, string token)
@@ -388,6 +497,17 @@ public sealed class TicketConnectionTests
     {
         public TimeSpan Offset { get; set; }
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + Offset;
+    }
+
+    private sealed class ConnectionIdentity : IHubFilter
+    {
+        public TaskCompletionSource<string?> UserIdentifier { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task OnConnectedAsync(HubLifetimeContext context, Func<HubLifetimeContext, Task> next)
+        {
+            UserIdentifier.TrySetResult(context.Context.UserIdentifier);
+            return next(context);
+        }
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)

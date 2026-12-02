@@ -174,4 +174,31 @@ describe('chat realtime connection', () => {
     expect(signalr.stop).toHaveBeenCalledTimes(2);
     expect(fetchTicket).toHaveBeenCalledTimes(2);
   });
+
+  it('aborts an in-flight ticket request on sign-out without retrying', async () => {
+    let requestSignal: AbortSignal | null | undefined;
+    fetchTicket.mockImplementationOnce(
+      (_, init) =>
+        new Promise<Response>((_, reject) => {
+          requestSignal = init?.signal;
+          requestSignal?.addEventListener('abort', () => reject(requestSignal?.reason), {
+            once: true,
+          });
+        })
+    );
+    useAuthStore.getState().setSession({ accessToken: 'first', expiresAt: Date.now() + 120_000 });
+    render(<SignedInScreen />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(requestSignal?.aborted).toBe(false);
+    act(() => useAuthStore.getState().clearSession());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(requestSignal?.aborted).toBe(true);
+    expect(fetchTicket).toHaveBeenCalledTimes(1);
+  });
 });

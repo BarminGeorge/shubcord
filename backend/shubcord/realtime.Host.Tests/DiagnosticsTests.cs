@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using NUnit.Framework;
 using OpenTelemetry.Trace;
 using Serilog.Events;
@@ -26,6 +27,7 @@ public sealed class DiagnosticsTests
             using var client = factory.CreateClient();
             using var request = new HttpRequestMessage(HttpMethod.Get, "/health");
             request.Headers.Add("traceparent", $"00-{traceId}-1234567890abcdef-01");
+            request.Headers.Add("X-Correlation-ID", "test-request");
 
             using var response = await client.SendAsync(request);
 
@@ -39,11 +41,33 @@ public sealed class DiagnosticsTests
                 "The host's console formatter must emit rendered text for Vector's message field.");
             Assert.That(message.GetString(), Does.Match("^HTTP \"GET\" \"/health\" responded 200 in [0-9.,]+ ms$"));
             Assert.That(requestLog.GetProperty("@tr").GetString(), Is.EqualTo(traceId));
+            Assert.That(requestLog.GetProperty("traceId").GetString(), Is.EqualTo(traceId));
+            Assert.That(requestLog.GetProperty("correlationId").GetString(), Is.EqualTo("test-request"));
         }
         finally
         {
             Console.SetOut(originalOutput);
         }
+    }
+
+    [Test]
+    public async Task ProductionRequestLoggingExcludesProbes()
+    {
+        await using var factory = new RealtimeWebApplicationFactory();
+        await using var production = factory.WithWebHostBuilder(builder => builder.UseEnvironment(Environments.Production));
+        using var client = production.CreateClient();
+
+        foreach (var path in new[] { "/health", "/ready", "/metrics", "/missing" })
+        {
+            using var response = await client.GetAsync(path);
+        }
+
+        var requestPaths = factory.Logs
+            .Where(log => log.Properties.ContainsKey("StatusCode"))
+            .Select(log => log.Properties.GetValueOrDefault("RequestPath"))
+            .OfType<ScalarValue>()
+            .Select(path => path.Value);
+        Assert.That(requestPaths, Is.EqualTo(new[] { "/missing" }));
     }
 
     [TestCase("/health", HttpStatusCode.OK)]
