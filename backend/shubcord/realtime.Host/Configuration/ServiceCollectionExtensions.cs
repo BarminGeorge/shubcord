@@ -27,12 +27,15 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<RealtimeSender>();
         services.AddSingleton<RealtimeHealth>();
         services.AddRealtimeMessaging(configuration);
-        services.AddHostedService<RealtimeBackgroundService>();
+        services.AddHostedService<MembershipRetryWorker>();
+        if (configuration["RabbitMq:Host"] is { Length: > 0 })
+            services.AddHostedService<DependencyReadinessWorker>();
         services.AddSingleton<AppUserDirectory>();
         services.AddHttpClient(nameof(AppUserDirectory), client =>
         {
             client.Timeout = TimeSpan.FromSeconds(2);
-            if (Uri.TryCreate(configuration["InternalApi:AppUrl"], UriKind.Absolute, out var address))
+            if (Uri.TryCreate(configuration["InternalApi:AppUrl"], UriKind.Absolute, out var address) &&
+                address.Scheme is "http" or "https")
                 client.BaseAddress = address;
         }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .RedactLoggedHeaders(_ => true);

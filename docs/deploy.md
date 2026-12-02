@@ -167,6 +167,7 @@ Compose настраивает ZITADEL Login V2, получает публичн
 и отдаёт их через `/config.js`. Значения `VITE_APP_AUTH_*` из старого локального
 файла для Compose не нужны. REST `/api`, выдача ticket `/hub/ticket` и WebSocket
 `/hub` доступны на том же адресе, что и SPA.
+App, Worker и Realtime экспортируют трассы в локальный VictoriaTraces.
 Compose запускает `idp-actions` для заполнения профиля GitHub. Обработчик
 доступен ZITADEL по внутренней сети Compose.
 
@@ -206,6 +207,13 @@ RabbitMQ и применяет миграции проекций. После э�
 Приложение открывается на `http://stage.shubcord.localhost:8000`.
 При отсутствии настроенного GitHub IdP доступен вход с учётной записью
 локального Zitadel.
+
+При потере готовности RabbitMQ или App Kubernetes исключает Realtime из
+эндпоинтов Service. Новые подключения ждут восстановления зависимости.
+Открытые WebSocket остаются подключёнными и получают `ServiceStateChanged`.
+
+Локальному экземпляру для готовности также нужны `RabbitMq:Host`,
+`InternalApi:AppUrl` и `InternalApi:Key`. Compose задаёт эти параметры автоматически.
 
 `make deploy` перевыкатывает после правок чартов, `make deploy ENV=prod` выкатывает prod. Посмотреть, что изменится в кластере, без выкатки: `helmfile -f deploy/helmfile.yaml.gotmpl -e stage -l tier=app diff`.
 

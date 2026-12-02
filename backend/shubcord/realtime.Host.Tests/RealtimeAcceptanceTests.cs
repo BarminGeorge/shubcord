@@ -444,6 +444,7 @@ public sealed class RealtimeAcceptanceTests
     public async Task InternalApiAuthorizationFailureBlocksReadinessUntilAFreshProbeSucceeds(HttpStatusCode status)
     {
         var deny = false;
+        var probeStatus = HttpStatusCode.NoContent;
         var probeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var completeProbe = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var host = new RealtimeWebApplicationFactory();
@@ -453,7 +454,7 @@ public sealed class RealtimeAcceptanceTests
             {
                 if (probeStarted.TrySetResult())
                     await completeProbe.Task.WaitAsync(token);
-                return new HttpResponseMessage(HttpStatusCode.NoContent);
+                return new HttpResponseMessage(probeStatus);
             }
             return deny && path == UserMembership(author) ? new HttpResponseMessage(status) : Lookup(path);
         }, new RealtimeHealth { Ready = true }, manualClock: new AdjustableClock());
@@ -485,6 +486,13 @@ public sealed class RealtimeAcceptanceTests
             Is.True);
 
         deny = false;
+        probeStatus = HttpStatusCode.OK;
+        Func<Task> probe = () => directory.CheckAsync(token);
+        await Assert.ThatAsync(probe, Throws.TypeOf<HttpRequestException>());
+        using var stillUnavailable = await client.GetAsync("/ready", token);
+        Assert.That(stillUnavailable.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+
+        probeStatus = HttpStatusCode.NoContent;
         await directory.CheckAsync(token);
         using var recovered = await client.GetAsync("/ready", token);
         Assert.That(recovered.StatusCode, Is.EqualTo(HttpStatusCode.OK));
@@ -837,7 +845,7 @@ public sealed class RealtimeAcceptanceTests
                 if (manualClock is not null)
                 {
                     services.AddSingleton(manualClock);
-                    services.Remove(services.Single(service => service.ImplementationType == typeof(RealtimeBackgroundService)));
+                    services.Remove(services.Single(service => service.ImplementationType == typeof(MembershipRetryWorker)));
                 }
             }));
 

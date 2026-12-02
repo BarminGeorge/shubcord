@@ -51,7 +51,7 @@ public sealed class BrokerDeliveryTests
             .ConfigureServices(services => services.PostConfigure<HttpClientFactoryOptions>("AppUserDirectory", options =>
                 options.HttpMessageHandlerBuilderActions.Add(handler => handler.PrimaryHandler = app))));
         using var client = factory.CreateClient();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var token = timeout.Token;
         while (true)
         {
@@ -140,19 +140,14 @@ public sealed class BrokerDeliveryTests
         Assert.That(unsubscribed.GetProperty("error").GetString(), Does.EndWith("subscription.required"));
 
         app.FailReadiness = true;
-        await ReadUntil(bobSocket, frame => Availability(frame, false), token);
-        using var unavailable = await client.GetAsync("/ready", token);
-        using var healthy = await client.GetAsync("/health", token);
-        Assert.That(unavailable.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
-        Assert.That(healthy.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        var duringOutage = await Invoke(bobSocket, "GetPresence", args, token);
-        Assert.That(duringOutage.GetProperty("error").GetString(), Does.EndWith("service_unavailable"));
-        var subscribeDuringOutage = await Invoke(bobSocket, "SubscribeServer", args, token);
-        Assert.That(subscribeDuringOutage.GetProperty("error").GetString(), Does.EndWith("service_unavailable"));
+        await AssertUnavailable(client, bobSocket, server, channel, token);
         app.FailReadiness = false;
-        await ReadUntil(bobSocket, frame => Availability(frame, true), token);
-        var afterOutage = await Invoke(bobSocket, "GetPresence", args, token);
-        Assert.That(afterOutage.TryGetProperty("result", out _), Is.True);
+        await AssertRecovered(client, bobSocket, server, token);
+
+        Assert.That((await rabbit.ExecAsync(["rabbitmqctl", "stop_app"], token)).ExitCode, Is.Zero);
+        await AssertUnavailable(client, bobSocket, server, channel, token);
+        Assert.That((await rabbit.ExecAsync(["rabbitmqctl", "start_app"], token)).ExitCode, Is.Zero);
+        await AssertRecovered(client, bobSocket, server, token);
 
         await Send(bus, new MemberLeft(Guid.NewGuid(), 2, now, alice, server), token);
         await Send(bus, new MemberLeft(Guid.Empty, 1, now, alice, server), token);
@@ -168,9 +163,52 @@ public sealed class BrokerDeliveryTests
         }
 
         var traces = host.Activities;
-        Assert.That(traces.Any(activity => activity.OperationName == "signalr.send"), Is.True);
+        Assert.That(traces.Any(activity => activity.OperationName == "signalr.send" &&
+            activity.GetTagItem("messaging.operation.name") is nameof(MessageCreated)), Is.True);
         using var metrics = await client.GetAsync("/metrics", token);
-        Assert.That(await metrics.Content.ReadAsStringAsync(token), Does.Contain("shubcord_realtime_sends"));
+        var scrape = await metrics.Content.ReadAsStringAsync(token);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(scrape, Does.Contain("shubcord_realtime_sends_total"));
+            Assert.That(scrape, Does.Contain("shubcord_realtime_consume_delivered_total"));
+            Assert.That(scrape, Does.Match(@"(?m)^shubcord_realtime_consume_errors_total(?:\{[^}]*\})? 2 \d+$"));
+            Assert.That(scrape, Does.Match(@"(?m)^shubcord_realtime_consume_skipped_total(?:\{[^}]*\})? 1 \d+$"));
+            Assert.That(scrape, Does.Match(@"(?m)^shubcord_realtime_message_delay_seconds_count(?:\{[^}]*\})? 1 \d+$"));
+            Assert.That(scrape, Does.Match(@"(?m)^shubcord_realtime_connections(?:\{[^}]*\})? 4 \d+$"));
+        }
+
+        app.ThrowOnReadiness = true;
+        await ReadUntil(bobSocket, frame => Availability(frame, false), token);
+        using var failedHealth = await client.GetAsync("/health", token);
+        using var failedReadiness = await client.GetAsync("/ready", token);
+        Assert.That(failedHealth.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+        Assert.That(failedReadiness.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+    }
+
+    private static async Task AssertUnavailable(HttpClient client, WebSocket socket, Guid server, Guid channel,
+        CancellationToken token)
+    {
+        await ReadUntil(socket, frame => Availability(frame, false), token);
+        using var ready = await client.GetAsync("/ready", token);
+        using var live = await client.GetAsync("/health", token);
+        Assert.That(ready.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+        Assert.That(live.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+
+        foreach (var method in new[] { "GetPresence", "SubscribeServer", "StartTyping" })
+        {
+            var args = method == "StartTyping" ? new[] { server, channel } : [server];
+            var result = await Invoke(socket, method, args, token);
+            Assert.That(result.GetProperty("error").GetString(), Does.EndWith("service_unavailable"), method);
+        }
+    }
+
+    private static async Task AssertRecovered(HttpClient client, WebSocket socket, Guid server, CancellationToken token)
+    {
+        await ReadUntil(socket, frame => Availability(frame, true), token);
+        using var ready = await client.GetAsync("/ready", token);
+        Assert.That(ready.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        var result = await Invoke(socket, "GetPresence", [server], token);
+        Assert.That(result.TryGetProperty("result", out _), Is.True);
     }
 
     private static async Task Send(IBus bus, IntegrationEvent message, CancellationToken token)
@@ -230,6 +268,7 @@ public sealed class BrokerDeliveryTests
         public volatile bool AliceMember = true;
         public volatile bool FailAliceCheck;
         public volatile bool FailReadiness;
+        public volatile bool ThrowOnReadiness;
         public int TransientFailures;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -240,6 +279,7 @@ public sealed class BrokerDeliveryTests
                 throw new InvalidOperationException("Synthetic transient failure.");
             var reply = path switch
             {
+                "/internal/v1/ready" when ThrowOnReadiness => throw new InvalidOperationException("Synthetic probe failure."),
                 "/internal/v1/ready" => new HttpResponseMessage(FailReadiness
                     ? HttpStatusCode.ServiceUnavailable
                     : HttpStatusCode.NoContent),

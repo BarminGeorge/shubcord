@@ -82,7 +82,7 @@ internal sealed class RealtimeEventConsumer(
         var message = context.Message;
         return Deliver(context, message.ServerId,
             ValidMessage(message.MessageId, message.ChannelId, message.AuthorId, message.CreatedAt, message.Revision) &&
-            !string.IsNullOrWhiteSpace(message.Body), messageCreatedAt: message.CreatedAt);
+            !string.IsNullOrWhiteSpace(message.Body), occurredAt: message.OccurredAt);
     }
 
     public Task Consume(ConsumeContext<MessageEdited> context)
@@ -140,7 +140,7 @@ internal sealed class RealtimeEventConsumer(
     }
 
     private Task Deliver<T>(ConsumeContext<T> context, Guid serverId, bool valid, object? payload = null,
-        DateTimeOffset? messageCreatedAt = null) where T : IntegrationEvent
+        DateTimeOffset? occurredAt = null) where T : IntegrationEvent
     {
         Validate(context.Message, serverId, valid);
         var recipients = subscriptions.GetRecipients(serverId);
@@ -148,7 +148,7 @@ internal sealed class RealtimeEventConsumer(
             "Delivering realtime {EventType} {EventId} to {RecipientCount} connections.",
             typeof(T).Name, context.Message.EventId, recipients.Length);
         return sender.SendAsync(new Notification(typeof(T).Name, payload ?? context.Message, recipients),
-            context.CancellationToken, messageCreatedAt);
+            context.CancellationToken, occurredAt);
     }
 
     private static bool ValidMessage(Guid messageId, Guid channelId, Guid authorId, DateTimeOffset createdAt, int revision) =>

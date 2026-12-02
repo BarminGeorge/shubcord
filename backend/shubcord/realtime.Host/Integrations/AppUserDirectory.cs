@@ -64,6 +64,8 @@ internal sealed class AppUserDirectory(
         using var request = CreateRequest(HttpMethod.Get, "/internal/v1/ready");
         using var response = await SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
+        if (response.StatusCode != HttpStatusCode.NoContent)
+            throw new HttpRequestException("Internal app readiness must return HTTP 204.");
         health.ClearAppAuthorizationFailure(observedFailure);
     }
 
