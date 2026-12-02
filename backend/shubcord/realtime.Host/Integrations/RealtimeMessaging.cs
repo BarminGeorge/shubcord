@@ -1,5 +1,6 @@
 using app.Application.Contracts.Events;
 using MassTransit;
+using Microsoft.Extensions.Logging;
 using realtime.Host.Transport;
 
 namespace realtime.Host.Integrations;
@@ -41,13 +42,17 @@ internal static class RealtimeMessaging
         });
     }
 
-    private sealed class RealtimeReceiveObserver : IReceiveObserver
+    private sealed class RealtimeReceiveObserver(ILogger<RealtimeReceiveObserver> logger) : IReceiveObserver
     {
         public Task PreReceive(ReceiveContext context) => Task.CompletedTask;
         public Task PostReceive(ReceiveContext context)
         {
             if (!context.IsDelivered && !context.IsFaulted)
+            {
                 RealtimeSender.SkippedMessages.Add(1);
+                logger.LogWarning("Realtime skipped a broker message because no consumer matched its type {MessageTypes}.",
+                    context.TransportHeaders.Get<string>(MessageHeaders.MessageType) ?? "(unknown)");
+            }
             return Task.CompletedTask;
         }
         public Task PostConsume<T>(ConsumeContext<T> context, TimeSpan duration, string consumerType) where T : class =>
@@ -57,6 +62,8 @@ internal static class RealtimeMessaging
         public Task ReceiveFault(ReceiveContext context, Exception exception)
         {
             RealtimeSender.ConsumeErrors.Add(1);
+            logger.LogWarning(exception, "Realtime failed to process a broker message on {InputAddress}.",
+                context.InputAddress);
             return Task.CompletedTask;
         }
     }

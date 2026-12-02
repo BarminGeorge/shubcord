@@ -12,6 +12,7 @@ import {
   apiSendMessage,
 } from '../lib/chat-api';
 import type {
+  ChatDataset,
   ChatMessage,
   ChatViewMode,
   DialogState,
@@ -22,7 +23,7 @@ import type {
   UserProfile,
 } from './types';
 
-interface ChatStoreState {
+interface ChatState {
   view: ChatViewMode;
   servers: Server[];
   curServerId: string;
@@ -32,8 +33,7 @@ interface ChatStoreState {
   users: Record<string, UserProfile>;
   meId: string;
   offline: boolean;
-  onlineIds: string[] | null;
-  presenceStale: boolean;
+  presence: { serverId: string; onlineUserIds: string[]; stale: boolean } | null;
   navOpen: boolean;
   selectedMsgId: string | null;
   editingMsgId: string | null;
@@ -42,10 +42,11 @@ interface ChatStoreState {
   newLogId: string | null;
   typers: string[];
   toasts: ToastItem[];
-  refreshVersion: number;
+  refreshRequest: readonly ChatDataset[];
   preferredServerId: string;
-  signalTyping: () => void;
+}
 
+interface ChatStoreState extends ChatState {
   setView: (view: ChatViewMode) => void;
   openServer: (serverId: string) => void;
   openChannel: (serverId: string, channelId: string) => void;
@@ -55,7 +56,7 @@ interface ChatStoreState {
   startEdit: (id: string) => void;
   cancelEdit: () => void;
   saveEdit: (text: string) => Promise<void>;
-  sendMessage: (text: string) => Promise<boolean>;
+  sendMessage: (text: string, idempotencyKey?: string) => Promise<boolean>;
   deleteMessage: (id: string) => Promise<void>;
   openDialog: (type: DialogType, extra?: Partial<DialogState>) => void;
   closeDialog: () => void;
@@ -71,8 +72,8 @@ interface ChatStoreState {
 let toastSeq = 1;
 let sessionVersion = 0;
 
-const initialState = {
-  view: 'chat' as const,
+const createInitialState = (): ChatState => ({
+  view: 'chat',
   servers: [],
   curServerId: '',
   curChannelId: '',
@@ -81,8 +82,7 @@ const initialState = {
   users: { me: { name: 'вы', img: null } },
   meId: '',
   offline: true,
-  onlineIds: null,
-  presenceStale: true,
+  presence: null,
   navOpen: false,
   selectedMsgId: null,
   editingMsgId: null,
@@ -91,14 +91,13 @@ const initialState = {
   newLogId: null,
   typers: [],
   toasts: [],
-  refreshVersion: 0,
+  refreshRequest: [],
   preferredServerId: '',
-  signalTyping: (): void => {},
-};
+});
 
 export function resetChat(): void {
   sessionVersion += 1;
-  useChatStore.setState(initialState);
+  useChatStore.setState(createInitialState());
 }
 
 export function mapServer(server: ApiServerResponse, meId: string, existing?: Server): Server {
@@ -119,30 +118,34 @@ export function mapServer(server: ApiServerResponse, meId: string, existing?: Se
 }
 
 export const useChatStore = create<ChatStoreState>((set, get) => {
-  function refresh(): void {
-    set((state) => ({ refreshVersion: state.refreshVersion + 1 }));
+  function refresh(...refreshRequest: ChatDataset[]): void {
+    set({ refreshRequest });
   }
 
-  async function write(action: () => Promise<void>, message: string): Promise<boolean> {
+  async function write(
+    action: () => Promise<void>,
+    message: string,
+    ...datasets: ChatDataset[]
+  ): Promise<boolean> {
     const version = sessionVersion;
     try {
       await action();
       if (version !== sessionVersion) {
         return false;
       }
-      refresh();
+      refresh(...datasets);
       return true;
     } catch {
       if (version === sessionVersion) {
         get().addToast({ ic: '✕', cls: 'err', text: message });
-        refresh();
+        refresh(...datasets);
       }
       return false;
     }
   }
 
   return {
-    ...initialState,
+    ...createInitialState(),
 
     setView: (view: ChatViewMode): void => {
       set({ view, navOpen: false, selectedMsgId: null, editingMsgId: null });
@@ -237,7 +240,9 @@ export const useChatStore = create<ChatStoreState>((set, get) => {
         (await write(
           () =>
             apiEditMessage(curServerId, curChannelId, message.id, text.trim(), message.revision),
-          'Не удалось изменить сообщение. Данные будут обновлены.'
+          'Не удалось изменить сообщение. Данные будут обновлены.',
+          'messages',
+          'journal'
         )) &&
         get().editingMsgId === editingMsgId
       ) {
@@ -245,15 +250,16 @@ export const useChatStore = create<ChatStoreState>((set, get) => {
       }
     },
 
-    sendMessage: async (text): Promise<boolean> => {
+    sendMessage: async (text, idempotencyKey): Promise<boolean> => {
       const { offline, curServerId, curChannelId } = get();
       const body = text.trimEnd();
       if (offline || !curServerId || !curChannelId || !body.trim()) {
         return false;
       }
       return write(
-        () => apiSendMessage(curServerId, curChannelId, body),
-        'Не удалось отправить сообщение.'
+        () => apiSendMessage(curServerId, curChannelId, body, idempotencyKey),
+        'Не удалось отправить сообщение.',
+        'messages'
       );
     },
 
@@ -266,7 +272,9 @@ export const useChatStore = create<ChatStoreState>((set, get) => {
       if (
         (await write(
           () => apiDeleteMessage(curServerId, curChannelId, id, message.revision),
-          'Не удалось удалить сообщение. Данные будут обновлены.'
+          'Не удалось удалить сообщение. Данные будут обновлены.',
+          'messages',
+          'journal'
         )) &&
         get().dialog === dialog
       ) {
@@ -331,7 +339,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => {
           view: 'chat',
           dialog: state.dialog === dialog ? null : state.dialog,
         }));
-        refresh();
+        refresh('servers');
         return true;
       } catch {
         if (version === sessionVersion && get().dialog === dialog) {
@@ -362,7 +370,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => {
             preferredServerId: serverId,
             dialog: get().dialog === dialog ? null : get().dialog,
           });
-          refresh();
+          refresh('servers');
         }
       } catch {
         if (version === sessionVersion && get().dialog === dialog) {
@@ -411,7 +419,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => {
             dialog: state.dialog === dialog ? null : state.dialog,
           }));
           get().openChannel(serverId, channel.id);
-          refresh();
+          refresh('servers', 'journal');
         }
       } catch {
         if (version === sessionVersion && get().dialog === dialog) {
@@ -432,7 +440,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => {
       const serverId = sid ?? curServerId;
       if (
         serverId &&
-        (await write(() => apiLeaveServer(serverId), 'Не удалось выйти с сервера.'))
+        (await write(() => apiLeaveServer(serverId), 'Не удалось выйти с сервера.', 'servers'))
       ) {
         removeServer(serverId);
         if (get().dialog === dialog) {

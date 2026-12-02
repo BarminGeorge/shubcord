@@ -1,9 +1,15 @@
-import { type HubConnection, HubConnectionState } from '@microsoft/signalr';
+import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetChat, useChatStore } from '../model/chat-store';
-import { apiGetJournal, apiGetMessages, apiGetServers } from './chat-api';
-import { attachChatRealtime } from './chat-realtime';
+import {
+  apiGetJournal,
+  apiGetMembers,
+  apiGetMessages,
+  apiGetServers,
+  apiSendMessage,
+} from './chat-api';
+import { createChatRefresh } from './chat-realtime';
 
 vi.mock('./chat-api', () => ({
   ChatApiError: class extends Error {
@@ -20,37 +26,17 @@ vi.mock('./chat-api', () => ({
         { id: 'second', name: 'second' },
       ],
     },
-    {
-      id: 'other-server',
-      name: 'Other server',
-      ownerId: 'me-id',
-      channels: [],
-    },
   ]),
   apiGetMembers: vi.fn(async () => []),
   apiGetMessages: vi.fn(async () => []),
   apiGetJournal: vi.fn(async () => []),
+  apiSendMessage: vi.fn(async () => undefined),
 }));
 
-type Handler = (payload: unknown) => void;
-
-function fakeConnection(): {
-  connection: HubConnection;
-  emit: (name: string, payload: unknown) => void;
-} {
-  const handlers = new Map<string, Handler>();
-  const connection = {
-    state: HubConnectionState.Connected,
-    connectionId: 'connection',
-    on: (name: string, handler: Handler): void => {
-      handlers.set(name, handler);
-    },
-    invoke: vi.fn(async (_method: string, serverId: string) => ({
-      serverId,
-      onlineUserIds: ['me-id', 'other'],
-    })),
-  } as unknown as HubConnection;
-  return { connection, emit: (name, payload): void => handlers.get(name)?.(payload) };
+function connect(): ReturnType<typeof createChatRefresh> {
+  const refresh = createChatRefresh(new QueryClient());
+  refresh.connectionChanged(true);
+  return refresh;
 }
 
 async function settle(): Promise<void> {
@@ -67,12 +53,13 @@ describe('chat realtime binding', () => {
 
   afterEach(() => {
     dispose();
-    vi.useRealTimers();
   });
 
   it('keeps the chat online and the presence list while switching channels', async () => {
-    const { connection } = fakeConnection();
-    dispose = attachChatRealtime(connection).dispose;
+    const refresh = connect();
+    dispose = refresh.dispose;
+    await vi.waitFor(() => expect(useChatStore.getState().curServerId).toBe('server'));
+    refresh.presenceChanged(true);
     await settle();
     expect(useChatStore.getState().curChannelId).toBe('first');
     vi.mocked(apiGetServers).mockClear();
@@ -81,7 +68,6 @@ describe('chat realtime binding', () => {
     useChatStore.setState({ curChannelId: 'second' });
 
     expect(useChatStore.getState().offline).toBe(false);
-    expect(useChatStore.getState().onlineIds).toEqual(['me', 'other']);
     await vi.waitFor(() =>
       expect(apiGetMessages).toHaveBeenCalledWith('server', 'second', expect.anything())
     );
@@ -90,216 +76,138 @@ describe('chat realtime binding', () => {
     expect(useChatStore.getState().offline).toBe(false);
   });
 
+  it('allows sending when the journal fails and members are still loading', async () => {
+    const getMembers = vi.mocked(apiGetMembers);
+    let finishMembers = (): void => undefined;
+    getMembers.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishMembers = () => resolve([]);
+        })
+    );
+    vi.mocked(apiGetJournal).mockRejectedValueOnce(new Error('journal unavailable'));
+
+    const refresh = connect();
+    dispose = refresh.dispose;
+    try {
+      await vi.waitFor(() => expect(apiGetMembers).toHaveBeenCalled());
+      refresh.presenceChanged(true);
+      await settle();
+      expect(await useChatStore.getState().sendMessage('hello')).toBe(true);
+    } finally {
+      finishMembers();
+    }
+  });
+
+  it('reads only messages after sending', async () => {
+    const refresh = connect();
+    dispose = refresh.dispose;
+    await vi.waitFor(() => expect(useChatStore.getState().curServerId).toBe('server'));
+    refresh.presenceChanged(true);
+    await settle();
+    expect(apiGetServers).toHaveBeenCalledTimes(1);
+    vi.clearAllMocks();
+
+    expect(await useChatStore.getState().sendMessage('hello')).toBe(true);
+    await vi.waitFor(() => expect(apiGetMessages).toHaveBeenCalledTimes(1));
+    expect(apiSendMessage).toHaveBeenCalledWith('server', 'first', 'hello', undefined);
+    expect(apiGetServers).not.toHaveBeenCalled();
+    expect(apiGetMembers).not.toHaveBeenCalled();
+    expect(apiGetJournal).not.toHaveBeenCalled();
+  });
+
   it('reloads the journal for edits and deletions but not for a new message', async () => {
-    const { connection, emit } = fakeConnection();
-    dispose = attachChatRealtime(connection).dispose;
+    const refresh = connect();
+    dispose = refresh.dispose;
+    await vi.waitFor(() => expect(useChatStore.getState().curServerId).toBe('server'));
+    refresh.presenceChanged(true);
     await settle();
     vi.mocked(apiGetMessages).mockClear();
     vi.mocked(apiGetJournal).mockClear();
 
-    emit('MessageCreated', { serverId: 'server', channelId: 'first' });
+    refresh.receive('MessageCreated', { serverId: 'server', channelId: 'first' });
     await vi.waitFor(() => expect(apiGetMessages).toHaveBeenCalledTimes(1));
     expect(apiGetJournal).not.toHaveBeenCalled();
 
-    emit('MessageEdited', { serverId: 'server', channelId: 'second' });
+    refresh.receive('MessageEdited', { serverId: 'server', channelId: 'second' });
     await vi.waitFor(() => expect(apiGetJournal).toHaveBeenCalledTimes(1));
     expect(apiGetMessages).toHaveBeenCalledTimes(1);
   });
-
-  it('clears cached data and switches away when access to the selected server is revoked', async () => {
-    const { connection, emit } = fakeConnection();
-    dispose = attachChatRealtime(connection).dispose;
+  it('rereads after a duplicate arrives during a read and uses the REST tombstone', async () => {
+    const refresh = connect();
+    dispose = refresh.dispose;
+    await vi.waitFor(() => expect(useChatStore.getState().curServerId).toBe('server'));
+    refresh.presenceChanged(true);
     await settle();
-    const allowed = useChatStore.getState().servers.filter((server) => server.id !== 'server');
-    await vi.mocked(apiGetServers).withImplementation(
-      async () => allowed.map(({ id, name }) => ({ id, name, ownerId: 'me-id', channels: [] })),
-      async () => {
-        expect(useChatStore.getState().messages).toHaveProperty('server/first');
+    const getMessages = vi.mocked(apiGetMessages);
+    getMessages.mockClear();
+    const message = {
+      id: 'deleted-message',
+      authorId: 'me-id',
+      body: 'old body',
+      createdAt: '2026-11-29T12:00:00Z',
+      revision: 1,
+    };
+    let finish = (): void => undefined;
+    getMessages
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve([message]);
+          })
+      )
+      .mockResolvedValueOnce([
+        { ...message, body: null, deletedAt: message.createdAt, revision: 2 },
+      ]);
+    const event = { serverId: 'server', channelId: 'first', body: 'old body' };
 
-        emit('ServerAccessRevoked', { serverId: 'server', code: 'server.membership_required' });
+    refresh.receive('MessageCreated', event);
+    await vi.waitFor(() => expect(getMessages).toHaveBeenCalledTimes(1));
+    refresh.receive('MessageCreated', event);
+    expect(getMessages).toHaveBeenCalledTimes(1);
+    finish();
 
-        expect(useChatStore.getState().curServerId).toBe('other-server');
-        expect(useChatStore.getState().messages).not.toHaveProperty('server/first');
-        await settle();
-        expect(useChatStore.getState().servers.map(({ id }) => id)).toEqual(['other-server']);
-      }
+    await vi.waitFor(() =>
+      expect(useChatStore.getState().messages['server/first']).toMatchObject([
+        { id: 'deleted-message', x: '', del: true, revision: 2 },
+      ])
     );
+    expect(getMessages).toHaveBeenCalledTimes(2);
   });
 
-  it('reloads the selected server and open channel after a resync request', async () => {
-    const { connection, emit } = fakeConnection();
-    dispose = attachChatRealtime(connection).dispose;
+  it('ignores a late REST response when the displayed channel changes', async () => {
+    const refresh = connect();
+    dispose = refresh.dispose;
+    await vi.waitFor(() => expect(useChatStore.getState().curServerId).toBe('server'));
+    refresh.presenceChanged(true);
     await settle();
-    vi.mocked(apiGetServers).mockClear();
-    vi.mocked(apiGetMessages).mockClear();
-
-    emit('ServerResyncRequired', { serverId: 'server' });
-
-    await vi.waitFor(() => {
-      expect(apiGetServers).toHaveBeenCalled();
-      expect(apiGetMessages).toHaveBeenCalledWith('server', 'first', expect.anything());
-    });
-  });
-
-  it('limits outgoing typing and keeps only current, unexpired signals from other users', async () => {
-    vi.useFakeTimers();
-    const { connection, emit } = fakeConnection();
-    dispose = attachChatRealtime(connection).dispose;
-    await vi.advanceTimersByTimeAsync(0);
-    const { signalTyping } = useChatStore.getState();
-    signalTyping();
-    signalTyping();
-    const typingCalls = vi
-      .mocked(connection.invoke)
-      .mock.calls.filter(([name]) => name === 'StartTyping');
-    expect(typingCalls).toEqual([['StartTyping', 'server', 'first']]);
-
-    function signal(userId: string, channelId: string, ttl: number): void {
-      emit('TypingStarted', {
-        serverId: 'server',
-        channelId,
-        userId,
-        expiresAt: new Date(Date.now() + ttl).toISOString(),
-      });
-    }
-
-    signal('me-id', 'first', 5000);
-    signal('other', 'second', 5000);
-    signal('other', 'first', -1);
-    expect(useChatStore.getState().typers).toEqual([]);
-
-    signal('other', 'first', 5000);
-    signal('other', 'first', 2000);
-    await vi.advanceTimersByTimeAsync(4999);
-    expect(useChatStore.getState().typers).toEqual(['other']);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(useChatStore.getState().typers).toEqual([]);
-
-    signal('other', 'first', 5000);
-    emit('ServerResyncRequired', { serverId: 'server' });
-    expect(useChatStore.getState().typers).toEqual([]);
-    signal('other', 'first', 5000);
-    useChatStore.setState({ curChannelId: 'second' });
-    expect(useChatStore.getState().typers).toEqual([]);
-  });
-
-  it('marks the chat offline and retries a failed subscription on the next refresh', async () => {
-    vi.useFakeTimers();
-    const { connection } = fakeConnection();
-    vi.mocked(connection.invoke).mockRejectedValueOnce(new Error('service_unavailable'));
-    dispose = attachChatRealtime(connection).dispose;
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(vi.mocked(connection.invoke).mock.calls).toEqual([['SubscribeServer', 'server']]);
-    expect(useChatStore.getState().offline).toBe(true);
-
-    await vi.advanceTimersByTimeAsync(30_000);
-
-    expect(connection.invoke).toHaveBeenNthCalledWith(2, 'SubscribeServer', 'server');
-    expect(useChatStore.getState().offline).toBe(false);
-  });
-
-  it('retries a failed unsubscribe before subscribing to the selected server', async () => {
-    vi.useFakeTimers();
-    const { connection } = fakeConnection();
-    const binding = attachChatRealtime(connection);
-    dispose = binding.dispose;
-    await vi.advanceTimersByTimeAsync(0);
-    expect(vi.mocked(connection.invoke).mock.calls).toEqual([['SubscribeServer', 'server']]);
-
-    vi.mocked(connection.invoke).mockClear().mockRejectedValueOnce(new Error('Temporary error.'));
-    useChatStore.setState({ curServerId: 'other-server' });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(vi.mocked(connection.invoke).mock.calls).toEqual([['UnsubscribeServer', 'server']]);
-    expect(useChatStore.getState().offline).toBe(true);
-
-    await vi.advanceTimersByTimeAsync(30_000);
-
-    expect(connection.invoke).toHaveBeenNthCalledWith(2, 'UnsubscribeServer', 'server');
-    expect(connection.invoke).toHaveBeenNthCalledWith(3, 'SubscribeServer', 'other-server');
-    expect(useChatStore.getState().offline).toBe(false);
-
-    vi.mocked(connection.invoke).mockClear();
-    binding.connected();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(vi.mocked(connection.invoke).mock.calls).toEqual([['SubscribeServer', 'other-server']]);
-  });
-
-  it('marks presence stale on a failed periodic read and refreshes it when the tab becomes visible', async () => {
-    vi.useFakeTimers();
-    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
-    const { connection } = fakeConnection();
-    try {
-      dispose = attachChatRealtime(connection).dispose;
-      await vi.advanceTimersByTimeAsync(0);
-      expect(useChatStore.getState().presenceStale).toBe(false);
-
-      vi.mocked(connection.invoke).mockRejectedValueOnce(new Error('service_unavailable'));
-      await vi.advanceTimersByTimeAsync(30_000);
-      expect(connection.invoke).toHaveBeenLastCalledWith('GetPresence', 'server');
-      expect(useChatStore.getState()).toMatchObject({
-        presenceStale: true,
-        onlineIds: ['me', 'other'],
-      });
-
-      visibility.mockReturnValue('hidden');
-      vi.mocked(connection.invoke).mockClear();
-      await vi.advanceTimersByTimeAsync(30_000);
-      expect(connection.invoke).not.toHaveBeenCalled();
-
-      visibility.mockReturnValue('visible');
-      vi.mocked(connection.invoke).mockResolvedValueOnce({ serverId: 'server', onlineUserIds: [] });
-      document.dispatchEvent(new Event('visibilitychange'));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(connection.invoke).toHaveBeenCalledWith('GetPresence', 'server');
-      expect(useChatStore.getState()).toMatchObject({ presenceStale: false, onlineIds: [] });
-    } finally {
-      visibility.mockRestore();
-    }
-  });
-
-  it('refreshes the server list for a membership event outside the selected server', async () => {
-    const { connection, emit } = fakeConnection();
-    dispose = attachChatRealtime(connection).dispose;
-    await settle();
-    const servers = (await apiGetServers(new AbortController().signal)).filter(
-      ({ id }) => id === 'server'
-    );
-
-    await vi.mocked(apiGetServers).withImplementation(
-      async () => servers,
-      async () => {
-        emit('ServerMembershipChanged', { serverId: 'other-server' });
-        await vi.waitFor(() =>
-          expect(useChatStore.getState().servers.map(({ id }) => id)).toEqual(['server'])
-        );
-        expect(useChatStore.getState().curServerId).toBe('server');
-      }
-    );
-  });
-
-  it('removes a subscription that completes after the user switches servers', async () => {
-    vi.useFakeTimers();
-    const { connection } = fakeConnection();
-    let finishSubscribe = (): void => undefined;
-    vi.mocked(connection.invoke).mockImplementationOnce(
+    const getMessages = vi.mocked(apiGetMessages);
+    getMessages.mockClear();
+    let finish = (): void => undefined;
+    getMessages.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          finishSubscribe = () => resolve({ serverId: 'server', onlineUserIds: [] });
+          finish = () =>
+            resolve([
+              {
+                id: 'late',
+                authorId: 'me-id',
+                body: 'stale',
+                createdAt: '2026-11-29T12:00:00Z',
+                revision: 1,
+              },
+            ]);
         })
     );
-    dispose = attachChatRealtime(connection).dispose;
-    await vi.advanceTimersByTimeAsync(0);
-    expect(vi.mocked(connection.invoke).mock.calls).toEqual([['SubscribeServer', 'server']]);
 
-    useChatStore.setState({ curServerId: 'other-server' });
-    finishSubscribe();
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(vi.mocked(connection.invoke).mock.calls).toEqual([
-      ['SubscribeServer', 'server'],
-      ['UnsubscribeServer', 'server'],
-      ['SubscribeServer', 'other-server'],
-    ]);
+    refresh.receive('MessageCreated', { serverId: 'server', channelId: 'first' });
+    await vi.waitFor(() => expect(getMessages).toHaveBeenCalledTimes(1));
+    useChatStore.getState().openChannel('server', 'second');
+    await vi.waitFor(() =>
+      expect(getMessages).toHaveBeenCalledWith('server', 'second', expect.any(AbortSignal))
+    );
+    finish();
+    expect(getMessages.mock.calls[0]?.[2].aborted).toBe(true);
+    expect(useChatStore.getState().messages['server/first']).toEqual([]);
   });
 });

@@ -11,8 +11,8 @@ function RightSidebar(): ReactElement | null {
   const users = useChatStore((state) => state.users);
   const typers = useChatStore((state) => state.typers);
   const offline = useChatStore((state) => state.offline);
-  const onlineIds = useChatStore((state) => state.onlineIds);
-  const presenceStale = useChatStore((state) => state.presenceStale);
+  const presence = useChatStore((state) => state.presence);
+  const meId = useChatStore((state) => state.meId);
   const openJournal = useChatStore((state) => state.openJournal);
 
   const server = servers.find((s) => s.id === curServerId);
@@ -20,8 +20,8 @@ function RightSidebar(): ReactElement | null {
     return null;
   }
 
+  const serverPresence = presence?.serverId === server.id ? presence : null;
   const activeTypers = !offline ? typers : [];
-  const onlineCount = onlineIds?.length;
   const serverLogs = logsMap[server.id] ?? [];
   const recentLogs = serverLogs.slice(-5).reverse();
 
@@ -34,9 +34,8 @@ function RightSidebar(): ReactElement | null {
         </div>
         <div className="bx-t">
           <span>
-            {onlineCount === undefined
-              ? 'онлайн: нет данных'
-              : `онлайн: ${onlineCount}${presenceStale ? ' (устарело)' : ''}`}
+            онлайн: {serverPresence?.onlineUserIds.length ?? 'нет данных'}
+            {serverPresence?.stale ? ' (устарело)' : ''}
           </span>
         </div>
         <div className="ul scroll">
@@ -47,7 +46,11 @@ function RightSidebar(): ReactElement | null {
             const isOwner = id === server.owner;
             const isMe = id === 'me';
             const color = getUserColor(id);
-            const status = onlineIds && (onlineIds.includes(id) ? 'онлайн' : 'офлайн');
+            const status = serverPresence
+              ? serverPresence.onlineUserIds.includes(isMe ? meId : id)
+                ? 'онлайн'
+                : 'офлайн'
+              : null;
             const role = isOwner ? 'владелец' : isMe ? 'это вы' : null;
 
             return (

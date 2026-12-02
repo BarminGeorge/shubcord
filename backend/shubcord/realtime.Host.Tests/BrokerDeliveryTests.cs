@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using app.Application.Contracts.Events;
 using DotNet.Testcontainers.Builders;
@@ -18,6 +19,8 @@ namespace realtime.Host.Tests;
 [NonParallelizable]
 public sealed class BrokerDeliveryTests
 {
+    private static readonly ConditionalWeakTable<WebSocket, Queue<JsonElement>> PendingFrames = new();
+
     [Test]
     public async Task BrokerEventsReachSubscribedSocketsAndMembershipRecoversAfterAppFailure()
     {
@@ -61,6 +64,7 @@ public sealed class BrokerDeliveryTests
         using var aliceFirst = await SubscriptionTests.Connect(factory, alice, token);
         using var aliceSecond = await SubscriptionTests.Connect(factory, alice, token);
         using var bobSocket = await SubscriptionTests.Connect(factory, bob, token);
+        using var aliceWithoutSubscription = await SubscriptionTests.Connect(factory, alice, token);
 
         var args = new[] { server };
         await Invoke(aliceFirst, "SubscribeServer", args, token);
@@ -80,7 +84,8 @@ public sealed class BrokerDeliveryTests
         {
             new ChannelCreated(Guid.NewGuid(), 1, now, alice, channel, server, "general", now),
             new MessageCreated(Guid.NewGuid(), 1, now, alice, message, server, channel, alice, "hello", now, null, null, 1),
-            new MessageEdited(Guid.NewGuid(), 1, now, alice, message, server, channel, "edited", now, now, 2),
+            new MessageEdited(Guid.NewGuid(), 1, now, alice, message, server, channel, "edited", now, now, 2)
+            { AuthorDisplayName = "Alice", ChannelName = "general" },
             new MessageDeleted(Guid.NewGuid(), 1, now, alice, message, server, channel, now, now, now, 3),
             new MemberJoined(Guid.NewGuid(), 1, now, alice, server, null, now),
             new MemberLeft(Guid.NewGuid(), 1, now, alice, server)
@@ -92,12 +97,24 @@ public sealed class BrokerDeliveryTests
             if (integrationEvent is MemberLeft)
                 app.AliceMember = false;
             await Send(bus, integrationEvent, token);
-            await ReadUntil(bobSocket, frame =>
+            var delivery = await ReadUntil(bobSocket, frame =>
             {
                 Assert.That(HasTarget(frame, "TypingStarted"), Is.False, "A second tab must not bypass the typing limit.");
                 return HasTarget(frame, integrationEvent.GetType().Name);
             }, token);
+            var payload = delivery.GetProperty("arguments")[0];
+            Assert.That(payload.GetProperty("eventId").GetGuid(), Is.EqualTo(integrationEvent.EventId));
+            if (integrationEvent is MessageEdited)
+            {
+                Assert.That(payload.GetProperty("authorDisplayName").GetString(), Is.EqualTo("Alice"));
+                Assert.That(payload.GetProperty("channelName").GetString(), Is.EqualTo("general"));
+            }
         }
+        await ReadUntil(aliceWithoutSubscription, frame =>
+        {
+            Assert.That(events.Any(message => HasTarget(frame, message.GetType().Name)), Is.False);
+            return HasTarget(frame, "ServerMembershipChanged");
+        }, token);
         Assert.That(app.TransientFailures, Is.Zero);
 
         await ReadUntilAll(aliceSecond, token, "ServerAccessRevoked", "ServerMembershipChanged");
@@ -179,14 +196,20 @@ public sealed class BrokerDeliveryTests
 
     private static async Task<JsonElement> ReadUntil(WebSocket socket, Func<JsonElement, bool> predicate, CancellationToken token)
     {
+        var pending = PendingFrames.GetOrCreateValue(socket);
         while (true)
         {
+            while (pending.TryDequeue(out var next))
+            {
+                if (predicate(next))
+                    return next;
+            }
+
             var text = await SubscriptionTests.ReceiveFrame(socket, token);
             foreach (var frame in text.Split('\u001e', StringSplitOptions.RemoveEmptyEntries))
             {
                 using var document = JsonDocument.Parse(frame);
-                if (predicate(document.RootElement))
-                    return document.RootElement.Clone();
+                pending.Enqueue(document.RootElement.Clone());
             }
         }
     }
@@ -196,13 +219,9 @@ public sealed class BrokerDeliveryTests
         var remaining = new HashSet<string>(targets, StringComparer.Ordinal);
         while (remaining.Count > 0)
         {
-            var text = await SubscriptionTests.ReceiveFrame(socket, token);
-            foreach (var frame in text.Split('\u001e', StringSplitOptions.RemoveEmptyEntries))
-            {
-                using var document = JsonDocument.Parse(frame);
-                if (document.RootElement.TryGetProperty("target", out var value) && value.GetString() is { } target)
-                    remaining.Remove(target);
-            }
+            await ReadUntil(socket, frame =>
+                frame.TryGetProperty("target", out var value) && value.GetString() is { } target && remaining.Remove(target),
+                token);
         }
     }
 

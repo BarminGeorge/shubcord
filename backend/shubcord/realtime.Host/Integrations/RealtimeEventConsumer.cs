@@ -26,6 +26,7 @@ internal sealed class RealtimeEventConsumer(
                 message.EventVersion,
                 message.OccurredAt,
                 message.ActorId,
+                message.ActorDisplayName,
                 message.ChannelId,
                 message.ServerId,
                 message.Name,
@@ -48,6 +49,7 @@ internal sealed class RealtimeEventConsumer(
                 message.EventVersion,
                 message.OccurredAt,
                 message.ActorId,
+                message.ActorDisplayName,
                 message.ServerId,
                 userId = message.ActorId,
                 message.InviteCode,
@@ -69,6 +71,7 @@ internal sealed class RealtimeEventConsumer(
                 message.EventVersion,
                 message.OccurredAt,
                 message.ActorId,
+                message.ActorDisplayName,
                 message.ServerId,
                 userId = message.ActorId
             }, context.CancellationToken);
@@ -79,7 +82,7 @@ internal sealed class RealtimeEventConsumer(
         var message = context.Message;
         return Deliver(context, message.ServerId,
             ValidMessage(message.MessageId, message.ChannelId, message.AuthorId, message.CreatedAt, message.Revision) &&
-            !string.IsNullOrWhiteSpace(message.Body), messageCreatedAt: message.OccurredAt);
+            !string.IsNullOrWhiteSpace(message.Body), messageCreatedAt: message.CreatedAt);
     }
 
     public Task Consume(ConsumeContext<MessageEdited> context)
@@ -94,6 +97,7 @@ internal sealed class RealtimeEventConsumer(
                 message.EventVersion,
                 message.OccurredAt,
                 message.ActorId,
+                message.ActorDisplayName,
                 message.ServerId,
                 message.ChannelId,
                 message.MessageId,
@@ -102,7 +106,9 @@ internal sealed class RealtimeEventConsumer(
                 message.CreatedAt,
                 message.EditedAt,
                 deletedAt = (DateTimeOffset?)null,
-                message.Revision
+                message.Revision,
+                message.AuthorDisplayName,
+                message.ChannelName
             });
     }
 
@@ -118,6 +124,7 @@ internal sealed class RealtimeEventConsumer(
                 message.EventVersion,
                 message.OccurredAt,
                 message.ActorId,
+                message.ActorDisplayName,
                 message.ServerId,
                 message.ChannelId,
                 message.MessageId,
@@ -126,7 +133,9 @@ internal sealed class RealtimeEventConsumer(
                 message.CreatedAt,
                 message.EditedAt,
                 message.DeletedAt,
-                message.Revision
+                message.Revision,
+                message.AuthorDisplayName,
+                message.ChannelName
             });
     }
 

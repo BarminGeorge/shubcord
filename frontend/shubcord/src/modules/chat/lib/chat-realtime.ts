@@ -1,7 +1,7 @@
-import { type HubConnection, HubConnectionState } from '@microsoft/signalr';
+import type { QueryClient } from '@tanstack/react-query';
 
 import { mapServer, removeServer, useChatStore } from '../model/chat-store';
-import type { LogType, UserProfile } from '../model/types';
+import type { ChatDataset, LogType, UserProfile } from '../model/types';
 import {
   ChatApiError,
   apiGetJournal,
@@ -12,8 +12,7 @@ import {
 } from './chat-api';
 
 const store = useChatStore;
-const datasets = ['servers', 'messages', 'members', 'journal', 'presence'] as const;
-type Dataset = (typeof datasets)[number];
+const datasets: ChatDataset[] = ['servers', 'messages', 'members', 'journal'];
 
 const journalLabels = new Map<string, [LogType, string]>([
   ['ServerCreated', ['srv', 'создал сервер']],
@@ -38,35 +37,44 @@ function serverEvent(payload: unknown): payload is { serverId: string } {
   );
 }
 
-function presenceSnapshot(
-  payload: unknown
-): payload is { serverId: string; onlineUserIds: string[] } {
-  return (
-    serverEvent(payload) &&
-    'onlineUserIds' in payload &&
-    Array.isArray(payload.onlineUserIds) &&
-    payload.onlineUserIds.every((userId: unknown) => typeof userId === 'string')
-  );
-}
-
-export function attachChatRealtime(connection: HubConnection): {
-  connected: () => void;
-  disconnected: () => void;
-  resumed: () => void;
+export function createChatRefresh(queryClient: QueryClient): {
+  receive: (name: string, payload: unknown) => void;
+  connectionChanged: (connected: boolean) => void;
+  presenceChanged: (available: boolean) => void;
+  resync: () => void;
   dispose: () => void;
 } {
-  const pending = new Set<Dataset>();
-  let inflight: Dataset[] = [];
-  const healthy = new Set<Dataset>();
-  const typers = new Map<string, number>();
-  let typingTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastTyping = 0;
+  const pending = new Set<ChatDataset>();
+  const inflight = new Set<ChatDataset>();
+  const healthy = new Set<ChatDataset>();
   let reading = false;
   let disposed = false;
   let current = new AbortController();
-  let subscribed: string | undefined;
+  let connected = false;
+  let presenceAvailable = false;
+  const scope = ['chat-realtime', crypto.randomUUID()];
 
-  function schedule(...keys: Dataset[]): void {
+  function updateAvailability(): void {
+    const selectedServer = store.getState().curServerId;
+    store.setState({
+      offline:
+        !connected ||
+        (Boolean(selectedServer) && !presenceAvailable) ||
+        !healthy.has('servers') ||
+        !healthy.has('messages'),
+    });
+  }
+
+  function fetchDataset<T>(key: string[], read: () => Promise<T>): Promise<T> {
+    return queryClient.fetchQuery({
+      queryKey: [...scope, ...key],
+      queryFn: read,
+      retry: false,
+      staleTime: 0,
+    });
+  }
+
+  function schedule(...keys: ChatDataset[]): void {
     if (disposed) {
       return;
     }
@@ -81,7 +89,7 @@ export function attachChatRealtime(connection: HubConnection): {
     while (!disposed && pending.size) {
       const signal = current.signal;
       const keys = [...pending];
-      inflight = keys;
+      keys.forEach((key) => inflight.add(key));
       pending.clear();
       await Promise.all(
         keys.map(async (key) => {
@@ -95,9 +103,6 @@ export function attachChatRealtime(connection: HubConnection): {
               return;
             }
             healthy.delete(key);
-            if (key === 'presence') {
-              store.setState({ presenceStale: true });
-            }
             if (
               key !== 'servers' &&
               error instanceof ChatApiError &&
@@ -105,29 +110,32 @@ export function attachChatRealtime(connection: HubConnection): {
             ) {
               schedule('servers');
             }
+          } finally {
+            inflight.delete(key);
+            if (!signal.aborted && (key === 'servers' || key === 'messages')) {
+              updateAvailability();
+            }
           }
         })
       );
-      inflight = [];
-      if (!signal.aborted) {
-        store.setState({ offline: !datasets.every((key) => healthy.has(key)) });
-      }
     }
     reading = false;
   }
 
-  async function read(key: Dataset, signal: AbortSignal): Promise<void> {
+  async function read(key: ChatDataset, signal: AbortSignal): Promise<void> {
     const { curServerId, curChannelId, meId } = store.getState();
     const serverId = curServerId;
     const channelId = curChannelId;
     const displayId = (id: string): string => (id === store.getState().meId ? 'me' : id);
 
     if (key === 'servers') {
-      const profile = meId ? null : await apiGetMe(signal);
-      const fresh = await apiGetServers(signal);
+      const profile = meId ? null : await fetchDataset(['me'], () => apiGetMe(signal));
+      const fresh = await fetchDataset(['servers'], () => apiGetServers(signal));
       if (signal.aborted) {
         return;
       }
+      healthy.add('servers');
+      inflight.delete('servers');
       store.setState((state) => {
         const identity = profile?.id ?? state.meId;
         const servers = fresh.map((server) =>
@@ -166,82 +174,44 @@ export function attachChatRealtime(connection: HubConnection): {
       return;
     }
 
-    if (key === 'presence') {
-      if (connection.state !== HubConnectionState.Connected) {
-        throw new Error('Realtime is disconnected.');
-      }
-      const connectionId = connection.connectionId;
-      let snapshot: unknown;
-      if (subscribed !== serverId) {
-        if (subscribed) {
-          await connection.invoke('UnsubscribeServer', subscribed);
-          if (connection.connectionId !== connectionId) {
-            return;
-          }
-          subscribed = undefined;
-        }
-        if (!serverId || signal.aborted) {
-          return;
-        }
-        snapshot = await connection.invoke('SubscribeServer', serverId);
-        if (connection.connectionId === connectionId) {
-          subscribed = serverId;
-        }
-      } else {
-        try {
-          snapshot = await connection.invoke('GetPresence', serverId);
-        } catch (error) {
-          if (
-            connection.connectionId === connectionId &&
-            error instanceof Error &&
-            error.message.includes('subscription.required')
-          ) {
-            subscribed = undefined;
-            schedule('presence');
-          }
-          throw error;
-        }
-      }
-      if (!presenceSnapshot(snapshot) || snapshot.serverId !== serverId) {
-        throw new Error('Invalid presence snapshot.');
-      }
-      if (!signal.aborted) {
-        store.setState({ onlineIds: snapshot.onlineUserIds.map(displayId), presenceStale: false });
-      }
-      return;
-    }
-
     if (!serverId) {
       return;
     }
 
     if (key === 'messages' && channelId) {
-      const messages = await apiGetMessages(serverId, channelId, signal);
+      const messages = await fetchDataset(['messages', serverId, channelId], () =>
+        apiGetMessages(serverId, channelId, signal)
+      );
       if (!signal.aborted) {
         store.setState((state) => {
           const users = { ...state.users };
-          const list = messages.reverse().map((message) => {
-            const author = displayId(message.authorId);
-            if (author !== 'me' && message.authorDisplayName) {
-              users[author] = { name: message.authorDisplayName, img: null };
-            }
-            return {
-              id: message.id,
-              u: author,
-              t: displayTime(message.createdAt),
-              x: message.body ?? '',
-              revision: message.revision,
-              del: Boolean(message.deletedAt),
-              ed: Boolean(message.editedAt),
-            };
-          });
+          const list = messages
+            .slice()
+            .reverse()
+            .map((message) => {
+              const author = displayId(message.authorId);
+              if (author !== 'me' && message.authorDisplayName) {
+                users[author] = { name: message.authorDisplayName, img: null };
+              }
+              return {
+                id: message.id,
+                u: author,
+                t: displayTime(message.createdAt),
+                x: message.body ?? '',
+                revision: message.revision,
+                del: Boolean(message.deletedAt),
+                ed: Boolean(message.editedAt),
+              };
+            });
           return { users, messages: { ...state.messages, [`${serverId}/${channelId}`]: list } };
         });
       }
     }
 
     if (key === 'members') {
-      const members = await apiGetMembers(serverId, signal);
+      const members = await fetchDataset(['members', serverId], () =>
+        apiGetMembers(serverId, signal)
+      );
       if (!signal.aborted) {
         store.setState((state) => {
           const users: Record<string, UserProfile> = { ...state.users };
@@ -261,70 +231,59 @@ export function attachChatRealtime(connection: HubConnection): {
     }
 
     if (key === 'journal') {
-      const entries = await apiGetJournal(serverId, signal);
+      const entries = await fetchDataset(['journal', serverId], () =>
+        apiGetJournal(serverId, signal)
+      );
       if (!signal.aborted) {
         store.setState((state) => ({
           logs: {
             ...state.logs,
-            [serverId]: entries.reverse().flatMap((entry) => {
-              const label = journalLabels.get(entry.type);
-              if (!label) {
-                return [];
-              }
-              return [
-                {
-                  id: entry.id,
-                  ty: label[0],
-                  who:
-                    entry.actorId === state.meId ? 'me' : (entry.actorDisplayName ?? entry.actorId),
-                  t: displayTime(entry.occurredAt),
-                  x: entry.channelName ? `${label[1]} в #${entry.channelName}` : label[1],
-                },
-              ];
-            }),
+            [serverId]: entries
+              .slice()
+              .reverse()
+              .flatMap((entry) => {
+                const label = journalLabels.get(entry.type);
+                if (!label) {
+                  return [];
+                }
+                return [
+                  {
+                    id: entry.id,
+                    ty: label[0],
+                    who:
+                      entry.actorId === state.meId
+                        ? 'me'
+                        : (entry.actorDisplayName ?? entry.actorId),
+                    t: displayTime(entry.occurredAt),
+                    x: entry.channelName ? `${label[1]} в #${entry.channelName}` : label[1],
+                  },
+                ];
+              }),
           },
         }));
       }
     }
   }
 
-  function updateTypers(): void {
-    clearTimeout(typingTimer);
-    const now = Date.now();
-    for (const [id, expiresAt] of typers) {
-      if (expiresAt <= now) {
-        typers.delete(id);
-      }
-    }
-    store.setState({ typers: [...typers.keys()] });
-    if (typers.size) {
-      typingTimer = setTimeout(updateTypers, Math.min(...typers.values()) - now);
-    }
-  }
-
   function resetView(): void {
     current.abort();
     current = new AbortController();
+    void queryClient.cancelQueries({ queryKey: scope });
     healthy.clear();
-    lastTyping = 0;
-    typers.clear();
-    updateTypers();
-    store.setState({ offline: true, presenceStale: true });
+    updateAvailability();
     schedule(...datasets);
   }
 
-  // Navigation is not a connection problem: keep the online state and reload only what the new screen shows.
-  function changeView(keys: Dataset[], serverChanged: boolean): void {
-    const interrupted = inflight;
+  function changeView(keys: ChatDataset[], serverChanged: boolean): void {
     current.abort();
     current = new AbortController();
-    lastTyping = 0;
-    typers.clear();
-    updateTypers();
+    void queryClient.cancelQueries({ queryKey: scope });
     if (serverChanged) {
-      store.setState({ onlineIds: null, presenceStale: true });
+      presenceAvailable = false;
+      healthy.delete('messages');
+      updateAvailability();
     }
-    schedule(...interrupted, ...keys);
+    schedule(...inflight, ...keys);
   }
 
   const detach = store.subscribe((state, previous) => {
@@ -332,7 +291,7 @@ export function attachChatRealtime(connection: HubConnection): {
     const channelChanged = state.curChannelId !== previous.curChannelId;
     const viewChanged = state.view !== previous.view;
     if (serverChanged || channelChanged || viewChanged) {
-      const keys: Dataset[] = serverChanged ? ['messages', 'members', 'journal', 'presence'] : [];
+      const keys: ChatDataset[] = serverChanged ? ['messages', 'members', 'journal'] : [];
       if (channelChanged) {
         keys.push('messages');
       }
@@ -340,99 +299,56 @@ export function attachChatRealtime(connection: HubConnection): {
         keys.push('journal');
       }
       changeView(keys, serverChanged);
-    } else if (state.refreshVersion !== previous.refreshVersion) {
-      schedule(...datasets);
+    }
+    if (state.refreshRequest !== previous.refreshRequest && state.refreshRequest.length) {
+      schedule(...state.refreshRequest);
     }
   });
 
-  function onServer(name: string, keys: Dataset[]): void {
-    connection.on(name, (payload: unknown) => {
-      if (serverEvent(payload) && payload.serverId === store.getState().curServerId) {
-        schedule(...keys);
-      }
-    });
-  }
-
-  for (const name of ['MessageCreated', 'MessageEdited', 'MessageDeleted']) {
-    // The journal shows edits and deletions only, so a new message does not reload it.
-    const inJournal = journalLabels.has(name);
-    connection.on(name, (payload: unknown) => {
-      const state = store.getState();
-      if (!serverEvent(payload) || payload.serverId !== state.curServerId) {
-        return;
-      }
-      const keys: Dataset[] = inJournal ? ['journal'] : [];
-      if ('channelId' in payload && payload.channelId === state.curChannelId) {
-        keys.push('messages');
-      }
-      if (keys.length) {
-        schedule(...keys);
-      }
-    });
-  }
-  onServer('MemberJoined', ['members', 'journal', 'presence']);
-  onServer('MemberLeft', ['members', 'journal', 'presence']);
-  onServer('ChannelCreated', ['servers', 'journal']);
-  onServer('PresenceChanged', ['presence']);
-  connection.on('ServerResyncRequired', (payload: unknown) => {
-    if (serverEvent(payload) && payload.serverId === store.getState().curServerId) {
-      lastTyping = 0;
-      typers.clear();
-      updateTypers();
-      schedule(...datasets);
-    }
-  });
-  connection.on('ServerMembershipChanged', () => schedule(...datasets));
-  connection.on('ServerAccessRevoked', (payload: unknown) => {
-    if (serverEvent(payload)) {
-      removeServer(payload.serverId);
-      resetView();
-    }
-  });
-  connection.on('ServiceStateChanged', (payload: unknown) => {
-    if (payload && typeof payload === 'object' && 'isAvailable' in payload) {
-      resetView();
-    }
-  });
-  connection.on('TypingStarted', (payload: unknown) => {
-    const state = store.getState();
-    if (
-      !serverEvent(payload) ||
-      payload.serverId !== state.curServerId ||
-      !('channelId' in payload) ||
-      payload.channelId !== state.curChannelId ||
-      !('userId' in payload) ||
-      typeof payload.userId !== 'string' ||
-      !payload.userId ||
-      payload.userId === state.meId ||
-      !('expiresAt' in payload) ||
-      typeof payload.expiresAt !== 'string'
-    ) {
+  function receive(name: string, payload: unknown): void {
+    if (disposed || !serverEvent(payload)) {
       return;
     }
-    const expiresAt = Date.parse(payload.expiresAt);
-    if (expiresAt > Date.now()) {
-      typers.set(payload.userId, Math.max(typers.get(payload.userId) ?? 0, expiresAt));
-      updateTypers();
+    const state = store.getState();
+    if (name === 'ServerAccessRevoked') {
+      removeServer(payload.serverId);
+      resetView();
+      return;
     }
-  });
+    if (name === 'ServerMembershipChanged') {
+      schedule(...datasets);
+      return;
+    }
+    if (payload.serverId !== state.curServerId) {
+      return;
+    }
 
-  store.setState({
-    signalTyping: (): void => {
-      const { offline, curServerId, curChannelId } = store.getState();
-      const now = Date.now();
-      if (
-        !offline &&
-        curServerId &&
-        curServerId === subscribed &&
-        curChannelId &&
-        now - lastTyping >= 3000
-      ) {
-        lastTyping = now;
-        void connection.invoke('StartTyping', curServerId, curChannelId).catch(() => undefined);
-      }
-    },
-  });
+    switch (name) {
+      case 'ServerResyncRequired':
+        resetView();
+        break;
+      case 'ChannelCreated':
+        schedule('servers', 'journal');
+        break;
+      case 'MemberJoined':
+      case 'MemberLeft':
+        schedule('members', 'journal');
+        break;
+      case 'MessageEdited':
+      case 'MessageDeleted':
+        if ('channelId' in payload && payload.channelId === state.curChannelId) {
+          schedule('messages', 'journal');
+        } else {
+          schedule('journal');
+        }
+        break;
+      case 'MessageCreated':
+        if ('channelId' in payload && payload.channelId === state.curChannelId) {
+          schedule('messages');
+        }
+        break;
+    }
+  }
 
   function refreshVisible(): void {
     if (document.visibilityState !== 'hidden') {
@@ -447,34 +363,26 @@ export function attachChatRealtime(connection: HubConnection): {
   schedule(...datasets);
 
   return {
-    connected: (): void => {
-      subscribed = undefined;
+    receive,
+    resync: resetView,
+    connectionChanged: (available): void => {
+      connected = available;
+      presenceAvailable = false;
       resetView();
     },
-    disconnected: (): void => {
-      subscribed = undefined;
-      resetView();
-    },
-    resumed: (): void => {
-      subscribed = undefined;
-      schedule(...datasets);
+    presenceChanged: (available): void => {
+      presenceAvailable = available;
+      updateAvailability();
     },
     dispose: (): void => {
       disposed = true;
       current.abort();
       detach();
+      queryClient.removeQueries({ queryKey: scope });
       clearInterval(timer);
-      clearTimeout(typingTimer);
       window.removeEventListener('online', refreshVisible);
       window.removeEventListener('offline', resetView);
       document.removeEventListener('visibilitychange', refreshVisible);
-      store.setState({
-        offline: true,
-        typers: [],
-        onlineIds: null,
-        presenceStale: true,
-        signalTyping: () => undefined,
-      });
     },
   };
 }
