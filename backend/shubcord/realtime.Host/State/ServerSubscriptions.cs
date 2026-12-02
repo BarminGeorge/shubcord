@@ -44,16 +44,15 @@ internal sealed class ServerSubscriptions
         }
     }
 
-    public bool Connect(Guid userId, string connectionId, CancellationToken aborted)
+    public (bool First, Notification[] Changes) Connect(Guid userId, string connectionId, CancellationToken aborted)
     {
         lock (gate)
         {
             var first = UserConnections(userId).Length == 0;
-            if (first)
-                paused.RemoveWhere(pair => pair.UserId == userId);
+            var changes = first ? RemovePresence(userId) : [];
             memberships.TryAdd(userId, new HashSet<Guid>());
             connections.Add(connectionId, new Connection(userId, aborted));
-            return first;
+            return (first, changes);
         }
     }
 
@@ -62,15 +61,18 @@ internal sealed class ServerSubscriptions
         lock (gate)
         {
             connections.Remove(connectionId);
-            if (connections.Values.Any(connection => connection.UserId == userId) ||
-                !memberships.Remove(userId, out var servers))
-                return [];
-
-            paused.RemoveWhere(pair => pair.UserId == userId);
-            foreach (var key in typing.Keys.Where(key => key.UserId == userId).ToArray())
-                typing.Remove(key);
-            return servers.Select(serverId => PresenceChange(userId, serverId, false)).ToArray();
+            return UserConnections(userId).Length == 0 ? RemovePresence(userId) : [];
         }
+    }
+
+    private Notification[] RemovePresence(Guid userId)
+    {
+        paused.RemoveWhere(pair => pair.UserId == userId);
+        foreach (var key in typing.Keys.Where(key => key.UserId == userId).ToArray())
+            typing.Remove(key);
+        return memberships.Remove(userId, out var servers)
+            ? servers.Select(serverId => PresenceChange(userId, serverId, false)).ToArray()
+            : [];
     }
 
     public bool HasConnections(Guid userId)

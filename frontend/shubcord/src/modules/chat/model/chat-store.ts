@@ -32,7 +32,8 @@ interface ChatStoreState {
   users: Record<string, UserProfile>;
   meId: string;
   offline: boolean;
-  onlineIds: string[];
+  onlineIds: string[] | null;
+  presenceStale: boolean;
   navOpen: boolean;
   selectedMsgId: string | null;
   editingMsgId: string | null;
@@ -80,7 +81,8 @@ const initialState = {
   users: { me: { name: 'вы', img: null } },
   meId: '',
   offline: true,
-  onlineIds: [],
+  onlineIds: null,
+  presenceStale: true,
   navOpen: false,
   selectedMsgId: null,
   editingMsgId: null,
