@@ -1,8 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using app.Application.Abstractions;
-using app.Domain.Errors;
 using app.WebAPI.Services;
-using FluentResults;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -10,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace app.WebAPI.Controllers;
 
 [ApiController]
+[InternalApiProblem]
 [ApiExplorerSettings(IgnoreApi = true)]
 [Authorize(AuthenticationSchemes = InternalApiAuthenticationHandler.SchemeName)]
 [Route("internal/v1")]
@@ -31,39 +30,27 @@ public sealed class InternalApiController(
     public async Task<IActionResult> ResolveUser(ResolveUserRequest request, CancellationToken cancellationToken)
     {
         var result = await users.ResolveUserAsync(request.Iss, request.Sub, cancellationToken);
-        return result.IsSuccess ? Ok(new { userId = result.Value }) : MapFailure(result);
+        return result.IsSuccess ? Ok(new { userId = result.Value }) : InternalApiProblems.FromFailure(result);
     }
 
     [HttpGet("users/{userId:guid}/servers")]
     public async Task<IActionResult> GetUserServers(Guid userId, CancellationToken cancellationToken)
     {
         var result = await users.GetUserServersAsync(userId, cancellationToken);
-        return result.IsSuccess ? Ok(new { serverIds = result.Value }) : MapFailure(result);
+        return result.IsSuccess ? Ok(new { serverIds = result.Value }) : InternalApiProblems.FromFailure(result);
     }
 
     [HttpGet("servers/{serverId:guid}/members/{userId:guid}")]
     public async Task<IActionResult> GetMembership(Guid serverId, Guid userId, CancellationToken cancellationToken)
     {
         var result = await access.GetMemberStatusAsync(serverId, userId, cancellationToken);
-        return result.IsSuccess ? Ok(new { result.Value.IsMember, result.Value.IsOwner }) : MapFailure(result);
+        return result.IsSuccess ? Ok(new { result.Value.IsMember, result.Value.IsOwner }) : InternalApiProblems.FromFailure(result);
     }
 
     [HttpGet("servers/{serverId:guid}/channels/{channelId:guid}")]
     public async Task<IActionResult> GetChannel(Guid serverId, Guid channelId, CancellationToken cancellationToken)
     {
         var result = await channels.GetChannelAsync(serverId, channelId, cancellationToken);
-        return result.IsSuccess ? Ok(new { channelId = result.Value.Id, result.Value.ServerId }) : MapFailure(result);
-    }
-
-    private ObjectResult MapFailure(ResultBase result)
-    {
-        var error = result.Errors.OfType<DomainError>().FirstOrDefault();
-        if (error is null)
-            return Problem(statusCode: StatusCodes.Status500InternalServerError);
-
-        var status = DomainErrorStatus.For(error.Kind);
-        var problem = new ProblemDetails { Status = status, Detail = error.Message };
-        problem.Extensions["code"] = error.Code;
-        return StatusCode(status, problem);
+        return result.IsSuccess ? Ok(new { channelId = result.Value.Id, result.Value.ServerId }) : InternalApiProblems.FromFailure(result);
     }
 }
