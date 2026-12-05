@@ -34,6 +34,15 @@ def by_ns(expr):
     return f"sum by (namespace) ({expr})"
 
 
+def max_by_ns(expr):
+    return f"max by (namespace) ({expr})"
+
+
+def realtime_http(metric, extra="", group="namespace"):
+    selector = 'http_route=~"/hub(/ticket)?"' if not extra else f'{extra},http_route=~"/hub(/ticket)?"'
+    return f"sum by ({group}) (rate({metric}{{{selector}}}[5m]))"
+
+
 def http_error_ratio(svc, rng):
     total = by_ns(traefik("increase", "traefik_router_requests_total", svc, rng))
     errors = by_ns(traefik("increase", "traefik_router_requests_total", svc, rng, ',code=~"5.."'))
@@ -225,22 +234,22 @@ panel("Длина сообщения, p95", [
 ], fieldConfig={"unit": "none", "decimals": 0})
 
 panel("Всего пользователей, серверов, каналов и сообщений", [
-    ("sum by (namespace) (shubcord_business_users)", "{{namespace}} пользователи"),
-    ("sum by (namespace) (shubcord_business_servers)", "{{namespace}} серверы"),
-    ("sum by (namespace) (shubcord_business_channels)", "{{namespace}} каналы"),
-    ("sum by (namespace) (shubcord_business_members)", "{{namespace}} участники"),
-    ("sum by (namespace) (shubcord_business_messages)", "{{namespace}} сообщения"),
+    (max_by_ns("shubcord_business_users"), "{{namespace}} пользователи"),
+    (max_by_ns("shubcord_business_servers"), "{{namespace}} серверы"),
+    (max_by_ns("shubcord_business_channels"), "{{namespace}} каналы"),
+    (max_by_ns("shubcord_business_members"), "{{namespace}} участники"),
+    (max_by_ns("shubcord_business_messages"), "{{namespace}} сообщения"),
 ], ptype="stat", h=6,
    desc="Текущее состояние базы app. Значения обновляются раз в 30 секунд.")
 
 row("Приложение: outbox и PostgreSQL")
 
 panel("Задач в outbox: порог 1000", [
-    ("sum by (namespace) (shubcord_outbox_pending)", "{{namespace}}"),
+    (max_by_ns("shubcord_outbox_pending"), "{{namespace}}"),
 ], fieldConfig=thresholds((1000, "red")))
 
 panel("Возраст старейшего события в outbox: порог 30 с", [
-    ("sum by (namespace) (shubcord_outbox_oldest_age_seconds)", "{{namespace}}"),
+    (max_by_ns("shubcord_outbox_oldest_age_seconds"), "{{namespace}}"),
 ], fieldConfig=thresholds((30, "red"), unit="s"))
 
 panel("Ожидание соединения: порог больше 0", [
@@ -280,19 +289,18 @@ panel("Задержка проекции worker, p95", [
 row("Realtime")
 
 panel("HTTP realtime: запросы в секунду", [
-    ("sum by (namespace) (rate(http_server_request_duration_seconds_count[5m]))",
-     "{{namespace}}"),
+    (realtime_http("http_server_request_duration_seconds_count"), "{{namespace}}"),
 ], fieldConfig={"unit": "reqps"})
 
 panel("HTTP realtime: доля ответов 5xx", [
-    ('(sum by (namespace) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))'
-     " or sum by (namespace) (rate(http_server_request_duration_seconds_count[5m])) * 0)"
-     " / sum by (namespace) (rate(http_server_request_duration_seconds_count[5m]))",
+    ('(' + realtime_http("http_server_request_duration_seconds_count", 'http_response_status_code=~"5.."')
+     + " or " + realtime_http("http_server_request_duration_seconds_count") + " * 0)"
+     + " / " + realtime_http("http_server_request_duration_seconds_count"),
      "{{namespace}}"),
 ], fieldConfig=thresholds((0.005, "orange"), (0.01, "red"), unit="percentunit"))
 
 panel("HTTP realtime: время ответа, p95", [
-    ('histogram_quantile(0.95, sum by (namespace, le) (rate(http_server_request_duration_seconds_bucket[5m])))',
+    ('histogram_quantile(0.95, ' + realtime_http("http_server_request_duration_seconds_bucket", group="namespace, le") + ')',
      "{{namespace}}"),
 ], fieldConfig=thresholds((0.5, "red"), unit="s"))
 

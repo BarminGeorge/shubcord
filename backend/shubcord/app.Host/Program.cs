@@ -66,9 +66,8 @@ public sealed class Program
         app.UseShubcordRequestLogging();
         app.UseWeb();
 
-        var metrics = app.MapPrometheusScrapingEndpoint();
-        if (app.Configuration.GetValue<int?>("Metrics:Port") is { } metricsPort)
-            metrics.RequireHost($"*:{metricsPort}");
+        app.MapPrometheusScrapingEndpoint();
+        app.RestrictMetricsToLocalPort(app.Configuration.GetValue<int?>("Metrics:Port"));
 
         if (app.Environment.IsDevelopment())
             app.UseWebDevelopment();

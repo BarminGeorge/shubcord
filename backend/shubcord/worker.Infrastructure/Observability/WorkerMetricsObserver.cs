@@ -19,24 +19,13 @@ internal sealed class WorkerMetricsObserver : IReceiveObserver
     }
 
     public Task ConsumeFault<T>(ConsumeContext<T> context, TimeSpan duration, string consumerType, Exception exception)
-        where T : class =>
-        Task.CompletedTask;
-
-    public Task ReceiveFault(ReceiveContext context, Exception exception)
+        where T : class
     {
-        WorkerMetrics.Failed(FaultEventName(context));
+        if (context.Message is IntegrationEvent)
+            WorkerMetrics.Failed(typeof(T).Name);
+
         return Task.CompletedTask;
     }
 
-    private static string FaultEventName(ReceiveContext context)
-    {
-        var raw = context.TransportHeaders?.Get<string>("MT-MessageType");
-        if (string.IsNullOrWhiteSpace(raw))
-            return "unknown";
-
-        var messageType = raw.Trim().TrimStart('[').TrimEnd(']').Trim('"').Trim();
-        var separator = messageType.LastIndexOf(':');
-        var name = separator >= 0 ? messageType[(separator + 1)..] : messageType;
-        return string.IsNullOrWhiteSpace(name) ? "unknown" : name.Trim('"', ' ');
-    }
+    public Task ReceiveFault(ReceiveContext context, Exception exception) => Task.CompletedTask;
 }

@@ -40,9 +40,8 @@ if (prepareDeployment)
 }
 
 app.UseShubcordRequestLogging();
-var metrics = app.MapPrometheusScrapingEndpoint();
-if (app.Configuration.GetValue<int?>("Metrics:Port") is { } metricsPort)
-    metrics.RequireHost($"*:{metricsPort}");
+app.MapPrometheusScrapingEndpoint();
+app.RestrictMetricsToLocalPort(app.Configuration.GetValue<int?>("Metrics:Port"));
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/ready");
 await app.RunAsync();

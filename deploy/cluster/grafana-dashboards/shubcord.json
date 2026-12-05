@@ -1132,7 +1132,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace) (shubcord_business_users)",
+          "expr": "max by (namespace) (shubcord_business_users)",
           "legendFormat": "{{namespace}} пользователи",
           "refId": "A",
           "datasource": {
@@ -1141,7 +1141,7 @@
           }
         },
         {
-          "expr": "sum by (namespace) (shubcord_business_servers)",
+          "expr": "max by (namespace) (shubcord_business_servers)",
           "legendFormat": "{{namespace}} серверы",
           "refId": "B",
           "datasource": {
@@ -1150,7 +1150,7 @@
           }
         },
         {
-          "expr": "sum by (namespace) (shubcord_business_channels)",
+          "expr": "max by (namespace) (shubcord_business_channels)",
           "legendFormat": "{{namespace}} каналы",
           "refId": "C",
           "datasource": {
@@ -1159,7 +1159,7 @@
           }
         },
         {
-          "expr": "sum by (namespace) (shubcord_business_members)",
+          "expr": "max by (namespace) (shubcord_business_members)",
           "legendFormat": "{{namespace}} участники",
           "refId": "D",
           "datasource": {
@@ -1168,7 +1168,7 @@
           }
         },
         {
-          "expr": "sum by (namespace) (shubcord_business_messages)",
+          "expr": "max by (namespace) (shubcord_business_messages)",
           "legendFormat": "{{namespace}} сообщения",
           "refId": "E",
           "datasource": {
@@ -1223,7 +1223,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace) (shubcord_outbox_pending)",
+          "expr": "max by (namespace) (shubcord_outbox_pending)",
           "legendFormat": "{{namespace}}",
           "refId": "A",
           "datasource": {
@@ -1273,7 +1273,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace) (shubcord_outbox_oldest_age_seconds)",
+          "expr": "max by (namespace) (shubcord_outbox_oldest_age_seconds)",
           "legendFormat": "{{namespace}}",
           "refId": "A",
           "datasource": {
@@ -1635,7 +1635,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace) (rate(http_server_request_duration_seconds_count[5m]))",
+          "expr": "sum by (namespace) (rate(http_server_request_duration_seconds_count{http_route=~\"/hub(/ticket)?\"}[5m]))",
           "legendFormat": "{{namespace}}",
           "refId": "A",
           "datasource": {
@@ -1668,7 +1668,7 @@
       },
       "targets": [
         {
-          "expr": "(sum by (namespace) (rate(http_server_request_duration_seconds_count{http_response_status_code=~\"5..\"}[5m])) or sum by (namespace) (rate(http_server_request_duration_seconds_count[5m])) * 0) / sum by (namespace) (rate(http_server_request_duration_seconds_count[5m]))",
+          "expr": "(sum by (namespace) (rate(http_server_request_duration_seconds_count{http_response_status_code=~\"5..\",http_route=~\"/hub(/ticket)?\"}[5m])) or sum by (namespace) (rate(http_server_request_duration_seconds_count{http_route=~\"/hub(/ticket)?\"}[5m])) * 0) / sum by (namespace) (rate(http_server_request_duration_seconds_count{http_route=~\"/hub(/ticket)?\"}[5m]))",
           "legendFormat": "{{namespace}}",
           "refId": "A",
           "datasource": {
@@ -1723,7 +1723,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (namespace, le) (rate(http_server_request_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (namespace, le) (rate(http_server_request_duration_seconds_bucket{http_route=~\"/hub(/ticket)?\"}[5m])))",
           "legendFormat": "{{namespace}}",
           "refId": "A",
           "datasource": {
