@@ -36,7 +36,7 @@ function TypingIndicator(): ReactElement {
 
   function renderName(userId: string): ReactElement {
     const user = users[userId];
-    const firstName = user?.name.split(' ')[0] ?? userId;
+    const firstName = user?.name.split(' ')[0] || 'Кто-то';
     const color = getUserColor(userId);
 
     return (

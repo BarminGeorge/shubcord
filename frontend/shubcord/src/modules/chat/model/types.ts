@@ -66,3 +66,5 @@ export interface ToastItem {
   actLabel?: string;
   onAction?: () => void;
 }
+
+export type ChatDataset = 'servers' | 'messages' | 'members' | 'journal';

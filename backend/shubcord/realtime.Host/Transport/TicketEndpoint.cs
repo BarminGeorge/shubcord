@@ -26,7 +26,8 @@ internal static class TicketEndpoint
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
-        if (userId is null || expiresAt <= clock.GetUtcNow())
+        cancellationToken.ThrowIfCancellationRequested();
+        if (userId is null)
             return Results.Unauthorized();
 
         var issue = tickets.Issue(userId.Value, expiresAt);

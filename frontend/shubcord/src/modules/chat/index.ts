@@ -12,4 +12,4 @@ export type {
   ToastItem,
   UserProfile,
 } from './model/types';
-export { attachChatRealtime } from './lib/chat-realtime';
+export { createChatRefresh } from './lib/chat-realtime';
