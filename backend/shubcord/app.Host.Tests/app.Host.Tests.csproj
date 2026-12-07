@@ -18,4 +18,7 @@
     <Using Include="NUnit.Framework" />
     <ProjectReference Include="..\app.Host\app.Host.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\app.Infrastructure.Tests\ReadModelTestSchema.cs" Link="ReadModelTestSchema.cs" />
+  </ItemGroup>
 </Project>

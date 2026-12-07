@@ -9,6 +9,7 @@ using app.Domain.Servers;
 using app.Domain.UserProfiles;
 using app.Infrastructure.Configuration;
 using app.Infrastructure.Persistence;
+using app.Infrastructure.Tests;
 using FluentResults;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
@@ -61,6 +62,7 @@ public sealed class InternalApiTests
         host = CreateHost();
         await using var scope = host.Services.CreateAsyncScope();
         await scope.ServiceProvider.MigrateDatabasesAsync(CancellationToken.None);
+        await ReadModelTestSchema.CreateAsync(postgres.GetConnectionString());
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
         var now = DateTimeOffset.UtcNow;
