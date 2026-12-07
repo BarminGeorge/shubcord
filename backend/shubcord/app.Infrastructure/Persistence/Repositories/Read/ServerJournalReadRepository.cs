@@ -17,20 +17,20 @@ internal sealed class ServerJournalReadRepository(
         Guid serverId,
         CursorPageQuery page)
     {
-        var events = await dbContext.ServerEvents
+        var events = await dbContext.ServerJournalEntries
             .AsNoTracking()
-            .Where(serverEvent => serverEvent.ServerId == serverId)
-            .ApplyCursorPage(page, serverEvent => serverEvent.OccurredAt, serverEvent => serverEvent.EventId)
-            .Select(serverEvent => new
+            .Where(entry => entry.ServerId == serverId)
+            .ApplyCursorPage(page, entry => entry.OccurredAt, entry => entry.EventId)
+            .Select(entry => new
             {
-                serverEvent.EventId,
-                serverEvent.ServerId,
-                serverEvent.Type,
-                serverEvent.ActorId,
-                serverEvent.OccurredAt,
-                serverEvent.ActorDisplayName,
-                serverEvent.ChannelName,
-                serverEvent.Payload
+                entry.EventId,
+                entry.ServerId,
+                entry.Type,
+                entry.ActorId,
+                entry.OccurredAt,
+                entry.ActorDisplayName,
+                entry.ChannelName,
+                entry.Payload
             })
             .ToListAsync(page.Token);
 

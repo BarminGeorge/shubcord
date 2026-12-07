@@ -52,8 +52,7 @@ public class PersistenceQueryTests
         await using var dbContext = CreateContext();
         await dbContext.Database.MigrateAsync();
 
-        await using var readModelDbContext = CreateReadModelContext();
-        await readModelDbContext.Database.MigrateAsync();
+        await ReadModelTestSchema.CreateAsync(connectionString);
     }
 
     [OneTimeTearDown]
@@ -364,7 +363,7 @@ public class PersistenceQueryTests
         await using var dbContext = CreateContext();
         await using var readModelDbContext = CreateReadModelContext();
 
-        readModelDbContext.ChannelMessageCounters.Add(new ChannelMessageCounter
+        readModelDbContext.ServerChannels.Add(new ServerChannelCounter
         {
             ChannelId = channelId,
             ServerId = serverId,
@@ -392,8 +391,8 @@ public class PersistenceQueryTests
         await using var readModelDbContext = CreateReadModelContext();
         var logger = NullLogger<ServerJournalReadRepository>.Instance;
 
-        readModelDbContext.ServerEvents.AddRange(
-            new ServerEvent
+        readModelDbContext.ServerJournalEntries.AddRange(
+            new ServerJournalEntry
             {
                 EventId = Guid.NewGuid(),
                 ServerId = serverId,
@@ -403,7 +402,7 @@ public class PersistenceQueryTests
                 ActorDisplayName = "Owner",
                 Payload = "{}"
             },
-            new ServerEvent
+            new ServerJournalEntry
             {
                 EventId = Guid.NewGuid(),
                 ServerId = serverId,
@@ -413,7 +412,7 @@ public class PersistenceQueryTests
                 ActorDisplayName = "Owner",
                 Payload = "{}"
             },
-            new ServerEvent
+            new ServerJournalEntry
             {
                 EventId = Guid.NewGuid(),
                 ServerId = serverId,
@@ -699,19 +698,17 @@ public class PersistenceQueryTests
     }
 
     [Test]
-    public async Task ReadModelMigrationHostedService_WhenDevelopment_MigratesBothContexts()
+    public async Task AppMigrationHostedService_WhenDevelopment_MigratesAppContext()
     {
         var services = new ServiceCollection();
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
-        services.AddDbContext<ReadModelDbContext>(options =>
-            ReadModelDbContext.ConfigureNpgsql(options, connectionString));
 
         await using var provider = services.BuildServiceProvider();
         var environment = A.Fake<IHostEnvironment>();
-        var logger = NullLogger<ReadModelMigrationHostedService>.Instance;
+        var logger = NullLogger<AppMigrationHostedService>.Instance;
         A.CallTo(() => environment.EnvironmentName).Returns(Environments.Development);
 
-        var hostedService = new ReadModelMigrationHostedService(
+        var hostedService = new AppMigrationHostedService(
             provider.GetRequiredService<IServiceScopeFactory>(),
             environment,
             logger);

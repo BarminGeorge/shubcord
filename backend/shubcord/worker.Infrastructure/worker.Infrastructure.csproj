@@ -18,5 +18,10 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Persistence/Migrations/*.sql" />
+    <EmbeddedResource Include="Persistence/SqlStatements/*.sql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="worker.Infrastructure.Tests" />
   </ItemGroup>
 </Project>

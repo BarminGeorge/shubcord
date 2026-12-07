@@ -214,24 +214,22 @@ public class PersistenceExceptionTranslatorTests
     }
 
     [Test]
-    public void DesignTimeDbContextFactories_CreateContexts()
+    public void DesignTimeDbContextFactory_CreatesAppContext()
     {
         using var appDbContext = new AppDbContextFactory().CreateDbContext([]);
-        using var readModelDbContext = new ReadModelDbContextFactory().CreateDbContext([]);
 
         Assert.That(appDbContext, Is.Not.Null);
-        Assert.That(readModelDbContext, Is.Not.Null);
     }
 
     [Test]
-    public async Task ReadModelMigrationHostedService_WhenNotDevelopment_SkipsMigration()
+    public async Task AppMigrationHostedService_WhenNotDevelopment_SkipsMigration()
     {
         var scopeFactory = A.Fake<IServiceScopeFactory>();
         var environment = A.Fake<IHostEnvironment>();
-        var logger = NullLogger<ReadModelMigrationHostedService>.Instance;
+        var logger = NullLogger<AppMigrationHostedService>.Instance;
         A.CallTo(() => environment.EnvironmentName).Returns(Environments.Production);
 
-        var hostedService = new ReadModelMigrationHostedService(scopeFactory, environment, logger);
+        var hostedService = new AppMigrationHostedService(scopeFactory, environment, logger);
 
         await hostedService.StartAsync(CancellationToken.None);
         await hostedService.StopAsync(CancellationToken.None);
@@ -240,15 +238,15 @@ public class PersistenceExceptionTranslatorTests
     }
 
     [Test]
-    public async Task ReadModelMigrationHostedService_WhenMigrationFails_CatchesException()
+    public async Task AppMigrationHostedService_WhenMigrationFails_CatchesException()
     {
         await using var services = new ServiceCollection().BuildServiceProvider();
         var scopeFactory = services.GetRequiredService<IServiceScopeFactory>();
         var environment = A.Fake<IHostEnvironment>();
-        var logger = NullLogger<ReadModelMigrationHostedService>.Instance;
+        var logger = NullLogger<AppMigrationHostedService>.Instance;
         A.CallTo(() => environment.EnvironmentName).Returns(Environments.Development);
 
-        var hostedService = new ReadModelMigrationHostedService(scopeFactory, environment, logger);
+        var hostedService = new AppMigrationHostedService(scopeFactory, environment, logger);
 
         Assert.DoesNotThrowAsync(() => hostedService.StartAsync(CancellationToken.None));
     }

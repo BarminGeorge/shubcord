@@ -46,9 +46,14 @@ jobs:
               - *ci
               - *md
               - .dockerignore
+              - backend/shubcord/shubcord.sln
               - backend/shubcord/worker.*/**
+              - backend/shubcord/app.Application/**
+              - backend/shubcord/app.Domain/**
+              - backend/shubcord/app.Infrastructure/**
               - backend/shubcord/shubcord.Contracts/**
               - backend/shubcord/shubcord.Logging*/**
+              - deploy/charts/app/templates/migrate-worker.yaml
             realtime:
               - *ci
               - *md
