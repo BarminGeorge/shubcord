@@ -91,7 +91,7 @@ jobs:
     name: Deploy to stage
     needs: publish
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 120
     environment: stage
     concurrency:
       group: deploy-stage
@@ -185,7 +185,7 @@ jobs:
             jq -e --arg issuer "$issuer" '.issuer == $issuer' >/dev/null
       - name: Wait for stage review
         if: always() && !cancelled() && steps.start-vm.outcome == 'success'
-        run: sleep 900
+        run: sleep 3600
       - name: Stop the stage VM
         if: always() && steps.start-vm.outcome != 'skipped' && steps.start-vm.outcome != ''
         env:
