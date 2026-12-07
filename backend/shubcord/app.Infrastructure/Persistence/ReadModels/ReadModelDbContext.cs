@@ -11,11 +11,10 @@ internal sealed class ReadModelDbContext(DbContextOptions<ReadModelDbContext> op
 {
     internal const string SchemaName = "read_model";
     internal const string ServerEventTypeEnumName = "server_event_type";
-    internal const string MigrationsHistoryTableName = "__ef_migrations_history";
 
-    public DbSet<ServerEvent> ServerEvents => Set<ServerEvent>();
+    public DbSet<ServerJournalEntry> ServerJournalEntries => Set<ServerJournalEntry>();
 
-    public DbSet<ChannelMessageCounter> ChannelMessageCounters => Set<ChannelMessageCounter>();
+    public DbSet<ServerChannelCounter> ServerChannels => Set<ServerChannelCounter>();
 
     public static DbContextOptionsBuilder ConfigureNpgsql(
         DbContextOptionsBuilder optionsBuilder,
@@ -23,11 +22,7 @@ internal sealed class ReadModelDbContext(DbContextOptions<ReadModelDbContext> op
     {
         return optionsBuilder.UseNpgsql(
             connectionString,
-            npgsql =>
-            {
-                npgsql.MapEnum<ServerEventType>(ServerEventTypeEnumName, SchemaName);
-                npgsql.MigrationsHistoryTable(MigrationsHistoryTableName, SchemaName);
-            });
+            npgsql => npgsql.MapEnum<ServerEventType>(ServerEventTypeEnumName, SchemaName));
     }
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
