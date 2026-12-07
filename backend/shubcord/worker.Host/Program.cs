@@ -30,6 +30,8 @@ public partial class Program
 
         var app = builder.Build();
         app.UseShubcordRequestLogging();
+        app.MapPrometheusScrapingEndpoint();
+        app.RestrictMetricsToLocalPort(app.Configuration.GetValue<int?>("Metrics:Port"));
         app.UseWorkerHealthChecks();
         return app;
     }

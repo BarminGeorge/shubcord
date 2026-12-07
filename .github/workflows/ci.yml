@@ -242,6 +242,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - name: Check dashboard expressions
+        run: python3 deploy/cluster/grafana-dashboards/test_gen_dashboard.py
       - name: Install helm, helmfile and kubeconform
         working-directory: ${{ runner.temp }}
         run: |

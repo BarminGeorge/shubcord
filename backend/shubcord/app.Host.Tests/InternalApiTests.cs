@@ -334,6 +334,34 @@ public sealed class InternalApiTests
     }
 
     [Test]
+    public async Task InstanceEndpointReturnsReplicaSnapshotWithoutAuthentication()
+    {
+        using var client = host!.CreateClient();
+
+        using var response = await client.GetAsync("/api/v1/instance");
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.That(body.GetProperty("service").GetString(), Is.Not.Empty);
+        Assert.That(body.GetProperty("replica").GetString(), Is.Not.Empty);
+        Assert.That(body.GetProperty("metrics").GetString(), Does.Contain("/metrics"));
+    }
+
+    [Test]
+    public async Task InstanceEndpointReturnsHtmlForBrowsers()
+    {
+        using var client = host!.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/instance");
+        request.Headers.Accept.ParseAdd("text/html");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("text/html"));
+        Assert.That(await response.Content.ReadAsStringAsync(), Does.Contain("Shubcord: реплика приложения"));
+    }
+
+    [Test]
     public async Task DatabaseFailureReturnsAnInternalProblem()
     {
         var connection = new Npgsql.NpgsqlConnectionStringBuilder(postgres!.GetConnectionString())

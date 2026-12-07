@@ -1,6 +1,7 @@
 using app.Application.Abstractions.Repositories.Read;
 using app.Application.Abstractions.Repositories.Write;
 using app.Infrastructure.Messaging;
+using app.Infrastructure.Observability;
 using app.Infrastructure.Persistence;
 using app.Infrastructure.Persistence.ReadModels;
 using app.Infrastructure.Persistence.Repositories.Read;
@@ -40,6 +41,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IntegrationEventEnricher>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddHostedService<AppMigrationHostedService>();
+        services.AddHostedService<AppMetricsReporter>();
 
         services.AddWriteRepositories();
         services.AddReadRepositories();

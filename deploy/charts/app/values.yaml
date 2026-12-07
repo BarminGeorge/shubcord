@@ -31,10 +31,12 @@ services:
     service: true
     auth: true
     tracing: true
+    metrics: true
     env: [aspnet, postgres, rabbitmq, internalApi]
   worker:
     replicas: 1
     tracing: true
+    metrics: true
     env: [aspnet, postgres, rabbitmq]
   realtime:
     replicas: 1
