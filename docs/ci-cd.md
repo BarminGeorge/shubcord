@@ -113,7 +113,7 @@ flowchart LR
   push --> vm["Запуск ВМ и SSH-туннель"]
   vm --> deploy["Helmfile: infra → idp → app"]
   deploy --> check["HTTPS, /api/health и OIDC"]
-  check --> stop["Остановка ВМ через 15 минут"]
+  check --> stop["Остановка ВМ через час"]
 ```
 
 - Первый запуск CD выполняется с `bootstrap`: `cluster.sh` ставит cluster-tier и сертификат, `secrets.sh` создаёт начальные Secret. Повторные выкладки идут без `bootstrap`.
