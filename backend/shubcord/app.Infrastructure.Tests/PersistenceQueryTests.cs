@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Text.Json;
 using app.Application.Errors;
 using app.Application.Models;
@@ -8,6 +9,7 @@ using app.Domain.Messages;
 using app.Domain.Servers;
 using app.Domain.UserProfiles;
 using app.Infrastructure.Messaging;
+using app.Infrastructure.Observability;
 using app.Infrastructure.Persistence;
 using app.Infrastructure.Persistence.ReadModels;
 using app.Infrastructure.Persistence.Repositories.Read;
@@ -50,8 +52,7 @@ public class PersistenceQueryTests
         await using var dbContext = CreateContext();
         await dbContext.Database.MigrateAsync();
 
-        await using var readModelDbContext = CreateReadModelContext();
-        await readModelDbContext.Database.MigrateAsync();
+        await ReadModelTestSchema.CreateAsync(connectionString);
     }
 
     [OneTimeTearDown]
@@ -362,7 +363,7 @@ public class PersistenceQueryTests
         await using var dbContext = CreateContext();
         await using var readModelDbContext = CreateReadModelContext();
 
-        readModelDbContext.ChannelMessageCounters.Add(new ChannelMessageCounter
+        readModelDbContext.ServerChannels.Add(new ServerChannelCounter
         {
             ChannelId = channelId,
             ServerId = serverId,
@@ -390,8 +391,8 @@ public class PersistenceQueryTests
         await using var readModelDbContext = CreateReadModelContext();
         var logger = NullLogger<ServerJournalReadRepository>.Instance;
 
-        readModelDbContext.ServerEvents.AddRange(
-            new ServerEvent
+        readModelDbContext.ServerJournalEntries.AddRange(
+            new ServerJournalEntry
             {
                 EventId = Guid.NewGuid(),
                 ServerId = serverId,
@@ -401,7 +402,7 @@ public class PersistenceQueryTests
                 ActorDisplayName = "Owner",
                 Payload = "{}"
             },
-            new ServerEvent
+            new ServerJournalEntry
             {
                 EventId = Guid.NewGuid(),
                 ServerId = serverId,
@@ -411,7 +412,7 @@ public class PersistenceQueryTests
                 ActorDisplayName = "Owner",
                 Payload = "{}"
             },
-            new ServerEvent
+            new ServerJournalEntry
             {
                 EventId = Guid.NewGuid(),
                 ServerId = serverId,
@@ -470,6 +471,52 @@ public class PersistenceQueryTests
         Assert.That(creation.Server.DomainEvents, Is.Empty);
         Assert.That(creation.OwnerMembership.DomainEvents, Is.Empty);
         Assert.That(creation.DefaultChannel.DomainEvents, Is.Empty);
+    }
+
+    [Test]
+    public async Task SaveChangesAsync_AfterCommit_RecordsBusinessMetrics()
+    {
+        var measurements = new List<(string Instrument, long Value, Dictionary<string, object?> Tags)>();
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, meterListener) =>
+            {
+                if (instrument.Meter.Name == BusinessMetrics.MeterName)
+                    meterListener.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+        {
+            var tagValues = new Dictionary<string, object?>();
+            foreach (var tag in tags)
+                tagValues[tag.Key] = tag.Value;
+            measurements.Add((instrument.Name, value, tagValues));
+        });
+        listener.Start();
+
+        await using var dbContext = CreateContext();
+        var publishEndpoint = A.Fake<IPublishEndpoint>();
+        var unitOfWork = new UnitOfWork(dbContext, new DomainEventPublisher(publishEndpoint, new IntegrationEventEnricher(dbContext)));
+        var newServerId = Guid.NewGuid();
+        var newOwnerId = Guid.NewGuid();
+
+        var owner = UserProfile.Create(newOwnerId, "https://idp", $"owner-{newOwnerId}", "Owner", now);
+        var creation = ServerFactory.Create(newServerId, newOwnerId, "Metrics server", Guid.NewGuid(), now);
+
+        dbContext.UserProfiles.Add(owner);
+        dbContext.Servers.Add(creation.Server);
+        dbContext.ServerMembers.Add(creation.OwnerMembership);
+        dbContext.Channels.Add(creation.DefaultChannel);
+
+        var result = await unitOfWork.SaveChangesAsync(CancellationToken.None);
+
+        Assert.That(result.IsSuccess, Is.True);
+        Assert.That(measurements.Any(measurement =>
+            measurement.Instrument == "shubcord.business.events" &&
+            Equals(measurement.Tags["event"], "server.created")), Is.True);
+        Assert.That(measurements.Any(measurement =>
+            measurement.Instrument == "shubcord.business.events" &&
+            Equals(measurement.Tags["event"], "channel.created")), Is.True);
     }
 
     [Test]
@@ -651,19 +698,17 @@ public class PersistenceQueryTests
     }
 
     [Test]
-    public async Task ReadModelMigrationHostedService_WhenDevelopment_MigratesBothContexts()
+    public async Task AppMigrationHostedService_WhenDevelopment_MigratesAppContext()
     {
         var services = new ServiceCollection();
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
-        services.AddDbContext<ReadModelDbContext>(options =>
-            ReadModelDbContext.ConfigureNpgsql(options, connectionString));
 
         await using var provider = services.BuildServiceProvider();
         var environment = A.Fake<IHostEnvironment>();
-        var logger = NullLogger<ReadModelMigrationHostedService>.Instance;
+        var logger = NullLogger<AppMigrationHostedService>.Instance;
         A.CallTo(() => environment.EnvironmentName).Returns(Environments.Development);
 
-        var hostedService = new ReadModelMigrationHostedService(
+        var hostedService = new AppMigrationHostedService(
             provider.GetRequiredService<IServiceScopeFactory>(),
             environment,
             logger);

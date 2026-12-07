@@ -1,6 +1,7 @@
 using app.Application.Abstractions.Repositories.Read;
 using app.Application.Abstractions.Repositories.Write;
 using app.Infrastructure.Messaging;
+using app.Infrastructure.Observability;
 using app.Infrastructure.Persistence;
 using app.Infrastructure.Persistence.ReadModels;
 using app.Infrastructure.Persistence.Repositories.Read;
@@ -21,11 +22,8 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    public static async Task MigrateDatabasesAsync(this IServiceProvider services, CancellationToken ct)
-    {
-        await services.GetRequiredService<AppDbContext>().Database.MigrateAsync(ct);
-        await services.GetRequiredService<ReadModelDbContext>().Database.MigrateAsync(ct);
-    }
+    public static Task MigrateDatabasesAsync(this IServiceProvider services, CancellationToken ct) =>
+        services.GetRequiredService<AppDbContext>().Database.MigrateAsync(ct);
 
     private static IServiceCollection AddPersistence(this IServiceCollection services, IConfiguration configuration)
     {
@@ -42,7 +40,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<DomainEventPublisher>();
         services.AddScoped<IntegrationEventEnricher>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
-        services.AddHostedService<ReadModelMigrationHostedService>();
+        services.AddHostedService<AppMigrationHostedService>();
+        services.AddHostedService<AppMetricsReporter>();
 
         services.AddWriteRepositories();
         services.AddReadRepositories();

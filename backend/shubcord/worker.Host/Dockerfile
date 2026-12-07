@@ -2,7 +2,6 @@ FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
 
 COPY backend/shubcord/shubcord.Contracts/shubcord.Contracts.csproj shubcord.Contracts/
-COPY backend/shubcord/worker.Domain/worker.Domain.csproj worker.Domain/
 COPY backend/shubcord/worker.Application/worker.Application.csproj worker.Application/
 COPY backend/shubcord/worker.Infrastructure/worker.Infrastructure.csproj worker.Infrastructure/
 COPY backend/shubcord/worker.Host/worker.Host.csproj worker.Host/
@@ -11,7 +10,6 @@ RUN dotnet restore worker.Host/worker.Host.csproj
 
 COPY backend/shubcord/shubcord.Contracts/ shubcord.Contracts/
 COPY backend/shubcord/shubcord.Logging/ shubcord.Logging/
-COPY backend/shubcord/worker.Domain/ worker.Domain/
 COPY backend/shubcord/worker.Application/ worker.Application/
 COPY backend/shubcord/worker.Infrastructure/ worker.Infrastructure/
 COPY backend/shubcord/worker.Host/ worker.Host/

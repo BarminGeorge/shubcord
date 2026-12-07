@@ -1,5 +1,4 @@
-using worker.Domain.Memberships;
-using worker.Domain.Messages;
+using worker.Application.State;
 
 namespace worker.Application.Projections;
 

@@ -26,6 +26,7 @@ internal sealed class RealtimeEventConsumer(
                 message.EventVersion,
                 message.OccurredAt,
                 message.ActorId,
+                message.ActorDisplayName,
                 message.ChannelId,
                 message.ServerId,
                 message.Name,
@@ -48,6 +49,7 @@ internal sealed class RealtimeEventConsumer(
                 message.EventVersion,
                 message.OccurredAt,
                 message.ActorId,
+                message.ActorDisplayName,
                 message.ServerId,
                 userId = message.ActorId,
                 message.InviteCode,
@@ -69,6 +71,7 @@ internal sealed class RealtimeEventConsumer(
                 message.EventVersion,
                 message.OccurredAt,
                 message.ActorId,
+                message.ActorDisplayName,
                 message.ServerId,
                 userId = message.ActorId
             }, context.CancellationToken);
@@ -79,7 +82,7 @@ internal sealed class RealtimeEventConsumer(
         var message = context.Message;
         return Deliver(context, message.ServerId,
             ValidMessage(message.MessageId, message.ChannelId, message.AuthorId, message.CreatedAt, message.Revision) &&
-            !string.IsNullOrWhiteSpace(message.Body), messageCreatedAt: message.OccurredAt);
+            !string.IsNullOrWhiteSpace(message.Body), occurredAt: message.OccurredAt);
     }
 
     public Task Consume(ConsumeContext<MessageEdited> context)
@@ -94,6 +97,7 @@ internal sealed class RealtimeEventConsumer(
                 message.EventVersion,
                 message.OccurredAt,
                 message.ActorId,
+                message.ActorDisplayName,
                 message.ServerId,
                 message.ChannelId,
                 message.MessageId,
@@ -102,7 +106,9 @@ internal sealed class RealtimeEventConsumer(
                 message.CreatedAt,
                 message.EditedAt,
                 deletedAt = (DateTimeOffset?)null,
-                message.Revision
+                message.Revision,
+                message.AuthorDisplayName,
+                message.ChannelName
             });
     }
 
@@ -118,6 +124,7 @@ internal sealed class RealtimeEventConsumer(
                 message.EventVersion,
                 message.OccurredAt,
                 message.ActorId,
+                message.ActorDisplayName,
                 message.ServerId,
                 message.ChannelId,
                 message.MessageId,
@@ -126,12 +133,14 @@ internal sealed class RealtimeEventConsumer(
                 message.CreatedAt,
                 message.EditedAt,
                 message.DeletedAt,
-                message.Revision
+                message.Revision,
+                message.AuthorDisplayName,
+                message.ChannelName
             });
     }
 
     private Task Deliver<T>(ConsumeContext<T> context, Guid serverId, bool valid, object? payload = null,
-        DateTimeOffset? messageCreatedAt = null) where T : IntegrationEvent
+        DateTimeOffset? occurredAt = null) where T : IntegrationEvent
     {
         Validate(context.Message, serverId, valid);
         var recipients = subscriptions.GetRecipients(serverId);
@@ -139,7 +148,7 @@ internal sealed class RealtimeEventConsumer(
             "Delivering realtime {EventType} {EventId} to {RecipientCount} connections.",
             typeof(T).Name, context.Message.EventId, recipients.Length);
         return sender.SendAsync(new Notification(typeof(T).Name, payload ?? context.Message, recipients),
-            context.CancellationToken, messageCreatedAt);
+            context.CancellationToken, occurredAt);
     }
 
     private static bool ValidMessage(Guid messageId, Guid channelId, Guid authorId, DateTimeOffset createdAt, int revision) =>

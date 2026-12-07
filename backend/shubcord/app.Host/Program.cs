@@ -1,6 +1,9 @@
 using app.Application.Configuration;
 using app.Infrastructure.Configuration;
+using app.Infrastructure.Observability;
 using app.WebAPI.Configuration;
+using Microsoft.Extensions.Configuration;
+using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using shubcord.Logging;
@@ -21,11 +24,18 @@ public sealed class Program
         ConfigureServices(builder.Services, builder.Configuration);
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService(builder.Configuration["OTEL_SERVICE_NAME"] ?? "app"))
+            .WithMetrics(metrics => metrics
+                .AddMeter(BusinessMetrics.MeterName, AppMetricsReporter.MeterName, "Npgsql")
+                .AddView("shubcord.business.message.length", new ExplicitBucketHistogramConfiguration
+                {
+                    Boundaries = [0, 10, 25, 50, 100, 250, 500, 1000, 2000, 4000]
+                })
+                .AddPrometheusExporter())
             .WithTracing(tracing =>
             {
                 tracing.AddAspNetCoreInstrumentation(options =>
                     options.Filter = context => context.Request.Path.Value is not
-                        ("/health" or "/ready" or "/api/health" or "/metrics"));
+                        ("/health" or "/ready" or "/api/health" or "/metrics" or "/internal/v1/ready"));
                 tracing.AddSource("MassTransit", "Npgsql");
                 if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
                     tracing.AddOtlpExporter();
@@ -55,6 +65,9 @@ public sealed class Program
     {
         app.UseShubcordRequestLogging();
         app.UseWeb();
+
+        app.MapPrometheusScrapingEndpoint();
+        app.RestrictMetricsToLocalPort(app.Configuration.GetValue<int?>("Metrics:Port"));
 
         if (app.Environment.IsDevelopment())
             app.UseWebDevelopment();

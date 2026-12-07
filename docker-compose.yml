@@ -179,7 +179,8 @@ services:
     container_name: shubcord-app
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_HTTP_PORTS: 80
+      ASPNETCORE_URLS: http://+:80;http://+:9464
+      Metrics__Port: 9464
       ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=shubcord;Username=postgres;Password=postgres
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: guest
@@ -194,6 +195,7 @@ services:
       - idp_config:/idp-config:ro
     ports:
       - "127.0.0.1:5007:80"
+      - "127.0.0.1:9464:9464"
     depends_on:
       postgres:
         condition: service_healthy
@@ -227,9 +229,13 @@ services:
     <<: *worker-image
     environment:
       <<: *worker-environment
+      ASPNETCORE_URLS: http://+:80;http://+:9464
+      Metrics__Port: 9464
       OTEL_SERVICE_NAME: worker
       OTEL_EXPORTER_OTLP_ENDPOINT: http://victoria-traces:10428/insert/opentelemetry
       OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+    ports:
+      - "127.0.0.1:9465:9464"
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -246,7 +252,8 @@ services:
       context: backend/shubcord
       dockerfile: realtime.Host/Dockerfile
     environment:
-      ASPNETCORE_HTTP_PORTS: 80
+      ASPNETCORE_URLS: http://+:80;http://+:9464
+      Metrics__Port: 9464
       RabbitMq__Host: rabbitmq
       RabbitMq__Username: guest
       RabbitMq__Password: guest
@@ -254,9 +261,14 @@ services:
       InternalApi__Key: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in deploy/.env}
       Auth__Authority: http://auth.stage.shubcord.localhost:8000
       Auth__RequireHttpsMetadata: "false"
+      OTEL_SERVICE_NAME: realtime
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://victoria-traces:10428/insert/opentelemetry
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
     entrypoint: ["sh", "-ec", "set -a; . /idp-config/auth.env; exec dotnet realtime.Host.dll"]
     volumes:
       - idp_config:/idp-config:ro
+    ports:
+      - "127.0.0.1:9466:9464"
     depends_on:
       - app
 

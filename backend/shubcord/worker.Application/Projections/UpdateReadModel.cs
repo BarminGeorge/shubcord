@@ -1,5 +1,5 @@
 using app.Application.Contracts.Events;
-using worker.Domain.Messages;
+using worker.Application.State;
 
 namespace worker.Application.Projections;
 
@@ -10,7 +10,8 @@ public sealed class UpdateReadModel(IProjectionStore store)
         var owner = new MembershipProjection(
             message.ServerId, message.ActorId, message.Name, message.ActorDisplayName,
             true, true, message.CreatedAt, message.EventId);
-        var journal = Journal(message, message.ServerId, JournalEventType.ServerCreated, new NameJournalPayload(message.Name));
+        var journal = CreateJournalEntry(
+            message, message.ServerId, JournalEventType.ServerCreated, new NameJournalPayload(message.Name));
 
         return store.InTransactionAsync(async writer =>
         {
@@ -27,7 +28,7 @@ public sealed class UpdateReadModel(IProjectionStore store)
     public Task ChannelCreatedAsync(ChannelCreated message, CancellationToken ct)
     {
         var channel = new ChannelProjection(message.ChannelId, message.ServerId, message.Name, message.CreatedAt);
-        var journal = Journal(message, message.ServerId, JournalEventType.ChannelCreated,
+        var journal = CreateJournalEntry(message, message.ServerId, JournalEventType.ChannelCreated,
             new NameJournalPayload(message.Name), message.ChannelId, message.Name);
 
         return store.InTransactionAsync(async writer =>
@@ -41,7 +42,7 @@ public sealed class UpdateReadModel(IProjectionStore store)
     {
         var invite = new InviteProjection(message.InviteId, message.ServerId, message.ActorId,
             message.ActorDisplayName, message.CreatedAt, message.ExpiresAt);
-        var journal = Journal(message, message.ServerId, JournalEventType.InviteCreated,
+        var journal = CreateJournalEntry(message, message.ServerId, JournalEventType.InviteCreated,
             new InviteJournalPayload(message.Code, message.ExpiresAt));
 
         return store.InTransactionAsync(async writer =>
@@ -56,7 +57,7 @@ public sealed class UpdateReadModel(IProjectionStore store)
         var membership = new MembershipProjection(message.ServerId, message.ActorId, message.ServerName,
             message.UserDisplayName ?? message.ActorDisplayName, message.InviteCode is null, true,
             message.JoinedAt, message.EventId);
-        var journal = Journal(message, message.ServerId, JournalEventType.MemberJoined,
+        var journal = CreateJournalEntry(message, message.ServerId, JournalEventType.MemberJoined,
             new MemberJoinedJournalPayload(message.InviteCode), actorName: membership.DisplayName);
         return ProjectMembershipAsync(membership, journal, ct);
     }
@@ -65,7 +66,7 @@ public sealed class UpdateReadModel(IProjectionStore store)
     {
         var membership = new MembershipProjection(message.ServerId, message.ActorId, null,
             message.UserDisplayName ?? message.ActorDisplayName, false, false, message.OccurredAt, message.EventId);
-        var journal = Journal(message, message.ServerId, JournalEventType.MemberLeft,
+        var journal = CreateJournalEntry(message, message.ServerId, JournalEventType.MemberLeft,
             new EmptyJournalPayload(), actorName: membership.DisplayName);
         return ProjectMembershipAsync(membership, journal, ct);
     }
@@ -83,7 +84,7 @@ public sealed class UpdateReadModel(IProjectionStore store)
         var projection = new MessageProjection(message.MessageId, message.ServerId, message.ChannelId, message.ActorId,
             message.AuthorDisplayName ?? message.ActorDisplayName, message.Body, message.CreatedAt, message.EditedAt,
             null, message.Revision);
-        var journal = Journal(message, message.ServerId, JournalEventType.MessageEdited,
+        var journal = CreateJournalEntry(message, message.ServerId, JournalEventType.MessageEdited,
             new MessageRevisionJournalPayload(message.MessageId, message.Revision), message.ChannelId, message.ChannelName,
             projection.AuthorDisplayName);
         return ProjectMessageAsync(projection, journal, ct);
@@ -94,7 +95,7 @@ public sealed class UpdateReadModel(IProjectionStore store)
         var projection = new MessageProjection(message.MessageId, message.ServerId, message.ChannelId, message.ActorId,
             message.AuthorDisplayName ?? message.ActorDisplayName, null, message.CreatedAt, message.EditedAt,
             message.DeletedAt, message.Revision);
-        var journal = Journal(message, message.ServerId, JournalEventType.MessageDeleted,
+        var journal = CreateJournalEntry(message, message.ServerId, JournalEventType.MessageDeleted,
             new MessageRevisionJournalPayload(message.MessageId, message.Revision), message.ChannelId, message.ChannelName,
             projection.AuthorDisplayName);
         return ProjectMessageAsync(projection, journal, ct);
@@ -103,8 +104,8 @@ public sealed class UpdateReadModel(IProjectionStore store)
     private Task ProjectMembershipAsync(MembershipProjection membership, JournalEntry journal, CancellationToken ct) =>
         store.InTransactionAsync(async writer =>
         {
-            await ApplyMembershipAsync(writer, membership, ct);
             await writer.AppendJournalAsync(journal, ct);
+            await ApplyMembershipAsync(writer, membership, ct);
         }, ct);
 
     private static async Task ApplyMembershipAsync(IProjectionWriter writer, MembershipProjection membership, CancellationToken ct)
@@ -126,7 +127,7 @@ public sealed class UpdateReadModel(IProjectionStore store)
                 await writer.AppendJournalAsync(journal, ct);
         }, ct);
 
-    private static JournalEntry Journal(
+    private static JournalEntry CreateJournalEntry(
         IntegrationEvent message, Guid serverId, JournalEventType type, JournalPayload payload,
         Guid? channelId = null, string? channelName = null, string? actorName = null) =>
         new(message.EventId, serverId, message.OccurredAt, type, message.ActorId, actorName ?? message.ActorDisplayName,

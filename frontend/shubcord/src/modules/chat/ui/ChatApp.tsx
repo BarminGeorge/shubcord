@@ -11,6 +11,8 @@ import { ToastContainer } from './ToastContainer';
 import './chat.css';
 
 interface ChatAppProps {
+  onChannelChange?: (serverId: string, channelId: string) => void;
+  onTyping?: () => void;
   onSignOut?: () => void;
   userName?: string;
 }
@@ -44,7 +46,7 @@ const CYR: Record<string, string> = {
   ь: 'KeyM',
 };
 
-function ChatApp({ onSignOut, userName }: ChatAppProps): ReactElement {
+function ChatApp({ onChannelChange, onTyping, onSignOut, userName }: ChatAppProps): ReactElement {
   const view = useChatStore((state) => state.view);
   const navOpen = useChatStore((state) => state.navOpen);
   const servers = useChatStore((state) => state.servers);
@@ -65,6 +67,10 @@ function ChatApp({ onSignOut, userName }: ChatAppProps): ReactElement {
   const setUserName = useChatStore((state) => state.setUserName);
   const addToast = useChatStore((state) => state.addToast);
   useEffect(() => resetChat, []);
+
+  useEffect(() => {
+    onChannelChange?.(curServerId, curChannelId);
+  }, [curServerId, curChannelId, onChannelChange]);
 
   useEffect(() => {
     if (userName) {
@@ -216,7 +222,7 @@ function ChatApp({ onSignOut, userName }: ChatAppProps): ReactElement {
         <main className="chatcol">
           {showEmpty && <EmptyView />}
           {!showEmpty && view === 'journal' && <JournalView />}
-          {!showEmpty && view === 'chat' && <ChatView />}
+          {!showEmpty && view === 'chat' && <ChatView onTyping={onTyping} />}
         </main>
 
         <aside className="col col-r">
