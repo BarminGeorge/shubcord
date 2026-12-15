@@ -30,7 +30,9 @@ internal sealed class MessageKeyAttribute : Attribute, IAsyncResourceFilter, IAs
         {
             context.Result = new BadRequestObjectResult(new
             {
-                status = 400, code = "validation_error", detail = "Idempotency-Key must be a UUID v4."
+                status = 400,
+                code = "validation_error",
+                detail = "Idempotency-Key must be a UUID v4."
             });
             return;
         }
@@ -65,7 +67,9 @@ internal sealed class MessageKeyAttribute : Attribute, IAsyncResourceFilter, IAs
             await cache.GetAsync("Shubcord_Idempotency_Health", context.HttpContext.RequestAborted);
             result.Result = new ConflictObjectResult(new
             {
-                status = 409, code = "message.idempotency_conflict", detail = "Idempotency key already in use."
+                status = 409,
+                code = "message.idempotency_conflict",
+                detail = "Idempotency key already in use."
             });
         }
     }

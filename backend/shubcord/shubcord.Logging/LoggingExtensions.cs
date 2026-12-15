@@ -10,7 +10,7 @@ namespace shubcord.Logging;
 public static class LoggingExtensions
 {
     private static readonly string[] ExcludedPaths =
-        ["/health", "/ready", "/api/health", "/metrics", "/internal/v1/ready"];
+        ["/health", "/ready", "/readiness", "/api/health", "/metrics", "/internal/v1/ready"];
 
     public static WebApplicationBuilder AddShubcordLogging(this WebApplicationBuilder builder)
     {

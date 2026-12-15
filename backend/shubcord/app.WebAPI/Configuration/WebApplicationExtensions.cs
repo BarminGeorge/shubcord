@@ -29,6 +29,7 @@ public static class WebApplicationExtensions
         app.MapControllers();
         app.MapHealthChecks("/health");
         app.MapHealthChecks("/ready");
+        app.MapHealthChecks("/readiness");
         app.MapHealthChecks("/api/health");
     }
 

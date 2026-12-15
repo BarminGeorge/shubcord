@@ -31,6 +31,15 @@ public sealed class PublicApiTests : ApiFixture
         Assert.That(JsonSerializer.Deserialize<JsonElement>(json).GetProperty("code").GetString(), Is.EqualTo(code));
     }
 
+    [TestCase("/ready")]
+    [TestCase("/readiness")]
+    public async Task ReadinessReportsStoppedBusWithoutAuthentication(string path)
+    {
+        using var client = host!.CreateClient();
+        using var response = await client.GetAsync(path);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+    }
+
     [Test]
     public async Task InvalidInputFailsBeforeWriting()
     {
@@ -155,6 +164,8 @@ public sealed class PublicApiTests : ApiFixture
             }
             await Task.Delay(100, timeout.Token);
         }
+        using var readiness = await owner.GetAsync("/readiness");
+        Assert.That(readiness.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         using var edited = await member.PatchAsJsonAsync($"{path}/{id}", new { body = "edited", expectedRevision = 1 });
         Assert.That(edited.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         using var deleted = await member.DeleteAsync($"{path}/{id}?expectedRevision=2");

@@ -35,7 +35,7 @@ public sealed class Program
             {
                 tracing.AddAspNetCoreInstrumentation(options =>
                     options.Filter = context => context.Request.Path.Value is not
-                        ("/health" or "/ready" or "/api/health" or "/metrics" or "/internal/v1/ready"));
+                        ("/health" or "/ready" or "/readiness" or "/api/health" or "/metrics" or "/internal/v1/ready"));
                 tracing.AddSource("MassTransit", "Npgsql");
                 if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
                     tracing.AddOtlpExporter();

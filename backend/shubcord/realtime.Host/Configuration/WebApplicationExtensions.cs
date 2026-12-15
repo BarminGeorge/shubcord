@@ -50,10 +50,12 @@ public static class WebApplicationExtensions
         app.MapPrometheusScrapingEndpoint();
         app.RestrictMetricsToLocalPort(app.Configuration.GetValue<int?>("Metrics:Port"));
         app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = check => check.Tags.Contains("live") });
-        app.MapHealthChecks("/ready", new HealthCheckOptions
+        var readiness = new HealthCheckOptions
         {
             Predicate = check => check.Tags.Contains("ready")
-        });
+        };
+        app.MapHealthChecks("/ready", readiness);
+        app.MapHealthChecks("/readiness", readiness);
 
         return app;
     }
