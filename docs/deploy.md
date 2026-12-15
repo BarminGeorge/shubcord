@@ -133,7 +133,7 @@ flowchart LR
 | | |
 |---|---|
 | порт | 80, не от root (UID 10001), для .NET задан `ASPNETCORE_HTTP_PORTS=80` |
-| пробы | `GET /health`, `GET /ready` |
+| пробы | `GET /health`, `GET /ready` (также `GET /readiness`) |
 | запись на диск | только `/tmp` |
 | env | `ConnectionStrings__Postgres`, `RabbitMq__Host/Username/Password`, `Auth__Authority/Audience/MetadataAddress/RequireHttpsMetadata`, `InternalApi__Key`, `InternalApi__AppUrl` (realtime) |
 | очереди | `shubcord-worker`, `shubcord-realtime`, без окружения в имени: у каждого окружения свой RabbitMQ |
@@ -147,7 +147,7 @@ flowchart LR
 
 ## Локальный запуск
 
-### Docker Compose для `preview-2`
+### Docker Compose
 
 Заполните один `deploy/.env` по шаблону `deploy/.env.example`. Для входа через
 GitHub нужны значения `GITHUB_IDP_CLIENT_ID_STAGE` и `GITHUB_IDP_CLIENT_SECRET_STAGE`.
@@ -197,7 +197,7 @@ make traces            # UI трассировок localhost:10428/select/vmui
 make traces-check      # тестовые трассы из stage, падает, если не дошли
 make down              # остановить кластер: данные, секреты и кэш образов сохраняются
 make destroy           # удалить кластер вместе с секретами и данными
-curl stage.shubcord.localhost:8000/api/test
+curl -fsS http://stage.shubcord.localhost:8000/api/health
 ```
 
 `make local` собирает и загружает в minikube образы App, Worker, Realtime и Web.
