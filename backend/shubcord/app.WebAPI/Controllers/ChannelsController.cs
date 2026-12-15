@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using app.Application.Abstractions.Commands;
 using app.Application.Abstractions.Queries;
 using Microsoft.AspNetCore.Mvc;
@@ -10,7 +11,7 @@ public class ChannelsController(
     IChannelCommands channelCommands,
     IChannelQueries channelQueries) : ApiControllerBase
 {
-    public record CreateChannelBody(string Name);
+    public record CreateChannelBody([Required, MaxLength(100)] string Name);
 
     [HttpGet]
     public async Task<IActionResult> GetByServer(Guid serverId, CancellationToken cancellationToken)

@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using app.Application.Abstractions;
 using app.Application.Abstractions.Commands;
 using app.Application.Abstractions.Queries;
@@ -6,6 +7,7 @@ using app.WebAPI.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using IdempotentAPI.Filters;
 using Microsoft.AspNetCore.Mvc;
 
 namespace app.WebAPI.Controllers;
@@ -21,9 +23,9 @@ public class ChatController(
     IMessageQueries messageQueries,
     ICurrentUserProfile currentUserProfile) : ControllerBase
 {
-    public record CreateServerRequest(string Name);
+    public record CreateServerRequest([Required, MaxLength(100)] string Name);
 
-    public record SendMessageRequest(string Body, Guid? ChannelId = null);
+    public record SendMessageRequest([Required, MaxLength(4000)] string Body, Guid? ChannelId = null);
 
     private async Task<IActionResult?> GetProfileErrorAsync(CancellationToken cancellationToken)
     {
@@ -93,7 +95,7 @@ public class ChatController(
         Guid serverId,
         [FromQuery] Guid? channelId,
         [FromQuery] string? cursor,
-        [FromQuery] int limit = 50,
+        [FromQuery, Range(1, 100)] int limit = 50,
         CancellationToken cancellationToken = default)
     {
         var targetChannelId = channelId;
@@ -153,6 +155,7 @@ public class ChatController(
     }
 
     [HttpPost("servers/{serverId:guid}/messages")]
+    [MessageKey, Idempotent(UseIdempotencyOption = true)]
     public async Task<IActionResult> SendServerMessage(
         Guid serverId,
         [FromBody] SendMessageRequest request,
@@ -184,20 +187,11 @@ public class ChatController(
             return BadRequest(result.Errors);
         }
 
-        var msg = result.Value;
-        return Ok(new
-        {
-            msg.Id,
-            msg.ServerId,
-            msg.ChannelId,
-            msg.AuthorId,
-            msg.Body,
-            msg.CreatedAt,
-            msg.Revision
-        });
+        return Ok(SentMessage.From(result.Value));
     }
 
     [HttpPost("servers/{serverId:guid}/channels/{channelId:guid}/messages")]
+    [MessageKey, Idempotent(UseIdempotencyOption = true)]
     public async Task<IActionResult> SendChannelMessage(
         Guid serverId,
         Guid channelId,
@@ -218,16 +212,6 @@ public class ChatController(
             return BadRequest(result.Errors);
         }
 
-        var msg = result.Value;
-        return Ok(new
-        {
-            msg.Id,
-            msg.ServerId,
-            msg.ChannelId,
-            msg.AuthorId,
-            msg.Body,
-            msg.CreatedAt,
-            msg.Revision
-        });
+        return Ok(SentMessage.From(result.Value));
     }
 }

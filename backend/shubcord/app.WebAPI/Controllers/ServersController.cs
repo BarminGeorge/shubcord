@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using app.Application.Abstractions.Commands;
 using app.Application.Abstractions.Queries;
 using app.Application.Models;
@@ -12,7 +13,7 @@ public class ServersController(
     IServerQueries serverQueries,
     IChannelQueries channelQueries) : ApiControllerBase
 {
-    public record CreateServerBody(string Name);
+    public record CreateServerBody([Required, MaxLength(100)] string Name);
 
     [HttpGet]
     public async Task<IActionResult> GetMine(CancellationToken cancellationToken)
@@ -105,7 +106,7 @@ public class ServersController(
     public async Task<IActionResult> GetJournal(
         Guid serverId,
         [FromQuery] string? cursor,
-        [FromQuery] int limit = 50,
+        [FromQuery, Range(1, 100)] int limit = 50,
         CancellationToken cancellationToken = default)
     {
         var result = await serverQueries.GetJournalAsync(serverId, cursor, limit, cancellationToken);

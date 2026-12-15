@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using app.Application.Abstractions.Commands;
 using app.Application.Abstractions.Queries;
 using Microsoft.AspNetCore.Mvc;
@@ -10,7 +11,7 @@ public class InvitesController(
     IInviteCommands inviteCommands,
     IInviteQueries inviteQueries) : ApiControllerBase
 {
-    public record JoinInviteRequest(string Code);
+    public record JoinInviteRequest([Required, MaxLength(255)] string Code);
 
     [HttpGet("servers/{serverId:guid}/invites")]
     public async Task<IActionResult> GetByServer(Guid serverId, CancellationToken cancellationToken)

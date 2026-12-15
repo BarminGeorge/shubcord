@@ -1,6 +1,8 @@
+using System.ComponentModel.DataAnnotations;
 using app.Application.Abstractions.Commands;
 using app.Application.Abstractions.Queries;
 using app.Application.Models;
+using IdempotentAPI.Filters;
 using Microsoft.AspNetCore.Mvc;
 
 namespace app.WebAPI.Controllers;
@@ -11,16 +13,16 @@ public class MessagesController(
     IMessageCommands messageCommands,
     IMessageQueries messageQueries) : ApiControllerBase
 {
-    public record SendMessageBody(string Body);
+    public record SendMessageBody([Required, MaxLength(4000)] string Body);
 
-    public record EditMessageBody(string Body, int ExpectedRevision);
+    public record EditMessageBody([Required, MaxLength(4000)] string Body, [Range(1, int.MaxValue)] int ExpectedRevision);
 
     [HttpGet]
     public async Task<IActionResult> GetHistory(
         Guid serverId,
         Guid channelId,
         [FromQuery] string? cursor,
-        [FromQuery] int limit = 50,
+        [FromQuery, Range(1, 100)] int limit = 50,
         CancellationToken cancellationToken = default)
     {
         var result = await messageQueries.GetHistoryAsync(
@@ -39,6 +41,7 @@ public class MessagesController(
     }
 
     [HttpPost]
+    [MessageKey, Idempotent(UseIdempotencyOption = true)]
     public async Task<IActionResult> Send(
         Guid serverId,
         Guid channelId,
@@ -51,16 +54,7 @@ public class MessagesController(
             request.Body,
             cancellationToken);
 
-        return ToOk(result, message => new
-        {
-            message.Id,
-            message.ServerId,
-            message.ChannelId,
-            message.AuthorId,
-            message.Body,
-            message.CreatedAt,
-            message.Revision
-        });
+        return ToOk(result, SentMessage.From);
     }
 
     [HttpPatch("{messageId:guid}")]
@@ -97,7 +91,7 @@ public class MessagesController(
         Guid serverId,
         Guid channelId,
         Guid messageId,
-        [FromQuery] int expectedRevision,
+        [FromQuery, Range(1, int.MaxValue)] int expectedRevision,
         CancellationToken cancellationToken)
     {
         var result = await messageCommands.DeleteAsync(
