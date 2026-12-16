@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text.Json.Serialization;
 using app.Application.Abstractions;
 using app.WebAPI.Services;
+using app.WebAPI.Validation;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
@@ -77,7 +78,10 @@ public static class ServiceCollectionExtensions
 
         services.AddAuthorization();
 
-        services.AddControllers().AddApplicationPart(typeof(ServiceCollectionExtensions).Assembly)
+        services.AddRequestValidators();
+        // Populate ModelState before ApiController checks it (order -2000) and before message replay.
+        services.AddControllers(options => options.Filters.Add<RequestValidationFilter>(-2100))
+            .AddApplicationPart(typeof(ServiceCollectionExtensions).Assembly)
             .ConfigureApiBehaviorOptions(options =>
             {
                 var original = options.InvalidModelStateResponseFactory;

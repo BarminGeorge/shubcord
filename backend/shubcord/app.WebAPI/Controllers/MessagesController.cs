@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using app.Application.Abstractions.Commands;
 using app.Application.Abstractions.Queries;
 using app.Application.Models;
@@ -13,23 +12,24 @@ public class MessagesController(
     IMessageCommands messageCommands,
     IMessageQueries messageQueries) : ApiControllerBase
 {
-    public record SendMessageBody([Required, MaxLength(4000)] string Body);
+    public record SendMessageBody(string Body);
 
-    public record EditMessageBody([Required, MaxLength(4000)] string Body, [Range(1, int.MaxValue)] int ExpectedRevision);
+    public sealed record DeleteMessageQuery(int ExpectedRevision);
+
+    public record EditMessageBody(string Body, int ExpectedRevision);
 
     [HttpGet]
     public async Task<IActionResult> GetHistory(
         Guid serverId,
         Guid channelId,
-        [FromQuery] string? cursor,
-        [FromQuery, Range(1, 100)] int limit = 50,
+        [FromQuery] PageQuery pageQuery,
         CancellationToken cancellationToken = default)
     {
         var result = await messageQueries.GetHistoryAsync(
             serverId,
             channelId,
-            cursor,
-            limit,
+            pageQuery.Cursor,
+            pageQuery.Limit,
             cancellationToken);
 
         return ToOk(result, page => new
@@ -91,14 +91,14 @@ public class MessagesController(
         Guid serverId,
         Guid channelId,
         Guid messageId,
-        [FromQuery, Range(1, int.MaxValue)] int expectedRevision,
+        [FromQuery] DeleteMessageQuery query,
         CancellationToken cancellationToken)
     {
         var result = await messageCommands.DeleteAsync(
             serverId,
             channelId,
             messageId,
-            expectedRevision,
+            query.ExpectedRevision,
             cancellationToken);
 
         return ToNoContent(result);

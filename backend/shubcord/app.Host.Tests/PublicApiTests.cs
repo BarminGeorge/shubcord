@@ -54,6 +54,45 @@ public sealed class PublicApiTests : ApiFixture
         await AssertError(await client.GetAsync(MessagesPath + "?limit=101"), 400, "validation_error");
     }
 
+    [TestCase("12345678-1234-1234-9234-123456789abc")]
+    [TestCase("12345678-1234-4234-1234-123456789abc")]
+    public async Task RejectsWrongUuidVersionOrVariant(string key)
+    {
+        using var client = PublicClient(host!);
+        client.DefaultRequestHeaders.Add("Idempotency-Key", key);
+        await AssertError(await client.PostAsJsonAsync(MessagesPath, new { body = "valid" }), 400, "validation_error");
+    }
+
+    [Test]
+    public async Task InvalidRevisionsAndLegacyRequestsUseThePublicErrorContract()
+    {
+        using var client = PublicClient(host!);
+        var path = $"{MessagesPath}/{Guid.NewGuid()}";
+        await AssertError(await client.DeleteAsync(path), 400, "validation_error");
+        await AssertError(await client.DeleteAsync(path + "?expectedRevision=-1"), 400, "validation_error");
+        await AssertError(await client.PatchAsJsonAsync(path, new { body = "ok", expectedRevision = 0 }), 400, "validation_error");
+        await AssertError(await client.PatchAsJsonAsync(path, new { body = " ", expectedRevision = 1 }), 400, "validation_error");
+        await AssertError(await client.PostAsJsonAsync("/api/servers", new { name = " " }), 400, "validation_error");
+        await AssertError(await client.GetAsync($"/api/v1/servers/{ServerId}/journal?limit=0"), 400, "validation_error");
+        await AssertError(await client.GetAsync($"/api/servers/{ServerId}/messages?limit=101"), 400, "validation_error");
+
+        client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var legacy = $"/api/servers/{ServerId}/channels/{ChannelId}/messages";
+        await AssertError(await client.PostAsJsonAsync(legacy, new { body = " " }), 400, "validation_error");
+        using var corrected = await client.PostAsJsonAsync(legacy, new { body = new string('a', 4000) });
+        Assert.That(corrected.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    [TestCase("")]
+    [TestCase("?limit=1")]
+    [TestCase("?limit=100")]
+    public async Task HistoryAcceptsDefaultAndBoundaryPageSizes(string query)
+    {
+        using var client = PublicClient(host!);
+        using var response = await client.GetAsync(MessagesPath + query);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
     [TestCase("/api/servers/{0}/channels/{1}/messages")]
     [TestCase("/api/servers/{0}/messages")]
     [TestCase("/api/v1/servers/{0}/channels/{1}/messages")]

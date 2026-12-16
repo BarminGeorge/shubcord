@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using app.Application.Abstractions;
+using app.WebAPI.Validation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
@@ -26,20 +27,22 @@ internal sealed class MessageKeyAttribute : Attribute, IAsyncResourceFilter, IAs
     {
         var request = context.HttpContext.Request;
         var key = request.Headers["Idempotency-Key"].ToString();
-        if (key.Length != 36 || !Guid.TryParseExact(key, "D", out var id) || key[14] != '4' || !"89abAB".Contains(key[19]))
+        var validator = context.HttpContext.RequestServices.GetRequiredService<MessageKeyValidator>();
+        var validation = validator.Validate(key);
+        if (!validation.IsValid)
         {
             context.Result = new BadRequestObjectResult(new
             {
                 status = 400,
                 code = "validation_error",
-                detail = "Idempotency-Key must be a UUID v4."
+                detail = validation.Errors[0].ErrorMessage
             });
             return;
         }
 
         // Separate authenticated principals even if two clients supply the same UUID.
         var user = context.HttpContext.RequestServices.GetRequiredService<ICurrentUser>();
-        var scope = JsonSerializer.Serialize(new { user.Issuer, user.Subject, id });
+        var scope = JsonSerializer.Serialize(new { user.Issuer, user.Subject, id = Guid.Parse(key) });
         request.Headers["Idempotency-Key"] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(scope)));
         try
         {

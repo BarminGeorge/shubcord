@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using app.Application.Abstractions;
 using app.Application.Abstractions.Commands;
 using app.Application.Abstractions.Queries;
@@ -23,9 +22,7 @@ public class ChatController(
     IMessageQueries messageQueries,
     ICurrentUserProfile currentUserProfile) : ControllerBase
 {
-    public record CreateServerRequest([Required, MaxLength(100)] string Name);
-
-    public record SendMessageRequest([Required, MaxLength(4000)] string Body, Guid? ChannelId = null);
+    public record SendMessageRequest(string Body, Guid? ChannelId = null);
 
     private async Task<IActionResult?> GetProfileErrorAsync(CancellationToken cancellationToken)
     {
@@ -42,7 +39,7 @@ public class ChatController(
 
     [HttpPost("servers")]
     public async Task<IActionResult> CreateServer(
-        [FromBody] CreateServerRequest request,
+        [FromBody] NameRequest request,
         CancellationToken cancellationToken)
     {
         if (await GetProfileErrorAsync(cancellationToken) is { } profileError)
@@ -94,8 +91,7 @@ public class ChatController(
     public async Task<IActionResult> GetMessages(
         Guid serverId,
         [FromQuery] Guid? channelId,
-        [FromQuery] string? cursor,
-        [FromQuery, Range(1, 100)] int limit = 50,
+        [FromQuery] PageQuery pageQuery,
         CancellationToken cancellationToken = default)
     {
         var targetChannelId = channelId;
@@ -112,8 +108,8 @@ public class ChatController(
         var result = await messageQueries.GetHistoryAsync(
             serverId,
             targetChannelId.Value,
-            cursor,
-            limit,
+            pageQuery.Cursor,
+            pageQuery.Limit,
             cancellationToken);
 
         if (result.IsFailed)

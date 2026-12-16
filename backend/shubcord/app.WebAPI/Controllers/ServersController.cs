@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using app.Application.Abstractions.Commands;
 using app.Application.Abstractions.Queries;
 using app.Application.Models;
@@ -13,8 +12,6 @@ public class ServersController(
     IServerQueries serverQueries,
     IChannelQueries channelQueries) : ApiControllerBase
 {
-    public record CreateServerBody([Required, MaxLength(100)] string Name);
-
     [HttpGet]
     public async Task<IActionResult> GetMine(CancellationToken cancellationToken)
     {
@@ -33,7 +30,7 @@ public class ServersController(
 
     [HttpPost]
     public async Task<IActionResult> Create(
-        [FromBody] CreateServerBody request,
+        [FromBody] NameRequest request,
         CancellationToken cancellationToken)
     {
         var result = await serverCommands.CreateAsync(request.Name, cancellationToken);
@@ -105,11 +102,10 @@ public class ServersController(
     [HttpGet("{serverId:guid}/journal")]
     public async Task<IActionResult> GetJournal(
         Guid serverId,
-        [FromQuery] string? cursor,
-        [FromQuery, Range(1, 100)] int limit = 50,
+        [FromQuery] PageQuery pageQuery,
         CancellationToken cancellationToken = default)
     {
-        var result = await serverQueries.GetJournalAsync(serverId, cursor, limit, cancellationToken);
+        var result = await serverQueries.GetJournalAsync(serverId, pageQuery.Cursor, pageQuery.Limit, cancellationToken);
 
         return ToOk(result, page => new
         {
