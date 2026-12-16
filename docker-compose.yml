@@ -231,6 +231,7 @@ services:
       <<: *worker-environment
       ASPNETCORE_URLS: http://+:80;http://+:9464
       Metrics__Port: 9464
+      Features__ReconcileCounters: "${RECONCILE_COUNTERS:-true}"
       OTEL_SERVICE_NAME: worker
       OTEL_EXPORTER_OTLP_ENDPOINT: http://victoria-traces:10428/insert/opentelemetry
       OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf

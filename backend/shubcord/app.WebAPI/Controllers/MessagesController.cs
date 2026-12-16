@@ -1,6 +1,7 @@
 using app.Application.Abstractions.Commands;
 using app.Application.Abstractions.Queries;
 using app.Application.Models;
+using IdempotentAPI.Filters;
 using Microsoft.AspNetCore.Mvc;
 
 namespace app.WebAPI.Controllers;
@@ -13,21 +14,22 @@ public class MessagesController(
 {
     public record SendMessageBody(string Body);
 
+    public sealed record DeleteMessageQuery(int ExpectedRevision);
+
     public record EditMessageBody(string Body, int ExpectedRevision);
 
     [HttpGet]
     public async Task<IActionResult> GetHistory(
         Guid serverId,
         Guid channelId,
-        [FromQuery] string? cursor,
-        [FromQuery] int limit = 50,
+        [FromQuery] PageQuery pageQuery,
         CancellationToken cancellationToken = default)
     {
         var result = await messageQueries.GetHistoryAsync(
             serverId,
             channelId,
-            cursor,
-            limit,
+            pageQuery.Cursor,
+            pageQuery.Limit,
             cancellationToken);
 
         return ToOk(result, page => new
@@ -39,6 +41,7 @@ public class MessagesController(
     }
 
     [HttpPost]
+    [MessageKey, Idempotent(UseIdempotencyOption = true)]
     public async Task<IActionResult> Send(
         Guid serverId,
         Guid channelId,
@@ -51,16 +54,7 @@ public class MessagesController(
             request.Body,
             cancellationToken);
 
-        return ToOk(result, message => new
-        {
-            message.Id,
-            message.ServerId,
-            message.ChannelId,
-            message.AuthorId,
-            message.Body,
-            message.CreatedAt,
-            message.Revision
-        });
+        return ToOk(result, SentMessage.From);
     }
 
     [HttpPatch("{messageId:guid}")]
@@ -97,14 +91,14 @@ public class MessagesController(
         Guid serverId,
         Guid channelId,
         Guid messageId,
-        [FromQuery] int expectedRevision,
+        [FromQuery] DeleteMessageQuery query,
         CancellationToken cancellationToken)
     {
         var result = await messageCommands.DeleteAsync(
             serverId,
             channelId,
             messageId,
-            expectedRevision,
+            query.ExpectedRevision,
             cancellationToken);
 
         return ToNoContent(result);

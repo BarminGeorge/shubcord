@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <RunAnalyzersDuringBuild>true</RunAnalyzersDuringBuild>
+    <AnalysisLevel>8.0</AnalysisLevel>
+    <WarningsAsErrors>$(WarningsAsErrors);CA2012;CA2200;CA2254;CA2017</WarningsAsErrors>
+  </PropertyGroup>
+</Project>
