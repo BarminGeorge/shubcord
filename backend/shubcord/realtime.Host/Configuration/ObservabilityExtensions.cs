@@ -25,7 +25,7 @@ public static class ObservabilityExtensions
                 .AddSource(RealtimeSender.Name, "MassTransit")
                 .AddAspNetCoreInstrumentation(options =>
                 {
-                    options.Filter = context => context.Request.Path.Value is not ("/health" or "/ready" or "/metrics");
+                    options.Filter = context => context.Request.Path.Value is not ("/health" or "/ready" or "/readiness" or "/metrics");
                     options.EnrichWithHttpResponse = (activity, _) => activity.SetTag("url.query", null);
                 })
                 .AddHttpClientInstrumentation(options =>

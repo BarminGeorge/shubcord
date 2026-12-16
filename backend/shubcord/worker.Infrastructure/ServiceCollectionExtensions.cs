@@ -19,6 +19,11 @@ public static class ServiceCollectionExtensions
         services.AddLogging();
         services.AddWorkerPersistence(configuration);
         services.AddWorkerMessaging(configuration, deployTopologyOnly);
+        if (!deployTopologyOnly && bool.Parse(configuration["Features:ReconcileCounters"] ?? "true"))
+        {
+            services.AddSingleton<CounterJob>();
+            services.AddHostedService<CounterReconciliationService>();
+        }
 
         return services;
     }

@@ -51,6 +51,8 @@ public class WorkerHostTests
     {
         using var client = factory.CreateClient();
         using var response = await client.GetAsync("/ready");
+        using var alias = await client.GetAsync("/readiness");
+        Assert.That(alias.StatusCode, Is.EqualTo(response.StatusCode));
 
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
     }
@@ -63,6 +65,8 @@ public class WorkerHostTests
 
         using var client = degradedFactory.CreateClient();
         using var response = await client.GetAsync("/ready");
+        using var alias = await client.GetAsync("/readiness");
+        Assert.That(alias.StatusCode, Is.EqualTo(response.StatusCode));
 
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
     }
@@ -138,6 +142,8 @@ public class WorkerHostTests
 
         using var client = missingFactory.CreateClient();
         using var response = await client.GetAsync("/ready");
+        using var alias = await client.GetAsync("/readiness");
+        Assert.That(alias.StatusCode, Is.EqualTo(response.StatusCode));
 
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
     }

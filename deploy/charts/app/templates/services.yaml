@@ -74,6 +74,10 @@ spec:
           {{- end }}
           {{- if or $svc.env $svc.tracing }}
           env:
+            {{- if eq $name "worker" }}
+            - name: Features__ReconcileCounters
+              value: {{ $svc.reconcileCounters | quote }}
+            {{- end }}
             {{- range $svc.env }}
             {{- include (print "app.env." .) $ | trim | nindent 12 }}
             {{- end }}

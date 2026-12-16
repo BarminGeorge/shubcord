@@ -8,7 +8,7 @@ public static class WebApplicationExtensions
     public static WebApplication UseWorkerHealthChecks(this WebApplication app)
     {
         app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
-        app.MapHealthChecks("/ready", new HealthCheckOptions
+        var readiness = new HealthCheckOptions
         {
             ResultStatusCodes =
             {
@@ -16,7 +16,9 @@ public static class WebApplicationExtensions
                 [HealthStatus.Degraded] = StatusCodes.Status503ServiceUnavailable,
                 [HealthStatus.Unhealthy] = StatusCodes.Status503ServiceUnavailable
             }
-        });
+        };
+        app.MapHealthChecks("/ready", readiness);
+        app.MapHealthChecks("/readiness", readiness);
         return app;
     }
 }

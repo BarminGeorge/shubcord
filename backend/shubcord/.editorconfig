@@ -1,0 +1,6 @@
+[*.cs]
+# Enforce async, exception and logging checks during local and CI builds.
+dotnet_diagnostic.CA2012.severity = warning
+dotnet_diagnostic.CA2200.severity = warning
+dotnet_diagnostic.CA2254.severity = warning
+dotnet_diagnostic.CA2017.severity = warning

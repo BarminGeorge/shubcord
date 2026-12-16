@@ -8,10 +8,17 @@ public static class WebApplicationExtensions
 {
     public static void UseWeb(this WebApplication app)
     {
+        app.UseExceptionHandler(error => error.Run(context =>
+            InternalApiProblems.IsInternalRequest(context)
+                ? InternalApiProblems.WriteAsync(context, StatusCodes.Status500InternalServerError)
+                : context.Response.WriteAsJsonAsync(new
+                {
+                    status = 500,
+                    code = "internal_error",
+                    detail = "Unexpected server error."
+                })));
         app.UseWhen(InternalApiProblems.IsInternalRequest, internalApi =>
         {
-            internalApi.UseExceptionHandler(error => error.Run(
-                context => InternalApiProblems.WriteAsync(context, StatusCodes.Status500InternalServerError)));
             internalApi.UseStatusCodePages(status =>
                 InternalApiProblems.WriteAsync(status.HttpContext, status.HttpContext.Response.StatusCode));
         });
@@ -22,6 +29,7 @@ public static class WebApplicationExtensions
         app.MapControllers();
         app.MapHealthChecks("/health");
         app.MapHealthChecks("/ready");
+        app.MapHealthChecks("/readiness");
         app.MapHealthChecks("/api/health");
     }
 

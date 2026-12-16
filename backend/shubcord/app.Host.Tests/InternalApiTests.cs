@@ -22,72 +22,19 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using Testcontainers.PostgreSql;
+using Testcontainers.RabbitMq;
 
 namespace app.Host.Tests;
 
 [Category("Integration")]
-public sealed class InternalApiTests
+public sealed class InternalApiTests : ApiFixture
 {
-    private const string Issuer = "https://issuer.example";
-    private const string Subject = "external-subject";
-    private const string Audience = "app-host-tests";
-    private const string Header = "X-Internal-Api-Key";
-    private const string Key = "internal-api-test-key";
-    private const string ResolvePath = "/internal/v1/users/resolve";
-    private static readonly Guid UserId = Guid.NewGuid();
-    private static readonly Guid OwnerId = Guid.NewGuid();
-    private static readonly Guid MemberId = Guid.NewGuid();
-    private static readonly Guid ServerId = Guid.NewGuid();
-    private static readonly Guid ChannelId = Guid.NewGuid();
-    private static readonly Guid OtherServerId = Guid.NewGuid();
-    private static readonly Guid LocalSubject = Guid.NewGuid();
-    private static readonly Guid LocalProfileId = Guid.NewGuid();
-    private static readonly SymmetricSecurityKey SigningKey = new(RandomNumberGenerator.GetBytes(32));
     private static readonly TestCaseData[] MembershipCases =
     [
         new(UserId, false, false),
         new(MemberId, true, false),
         new(OwnerId, true, true)
     ];
-    private static string UserServersPath => $"/internal/v1/users/{UserId}/servers";
-    private static string ChannelPath => $"/internal/v1/servers/{ServerId}/channels/{ChannelId}";
-    private PostgreSqlContainer? postgres;
-    private TestHost? host;
-
-    [OneTimeSetUp]
-    public async Task StartApp()
-    {
-        postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
-        await postgres.StartAsync();
-        host = CreateHost();
-        await using var scope = host.Services.CreateAsyncScope();
-        await scope.ServiceProvider.MigrateDatabasesAsync(CancellationToken.None);
-        await ReadModelTestSchema.CreateAsync(postgres.GetConnectionString());
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-
-        var now = DateTimeOffset.UtcNow;
-        var server = ServerFactory.Create(ServerId, OwnerId, "Server", ChannelId, now);
-        var other = ServerFactory.Create(OtherServerId, MemberId, "Other", Guid.NewGuid(), now);
-        db.UserProfiles.AddRange(
-            UserProfile.Create(UserId, Issuer, Subject, "User", now),
-            UserProfile.Create(MemberId, Issuer, "member", "Member", now),
-            UserProfile.Create(OwnerId, Issuer, "owner", "Owner", now),
-            UserProfile.Create(LocalProfileId, "local", LocalSubject.ToString(), "Local user", now));
-        db.Servers.AddRange(server.Server, other.Server);
-        db.ServerMembers.AddRange(server.OwnerMembership, other.OwnerMembership,
-            ServerMember.Create(ServerId, MemberId, now), ServerMember.Create(ServerId, LocalProfileId, now));
-        db.Channels.AddRange(server.DefaultChannel, other.DefaultChannel);
-        await db.SaveChangesAsync();
-    }
-
-    [OneTimeTearDown]
-    public async Task StopApp()
-    {
-        if (host is not null)
-            await host.DisposeAsync();
-        if (postgres is not null)
-            await postgres.DisposeAsync();
-    }
 
     [Test]
     public async Task ResolveReturnsInternalUserId()
@@ -274,6 +221,7 @@ public sealed class InternalApiTests
         }));
         using var client = failingHost.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CreateToken());
+        client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString());
         var route = path.Replace("{serverId}", ServerId.ToString()).Replace("{channelId}", ChannelId.ToString());
         using var response = await client.PostAsJsonAsync(route, new { name = "New server", body = "Message" });
 
@@ -375,96 +323,5 @@ public sealed class InternalApiTests
         using var response = await client.GetAsync(UserServersPath);
 
         await AssertProblem(response, HttpStatusCode.InternalServerError, "internal_error");
-    }
-
-    private TestHost CreateHost(string configuredKey = Key, string? environment = null, string? authority = null) =>
-        new(configuredKey, postgres!.GetConnectionString(), environment ?? Environments.Production, authority);
-
-    private static string MembershipPath(Guid userId) => $"/internal/v1/servers/{ServerId}/members/{userId}";
-
-    private static HttpClient CreateAuthenticatedClient(WebApplicationFactory<Program> host)
-    {
-        var client = host.CreateClient();
-        client.DefaultRequestHeaders.Add(Header, Key);
-        return client;
-    }
-
-    private static Task AssertNotFound(HttpResponseMessage response) =>
-        AssertProblem(response, HttpStatusCode.NotFound, "resource.not_found");
-
-    private static async Task AssertProblem(HttpResponseMessage response, HttpStatusCode status, string code)
-    {
-        Assert.That(response.StatusCode, Is.EqualTo(status));
-        Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("application/problem+json"));
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.That(body.GetProperty("status").GetInt32(), Is.EqualTo((int)status));
-        Assert.That(body.GetProperty("code").GetString(), Is.EqualTo(code));
-    }
-
-    private static string CreateToken(bool includeJti = true, bool includeSubject = true, bool includeName = true)
-    {
-        var claims = new Dictionary<string, object>();
-        if (includeJti)
-            claims.Add("jti", Guid.NewGuid().ToString());
-        if (includeSubject)
-            claims.Add("sub", Subject);
-        if (includeName)
-            claims.Add("name", "Name in JWT");
-
-        return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
-        {
-            Issuer = Issuer,
-            Audience = Audience,
-            Claims = claims,
-            Expires = DateTime.UtcNow.AddMinutes(5),
-            SigningCredentials = new SigningCredentials(SigningKey, SecurityAlgorithms.HmacSha256)
-        });
-    }
-
-    private sealed class UnavailableUserProfile : ICurrentUserProfile
-    {
-        public Task<Result<Guid>> GetUserIdAsync(CancellationToken ct) =>
-            Task.FromResult(Result.Fail<Guid>(ApplicationErrors.PersistenceConflict));
-    }
-
-    private sealed class UserInfoHandler : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Assert.That(request.RequestUri, Is.EqualTo(new Uri($"{Issuer}/oidc/v1/userinfo")));
-            Assert.That(request.Headers.Authorization?.Scheme, Is.EqualTo("Bearer"));
-
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = JsonContent.Create(new { name = "Name in userinfo" })
-            });
-        }
-    }
-
-    private sealed class TestHost(string key, string connectionString, string environment, string? authority = null) :
-        WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment(environment);
-            builder.UseSetting("Auth:Authority", authority ?? string.Empty);
-            builder.UseSetting("ConnectionStrings:Postgres", connectionString);
-            builder.UseSetting("RabbitMq:Host", "localhost");
-            builder.UseSetting("RabbitMq:Username", "test");
-            builder.UseSetting("RabbitMq:Password", "test");
-            builder.UseSetting("InternalApi:Key", key);
-            // HTTP queries only use PostgreSQL. The test fixture applies its migrations.
-            builder.ConfigureServices(services =>
-            {
-                services.RemoveAll<IHostedService>();
-                services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
-                {
-                    if (authority is null)
-                        options.TokenValidationParameters.ValidIssuer = Issuer;
-                    options.TokenValidationParameters.ValidAudience = Audience;
-                    options.TokenValidationParameters.IssuerSigningKey = SigningKey;
-                });
-            });
-        }
     }
 }

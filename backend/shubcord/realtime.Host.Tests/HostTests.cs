@@ -52,6 +52,7 @@ public sealed class HostTests
     }
 
     [TestCase("/health", HttpStatusCode.OK)]
+    [TestCase("/readiness", HttpStatusCode.ServiceUnavailable)]
     [TestCase("/ready", HttpStatusCode.ServiceUnavailable)]
     [TestCase("/metrics", HttpStatusCode.OK)]
     [TestCase("/hub", HttpStatusCode.BadRequest)]

@@ -4,8 +4,10 @@ using System.Security.Claims;
 using System.Text.Json.Serialization;
 using app.Application.Abstractions;
 using app.WebAPI.Services;
+using app.WebAPI.Validation;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,6 +21,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddHttpContextAccessor();
         services.AddMemoryCache();
+        services.AddMessageIdempotency(configuration);
         services.AddScoped<ICurrentUser, CurrentUser>();
 
         services.AddCors(options =>
@@ -75,7 +78,25 @@ public static class ServiceCollectionExtensions
 
         services.AddAuthorization();
 
-        services.AddControllers().AddApplicationPart(typeof(ServiceCollectionExtensions).Assembly);
+        services.AddRequestValidators();
+        // Populate ModelState before ApiController checks it (order -2000) and before message replay.
+        services.AddControllers(options => options.Filters.Add<RequestValidationFilter>(-2100))
+            .AddApplicationPart(typeof(ServiceCollectionExtensions).Assembly)
+            .ConfigureApiBehaviorOptions(options =>
+            {
+                var original = options.InvalidModelStateResponseFactory;
+                options.InvalidModelStateResponseFactory = context =>
+                    InternalApiProblems.IsInternalRequest(context.HttpContext)
+                        ? original(context)
+                        : new BadRequestObjectResult(new
+                        {
+                            status = 400,
+                            code = "validation_error",
+                            detail = "Invalid request.",
+                            fields = context.ModelState.Where(entry => entry.Value?.Errors.Count > 0)
+                                .Select(entry => entry.Key).ToArray()
+                        });
+            });
         services.AddEndpointsApiExplorer();
 
         services.AddHealthChecks();

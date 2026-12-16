@@ -34,6 +34,7 @@ services:
     metrics: true
     env: [aspnet, postgres, rabbitmq, internalApi]
   worker:
+    reconcileCounters: true
     replicas: 1
     tracing: true
     metrics: true
